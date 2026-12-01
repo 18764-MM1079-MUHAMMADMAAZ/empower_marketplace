@@ -46,12 +46,16 @@ class CheckoutProviderCountTest extends TestCase
     {
         Package::factory()->create(['slug' => 'advanced', 'is_active' => true]);
         $user = User::factory()->create();
-        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'billable_providers_count' => 3]);
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'billable_providers_count' => 15]);
         session(['intended_billable_providers' => 5]);
 
         Livewire::actingAs($user)
             ->withQueryParams(['package' => 'advanced'])
             ->test('portal')
-            ->assertSet('billableProviders', 3);
+            ->assertSet('billableProviders', 15)
+            ->call('decrementProviders')
+            ->assertSet('billableProviders', 14)
+            ->call('incrementProviders')
+            ->assertSet('billableProviders', 15);
     }
 }

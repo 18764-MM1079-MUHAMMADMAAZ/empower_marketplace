@@ -8,8 +8,8 @@ use Livewire\Component;
 /**
  * My Account › Practice Information (v5): read-only, as shown in the compliance manuals. For
  * talkEHR / CareCloud practices it's synced from the partner on each sign-in, including practice
- * type, Group NPI, Tax ID and fax; fields the partner doesn't send yet (time zone, partner plan)
- * show "—" (my-account-plan.md).
+ * type, Group NPI, Tax ID, phone, email and plan; fields the partner doesn't send yet show "—"
+ * (my-account-plan.md).
  */
 new class extends Component
 {
@@ -30,6 +30,9 @@ $partner = match ($p->source_system) {
     default => null,
 };
 $providers = (int) $p->billable_providers_count;
+$mainPhone = $partner
+    ? ($p->phone ?: $p->main_phone)
+    : ($p->main_phone ?: $p->phone);
 $otherLocations = collect($p->practice_locations ?? [])
     ->map(fn ($l) => trim((string) $l))
     ->filter()
@@ -42,7 +45,6 @@ $groups = array_filter([
     'Practice details' => [
         ['Legal name', $p->legal_practice_name ?: $p->name],
         ['DBA', $p->dba_name],
-        ['Specialty', $p->specialty],
         ['Practice type', $p->practice_type],
         ['Number of providers', $providers > 0 ? $providers.' billable '.Str::plural('provider', $providers) : null],
     ],
@@ -52,18 +54,16 @@ $groups = array_filter([
         $partner ? ["{$partner} practice ID", $p->external_practice_id] : null,
     ])),
     'Contact' => [
-        ['Main phone', $p->main_phone ?: $p->phone],
-        ['Fax', $p->fax],
+        ['Main phone', $mainPhone],
         ['Main email', $p->main_email],
     ],
     'Locations' => [
         ['Primary address', $p->address],
         ['Other locations', $otherLocations],
-        ['Time zone', null],
     ],
     'Account' => array_values(array_filter([
         ['Admin name', $user->name],
-        $partner ? ["{$partner} plan", null] : null,
+        $partner ? ["{$partner} plan", $p->partner_plan] : null,
     ])),
 ]);
 @endphp

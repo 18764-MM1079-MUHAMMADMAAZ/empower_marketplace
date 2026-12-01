@@ -233,6 +233,7 @@ class MyAccountTest extends TestCase
             ->assertSeeHtml('data-synced-from="talkEHR"')
             ->assertSeeInOrder(['First name', 'Wayne', 'Middle name', 'A', 'Last name', 'Best'])
             ->assertSee('Role (talkEHR)')
+            ->assertDontSee('Specialty')
             ->assertSee('Practice administrator')
             ->assertSee('Empower admins only')
             ->assertSeeHtml('data-user-type="actual"')
@@ -343,12 +344,26 @@ class MyAccountTest extends TestCase
     public function test_practice_information_is_read_only_and_synced_for_partner_practices(): void
     {
         [$user] = $this->partnerClient();
+        $user->practice->update([
+            'specialty' => 'Pediatrics',
+            'fax' => '(555) 010-2200',
+            'phone' => '7676766767',
+            'main_phone' => '5555551010',
+            'main_email' => 'office@riverside.test',
+            'partner_plan' => 'TALK ULTIMATE',
+        ]);
         $this->actingAs($user);
 
         Livewire::test('account.practice-info')
             ->assertSee('Synced from your talkEHR account')
-            ->assertSeeInOrder(['Practice details', 'Legal name', 'Riverside Family Medicine', 'Identifiers', 'talkEHR practice ID', '1011163', 'Contact', 'Main phone', '(646) 209-9461', 'Locations', 'Primary address', 'Account', 'Admin name', 'Jane Provider', 'talkEHR plan'])
+            ->assertSeeInOrder(['Practice details', 'Legal name', 'Riverside Family Medicine', 'Identifiers', 'talkEHR practice ID', '1011163', 'Contact', 'Main phone', '7676766767', 'Main email', 'office@riverside.test', 'Locations', 'Primary address', 'Account', 'Admin name', 'Jane Provider', 'talkEHR plan', 'TALK ULTIMATE'])
             ->assertSee('3 billable providers')
+            ->assertDontSee('5555551010')
+            ->assertDontSee('Specialty')
+            ->assertDontSee('Pediatrics')
+            ->assertDontSee('Fax')
+            ->assertDontSee('(555) 010-2200')
+            ->assertDontSee('Time zone')
             ->assertDontSee('Edit');
     }
 

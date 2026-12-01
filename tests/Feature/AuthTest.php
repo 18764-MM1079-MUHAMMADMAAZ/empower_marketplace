@@ -250,7 +250,7 @@ class AuthTest extends TestCase
             ->assertSee('Marie')
             ->assertSee('6563426454')
             ->assertSee('223549493')
-            ->assertSee('5555551011')
+            ->assertDontSee('5555551011')
             ->assertSee('1234567893');
     }
 
@@ -696,7 +696,15 @@ class AuthTest extends TestCase
 
     public function test_sso_login_stores_the_partner_identity_and_practice_link(): void
     {
-        $this->fakeEmpowerSsoApi($this->ssoPayload());
+        $this->fakeEmpowerSsoApi($this->ssoPayload([
+            'practice_phone' => '7676766767',
+            'practice' => [
+                'phone' => '5555551010',
+                'email' => 'office@riverside.test',
+                'plan_description' => 'TALK ULTIMATE',
+                'billable_provider_count' => 15,
+            ],
+        ]));
 
         $this->ssoLogin('talkehr');
 
@@ -705,7 +713,41 @@ class AuthTest extends TestCase
         $this->assertTrue($user->is_practice_admin);
         $this->assertSame('talkehr', $user->practice->source_system);
         $this->assertSame('1011163', $user->practice->external_practice_id);
-        $this->assertSame('5555551010', $user->practice->phone);
+        $this->assertSame('7676766767', $user->practice->phone);
+        $this->assertSame('office@riverside.test', $user->practice->main_email);
+        $this->assertSame('TALK ULTIMATE', $user->practice->partner_plan);
+        $this->assertSame(15, $user->practice->billable_providers_count);
+    }
+
+    public function test_returning_partner_login_refreshes_practice_phone_email_and_plan(): void
+    {
+        $user = User::factory()->create(['email' => 'jane@practice.com', 'external_id' => '544109']);
+        $practice = Practice::factory()->create([
+            'user_id' => $user->id,
+            'source_system' => 'talkehr',
+            'external_practice_id' => '1011163',
+            'phone' => 'old phone',
+            'main_email' => 'old@practice.com',
+            'partner_plan' => 'OLD PLAN',
+            'billable_providers_count' => 2,
+        ]);
+        $this->fakeEmpowerSsoApi($this->ssoPayload([
+            'practice_phone' => '7676766767',
+            'practice' => [
+                'phone' => '5555551010',
+                'email' => 'office@riverside.test',
+                'plan_description' => 'TALK ULTIMATE',
+                'billable_provider_count' => 15,
+            ],
+        ]));
+
+        $this->ssoLogin();
+
+        $practice->refresh();
+        $this->assertSame('7676766767', $practice->phone);
+        $this->assertSame('office@riverside.test', $practice->main_email);
+        $this->assertSame('TALK ULTIMATE', $practice->partner_plan);
+        $this->assertSame(15, $practice->billable_providers_count);
     }
 
     public function test_only_talkehr_is_offered_as_an_sso_provider(): void

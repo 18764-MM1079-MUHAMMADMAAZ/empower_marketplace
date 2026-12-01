@@ -519,6 +519,7 @@ PROMPT;
             'security_officer_phone' => $practice?->hipaa_security_officer_phone ?? '',
             'compliance_committee_members' => $this->formatMembers($practice?->compliance_committee_members),
             'governing_body' => $this->formatMembers($practice?->compliance_governing_board_members),
+            ...$this->hotlineValues($practice),
         ];
 
         $policies = CompliancePolicy::where('manual', $this->documentType->value)->get();
@@ -545,6 +546,31 @@ PROMPT;
         $values['compliance_officer_name_line'] = $answered('compliance_officer_name') ? $values['compliance_officer_name'] : '________________________';
         $values['compliance_committee_members_line'] = $answered('compliance_committee_members') ? $values['compliance_committee_members'] : '(List Name of Compliance Committee Members)';
 
+        // The Compliance Committee Identification form's member table: one row per member (when
+        // the template has it), padded with blank rows for the practice to fill in by hand.
+        if (in_array('committee_member_name', $processor->getVariables(), true)) {
+            $processor->cloneRowAndSetValues('committee_member_name', $this->committeeRows($practice, $answered('compliance_committee_members') ? $values['compliance_committee_members'] : ''));
+        }
+
+        // Fields the practice hasn't filled in yet show a labelled blank, not an empty line.
+        foreach ([
+            'governing_body' => '[Governing Board Member or Owner Names]',
+            'compliance_officer_name' => '[Compliance Officer Name]',
+            'compliance_officer_email' => '[Compliance Officer Email]',
+            'compliance_officer_phone' => '[Compliance Officer Telephone]',
+            'compliance_committee_members' => '[Compliance Committee Member Names and Titles]',
+            'privacy_officer_name' => '[Privacy Officer Name]',
+            'privacy_officer_email' => '[Privacy Officer Email]',
+            'privacy_officer_phone' => '[Privacy Officer Telephone]',
+            'security_officer_name' => '[Security Officer Name]',
+            'security_officer_email' => '[Security Officer Email]',
+            'security_officer_phone' => '[Security Officer Telephone]',
+        ] as $key => $blank) {
+            if (($values[$key] ?? '') === '') {
+                $values[$key] = $blank;
+            }
+        }
+
         $processor->setValues($values);
         $this->setPracticeLogo($processor, $practice);
         $processor->saveAs($absoluteOutput);
@@ -563,6 +589,61 @@ PROMPT;
         }
 
         return $docxPath;
+    }
+
+    /**
+     * The compliance hotline the manual tells staff to use: Empower's shared hotline when the
+     * practice chose it, otherwise the practice's own number/email, otherwise a labelled blank.
+     *
+     * @return array{compliance_hotline_phone: string, compliance_hotline_email: string}
+     */
+    private function hotlineValues(?Practice $practice): array
+    {
+        if ($practice?->uses_ehcp_hotline) {
+            return [
+                'compliance_hotline_phone' => Practice::EMPOWER_HOTLINE_PHONE,
+                'compliance_hotline_email' => Practice::EMPOWER_HOTLINE_EMAIL,
+            ];
+        }
+
+        return [
+            'compliance_hotline_phone' => trim((string) $practice?->compliance_hotline_number) ?: '[Compliance Hotline Telephone]',
+            'compliance_hotline_email' => trim((string) $practice?->compliance_hotline_email) ?: '[Compliance Hotline Email]',
+        ];
+    }
+
+    /**
+     * Rows for the Compliance Committee Identification form's Name / Title / Department table:
+     * the practice's committee members, or (for older questionnaire uploads) the "Name (Title); …"
+     * answer split apart, padded to at least six rows.
+     *
+     * @return array<int, array{committee_member_name: string, committee_member_title: string, committee_member_department: string}>
+     */
+    private function committeeRows(?Practice $practice, string $fallback): array
+    {
+        $members = collect($practice?->compliance_committee_members ?? [])
+            ->filter(fn ($m) => trim($m['name'] ?? '') !== '')
+            ->map(fn ($m) => ['name' => trim($m['name']), 'title' => trim($m['title'] ?? '')]);
+
+        if ($members->isEmpty() && trim($fallback) !== '') {
+            $members = collect(preg_split('/\s*;\s*/', trim($fallback)))
+                ->filter()
+                ->map(fn ($entry) => preg_match('/^(.*?)\s*\(([^)]*)\)$/', $entry, $m)
+                    ? ['name' => $m[1], 'title' => $m[2]]
+                    : ['name' => $entry, 'title' => '']);
+        }
+
+        $rows = $members->values()->map(fn ($m) => [
+            'committee_member_name' => $m['name'],
+            'committee_member_title' => $m['title'],
+            'committee_member_department' => '',
+        ])->all();
+
+        while (count($rows) < 6) {
+            $rows[] = ['committee_member_name' => '', 'committee_member_title' => '', 'committee_member_department' => ''];
+        }
+
+        return $rows;
     }
 
     /** @param array<int, array{name: string, title: string}>|null $members */

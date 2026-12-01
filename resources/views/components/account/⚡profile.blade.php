@@ -31,7 +31,7 @@ $lastSynced = $partner
 $dummy = ($user->user_type ?? 'actual') === 'dummy';
 $fields = [
     'Personal details' => [['First name', $first], ['Middle name', $middle], ['Last name', $last], ['Title', $user->title]],
-    'Professional details' => [[$partner ? "Role ({$partner})" : 'Role', $role], ['NPI', $user->npi], ['Specialty', $practice?->specialty]],
+    'Professional details' => [[$partner ? "Role ({$partner})" : 'Role', $role], ['NPI', $user->npi]],
     // talkEHR has no personal phone for the user: its Phone is the practice's (their mapping).
     'Contact' => [['Email', $user->email], ['Phone', $practice?->phone]],
 ];

@@ -24,7 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'it_mode', 'it_contact_name', 'it_contact_phone', 'it_contact_email',
     'committee_none', 'board_mode', 'dashboard_next_steps',
     'source_system', 'external_practice_id', 'phone', 'subscription_account_id', 'preferred_billing_option', 'account_status',
-    'practice_type', 'npi_number', 'tax_id', 'fax',
+    'practice_type', 'npi_number', 'tax_id', 'fax', 'partner_plan',
 ])]
 class Practice extends Model
 {
@@ -34,6 +34,8 @@ class Practice extends Model
     /** The shared Empower Compliance Hotline (public/compliance hotline poster_empower.pdf), used by
      *  practices that chose "Use the Empower compliance hotline" (uses_ehcp_hotline). */
     public const EMPOWER_HOTLINE_PHONE = '(877) 204-7634';
+
+    public const EMPOWER_HOTLINE_EMAIL = 'empowerhcp@compliancehotline.com';
 
     public const SPECIALTIES = [
         'General Practice', 'Family Medicine', 'Internal Medicine', 'Pediatrics', 'Cardiology',

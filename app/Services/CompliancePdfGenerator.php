@@ -18,6 +18,12 @@ class CompliancePdfGenerator
 
     private const COLOR_GREY = [94, 94, 94]; // 5E5E5E
 
+    /** Stands in for a Word page break while the manual HTML is laid out (see writeSection()). */
+    private const PAGE_BREAK = '<!--manual-page-break-->';
+
+    /** An empty paragraph as PhpWord's HTML writer emits it (nothing but blanks inside). */
+    private const EMPTY_PARAGRAPH = '<p[^>]*>(?:\s|&nbsp;|&#160;|<br\s*/?>|<span[^>]*>(?:\s|&nbsp;|&#160;)*</span>)*</p>';
+
     /**
      * Renders HTML to an AES-256-protected, read-only PDF and returns the raw bytes.
      *
@@ -57,7 +63,7 @@ class CompliancePdfGenerator
 
         $this->drawCoverPage($pdf, $manual);
 
-        ['sections' => $sections] = $this->splitIntoHeadingSections($html);
+        ['sections' => $sections] = $this->splitIntoHeadingSections($this->tidyManualHtml($html));
 
         $pdf->headerTitle = $manual['title'];
         $pdf->headerLogoPath = $manual['logoPath'];
@@ -66,11 +72,9 @@ class CompliancePdfGenerator
         $pdf->setPrintHeader(true);
         $pdf->AddPage();
 
+        $pendingBreak = false;
         foreach ($sections as $section) {
-            if ($section['title'] !== '') {
-                $pdf->Bookmark($section['title'], $section['level'], -1);
-            }
-            $pdf->writeHTML($section['html'], true, false, true, false, '');
+            $this->writeSection($pdf, $section, $pendingBreak);
         }
 
         if ($sections !== []) {
@@ -81,6 +85,138 @@ class CompliancePdfGenerator
         }
 
         return (string) $pdf->Output('', 'S');
+    }
+
+    /**
+     * Writes one heading section (bookmarked for the Table of Contents), honouring the Word
+     * template's page breaks only where they do any good:
+     *
+     * - A break is held until there is actually something to put on the next page, so a break
+     *   at the very end of the document never adds a trailing blank page. The bookmark is placed
+     *   after that, so the Table of Contents points at the page the heading really starts on.
+     * - A break is skipped when the page is still empty: a section that ended at the very bottom
+     *   of a page has already moved TCPDF onto a fresh page, and breaking again there is what left
+     *   whole blank pages in the manuals.
+     *
+     * @param  array{level: int, title: string, html: string}  $section
+     */
+    private function writeSection(CompliancePdf $pdf, array $section, bool &$pendingBreak): void
+    {
+        $chunks = explode(self::PAGE_BREAK, $section['html']);
+        $bookmarked = $section['title'] === '';
+
+        foreach ($chunks as $index => $chunk) {
+            if ($index > 0) {
+                $pendingBreak = true;
+            }
+
+            // Spacer lines just before a page break only push content onto an extra page.
+            if ($index < count($chunks) - 1) {
+                $chunk = preg_replace('~(?:\s*'.self::EMPTY_PARAGRAPH.')+\s*$~i', '', $chunk);
+            }
+
+            if (trim($chunk) === '') {
+                continue;
+            }
+
+            if ($pendingBreak && $pdf->GetY() > $pdf->getMargins()['top'] + 1) {
+                $pdf->AddPage();
+            }
+            $pendingBreak = false;
+
+            if (! $bookmarked) {
+                $pdf->Bookmark($section['title'], $section['level'], -1);
+                $bookmarked = true;
+            }
+
+            $pdf->writeHTML($chunk, true, false, true, false, '');
+        }
+    }
+
+    /**
+     * Cleans up PhpWord's Word-to-HTML output for the manual layout:
+     *
+     * - Word page breaks become PAGE_BREAK markers, applied by writeSection().
+     * - Runs of identically styled spans are merged. Word often stores a sentence one word per
+     *   run, and TCPDF wraps lines badly at span boundaries (a line could end after "who is"
+     *   with half the width still free).
+     * - The template's one- or two-line spacer paragraphs are dropped: every paragraph already
+     *   gets its own spacing in the PDF, so they only showed up as large gaps. Longer runs are
+     *   deliberate layout (signature space, appendix title pages) and stay, as does anything
+     *   inside a table, where an empty paragraph is what gives a blank form row its height.
+     * - Body paragraphs stay together across page breaks so a final line is not stranded alone.
+     * - Headings lose the stray line break PhpWord puts at their start.
+     */
+    private function tidyManualHtml(string $html): string
+    {
+        $html = preg_replace('#<div style="page-break-before:\s*always;[^"]*">.*?</div>#is', self::PAGE_BREAK, $html);
+
+        do {
+            $html = preg_replace('#(<span style="([^"]*)">)((?:(?!</?span\b).)*)</span><span style="\2">#s', '$1$3', $html, -1, $merged);
+        } while ($merged > 0);
+
+        $html = preg_replace('#(<h[1-6][^>]*>)\s*(?:<br\s*/?>\s*)+#i', '$1', $html);
+
+        $parts = preg_split('#(<table\b.*?</table>)#is', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 1) {
+                continue; // a table
+            }
+
+            // A long run right before a top-level heading is what drops an appendix title down
+            // its divider page: kept. Any other run shrinks to a single blank line, or to nothing
+            // when it's only a one/two-line spacer.
+            $parts[$i] = preg_replace_callback(
+                '~((?:\s*'.self::EMPTY_PARAGRAPH.')+)(\s*<h1\b)?~i',
+                function ($m) {
+                    $count = preg_match_all('~'.self::EMPTY_PARAGRAPH.'~i', $m[1]);
+                    $beforeHeading = ($m[2] ?? '') !== '';
+
+                    return match (true) {
+                        $count <= 2 => "\n",
+                        $beforeHeading => $m[1],
+                        default => "\n<p>&nbsp;</p>\n",
+                    }.($m[2] ?? '');
+                },
+                $part,
+            );
+
+            $parts[$i] = preg_replace_callback(
+                '#<p\b([^>]*)>(.*?)</p>#is',
+                static function ($m) {
+                    $text = html_entity_decode(strip_tags($m[2]), ENT_QUOTES | ENT_HTML5);
+                    if (trim(str_replace("\u{00A0}", ' ', $text)) === '') {
+                        return $m[0];
+                    }
+
+                    $attributes = $m[1];
+                    $styleCount = 0;
+                    $attributes = preg_replace_callback(
+                        '/\sstyle=(["\'])(.*?)\1/i',
+                        static function ($style) {
+                            $value = preg_replace('/(?:^|;)\s*page-break-inside\s*:[^;]*/i', '', $style[2]);
+                            $value = trim($value, " \t\n\r\0\x0B;");
+                            $value = $value === '' ? 'page-break-inside: avoid' : $value.'; page-break-inside: avoid';
+
+                            return ' style='.$style[1].$value.$style[1];
+                        },
+                        $attributes,
+                        1,
+                        $styleCount,
+                    );
+
+                    if ($styleCount === 0) {
+                        $attributes .= ' style="page-break-inside: avoid"';
+                    }
+
+                    return '<p'.$attributes.'>'.$m[2].'</p>';
+                },
+                $parts[$i],
+            );
+        }
+
+        return implode('', $parts);
     }
 
     /**
@@ -101,6 +237,8 @@ class CompliancePdfGenerator
             "\u{201D}" => '"',  // right double quote
             "\u{2026}" => '...', // ellipsis
             "\u{00A0}" => ' ',  // non-breaking space
+            "\u{25BA}" => '>',  // ► pointer (CMS No Surprises notice)
+            "\u{2610}" => '[  ]', // ☐ ballot box (CMS No Surprises consent check boxes)
         ]);
     }
 

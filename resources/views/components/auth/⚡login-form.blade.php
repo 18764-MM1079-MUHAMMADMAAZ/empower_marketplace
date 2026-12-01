@@ -530,11 +530,13 @@ new class extends Component
                 'title' => $result->title,
             ]);
 
-            Practice::create([
+            $practiceAttributes = [
                 'user_id' => $user->id,
                 'source_system' => $sourceSystem,
                 'external_practice_id' => $chosenId,
                 'phone' => $detailsAvailable ? $result->practicePhone : null,
+                'main_email' => $detailsAvailable && $sourceSystem === 'talkehr' ? $result->practiceEmail : null,
+                'partner_plan' => $detailsAvailable && $sourceSystem === 'talkehr' ? $result->practicePlanDescription : null,
                 'specialty' => Practice::normalizeSpecialty($result->specialization),
                 'account_status' => $detailsAvailable ? $result->accountStatus : null,
                 'subscription_account_id' => $detailsAvailable ? $result->subscriptionAccountId : null,
@@ -548,7 +550,11 @@ new class extends Component
                 'address' => $detailsAvailable
                     ? (collect([$result->practiceAddress, $result->practiceCity, $result->practiceState, $result->practiceZip])->filter()->implode(', ') ?: null)
                     : null,
-            ]);
+            ];
+            if ($detailsAvailable && $sourceSystem === 'talkehr' && $result->practiceBillableProviderCount !== null) {
+                $practiceAttributes['billable_providers_count'] = $result->practiceBillableProviderCount;
+            }
+            Practice::create($practiceAttributes);
 
             try {
                 Mail::to($user->email)->queue(new WelcomeCredentialsMail($user, $generatedPassword));
@@ -592,12 +598,16 @@ new class extends Component
                     'account_status' => $result->accountStatus,
                     'subscription_account_id' => $result->subscriptionAccountId,
                     'preferred_billing_option' => $result->preferredBillingOption,
-                    // A practice first created without details (e.g. picked when it wasn't the
-                    // selected one) gets its phone and address the first time they come back.
-                    // Only fills blanks: never overwrites what's already saved.
-                    'phone' => blank($practice->phone) ? $result->practicePhone : null,
+                    // A practice first created without details gets its address the first time
+                    // its own record is selected.
                     'address' => blank($practice->address) && $address !== '' ? $address : null,
                     // Partner-owned practice details: refreshed each sign-in.
+                    'phone' => $sourceSystem === 'talkehr'
+                        ? $result->practicePhone
+                        : (blank($practice->phone) ? $result->practicePhone : null),
+                    'main_email' => $sourceSystem === 'talkehr' ? $result->practiceEmail : null,
+                    'partner_plan' => $sourceSystem === 'talkehr' ? $result->practicePlanDescription : null,
+                    'billable_providers_count' => $sourceSystem === 'talkehr' ? $result->practiceBillableProviderCount : null,
                     'practice_type' => $result->practiceType,
                     'tax_id' => $result->practiceTaxId,
                     'fax' => $result->practiceFax,

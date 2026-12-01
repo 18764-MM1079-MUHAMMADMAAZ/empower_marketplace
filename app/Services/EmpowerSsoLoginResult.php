@@ -39,5 +39,8 @@ class EmpowerSsoLoginResult
         /** The practice's Group NPI: 10 digits, or null. */
         public readonly ?string $practiceGroupNpi = null,
         public readonly ?string $practiceTaxId = null,
+        public readonly ?string $practiceEmail = null,
+        public readonly ?string $practicePlanDescription = null,
+        public readonly ?int $practiceBillableProviderCount = null,
     ) {}
 }

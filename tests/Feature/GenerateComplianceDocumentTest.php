@@ -313,15 +313,93 @@ class GenerateComplianceDocumentTest extends TestCase
 
         // The form (not the table of contents entry) is the last occurrence of the heading.
         $formStart = strrpos($xml, 'Compliance Committee Identification');
-        $form = strip_tags(substr($xml, $formStart, strpos($xml, 'General Standards of Conduct/Compliance Code of Conduct', $formStart) - $formStart));
+        $form = substr($xml, $formStart, strpos($xml, 'General Standards of Conduct', $formStart) - $formStart);
+        $text = strip_tags(str_replace('</w:p>', "\n", $form));
 
-        $this->assertStringContainsString(now()->format('F j, Y'), $form);
-        $this->assertStringContainsString('Dr. Jane Rivera', $form);
-        $this->assertStringContainsString('jane.rivera@example.com', $form);
-        $this->assertStringContainsString('Dr. Rivera (Chair); T. Lee (Billing)', $form);
-        $this->assertStringNotContainsString('${', $form);
+        $this->assertStringContainsString(now()->format('F j, Y'), $text);
+        $this->assertStringContainsString('Practice Name:', $text);
+        $this->assertStringContainsString('Dr. Jane Rivera', $text);
+        $this->assertStringContainsString('jane.rivera@example.com', $text);
+        $this->assertStringContainsString('Deputy Compliance Officer (if applicable):', $text);
+        $this->assertStringNotContainsString('${', $text);
+
+        // Each committee member gets their own Name / Title row, plus blank rows to fill in.
+        $this->assertMatchesRegularExpression("/\nDr\. Rivera\nChair\n\n/", $text);
+        $this->assertMatchesRegularExpression("/\nT\. Lee\nBilling\n\n/", $text);
 
         Storage::disk('local')->deleteDirectory("private/compliance/{$order->id}");
+    }
+
+    public function test_the_manual_names_the_practice_hotline_or_the_empower_hotline(): void
+    {
+        $order = $this->makeOrder('complete');
+        $order->user->practice->update(['uses_ehcp_hotline' => false, 'compliance_hotline_number' => '1-800-555-0100', 'compliance_hotline_email' => 'report@practice.test']);
+
+        $text = $this->complianceManualTextFor($order);
+
+        $this->assertStringContainsString('may call the hotline at 1-800-555-0100 or email report@practice.test.', $text);
+        $this->assertStringContainsString('calling the hotline number 1-800-555-0100 or emailing report@practice.test.', $text);
+        $this->assertStringNotContainsString(Practice::EMPOWER_HOTLINE_PHONE, $text);
+
+        $order->user->practice->update(['uses_ehcp_hotline' => true]);
+        $text = $this->complianceManualTextFor($order);
+
+        $this->assertStringContainsString('may call the hotline at (877) 204-7634 or email empowerhcp@compliancehotline.com.', $text);
+    }
+
+    public function test_unanswered_officer_and_board_fields_show_a_labelled_blank(): void
+    {
+        $order = $this->makeOrder('complete');
+        $order->user->practice->update([
+            'compliance_officer_name' => null, 'compliance_officer_email' => null, 'compliance_officer_phone' => null,
+            'compliance_governing_board_members' => null, 'compliance_committee_members' => null,
+            'uses_ehcp_hotline' => false, 'compliance_hotline_number' => null, 'compliance_hotline_email' => null,
+        ]);
+        // The Practice Intake wizard flow (policy-driven), where these come from the Team screens.
+        CompliancePolicy::create(['manual' => 'compliance_ethics_manual', 'code' => 'CMP-01', 'title' => 'Oversight', 'requirements' => []]);
+
+        $text = $this->complianceManualTextFor($order);
+
+        $this->assertStringContainsString('Governing Board: [Governing Board Member or Owner Names]', $text);
+        $this->assertStringContainsString('Compliance Officer: [Compliance Officer Name]', $text);
+        $this->assertStringContainsString('[Compliance Officer Email]', $text);
+        $this->assertStringContainsString('[Compliance Hotline Telephone]', $text);
+        // The board resolution keeps its own fill-in line.
+        $this->assertStringContainsString('VOTED: That ________________________ is appointed the Compliance Officer.', $text);
+    }
+
+    public function test_the_manual_carries_the_revised_policy_language_and_current_no_surprises_notice(): void
+    {
+        $text = $this->complianceManualText();
+
+        $this->assertStringContainsString('Governing Board:', $text);
+        $this->assertStringNotContainsString('Governing Body:', $text);
+        $this->assertStringContainsString('Civil False Claims (False Claims Act, 31 U.S.C. §§ 3729 through 3733)', $text);
+        $this->assertStringContainsString('The antikickback statute is a criminal prohibition', $text);
+        $this->assertStringContainsString('Expiration Date: 12/31/2028', $text);
+        $this->assertStringNotContainsString('Expiration Date: 05/31/2025', $text);
+        $this->assertStringNotContainsString('Appendix C', $text);
+        $this->assertStringNotContainsString('Compliance Code of Conduct', $text);
+        $this->assertStringNotContainsString('he/she', $text);
+        $this->assertStringNotContainsString('empowerhcp@compliancehotline.com', $text, 'the hotline comes from the practice, not hard-coded text');
+    }
+
+    private function complianceManualTextFor(Order $order): string
+    {
+        $this->mock(CompliancePdfGenerator::class, function ($mock) {
+            $mock->shouldReceive('generate')->andReturn('%PDF-1.4 fake protected pdf');
+        });
+
+        GenerateComplianceDocument::dispatchSync($order->fresh(), DocumentType::ComplianceEthicsManual);
+
+        $doc = GeneratedDocument::where('order_id', $order->id)->where('document_type', DocumentType::ComplianceEthicsManual)->firstOrFail();
+        $zip = new \ZipArchive;
+        $zip->open(Storage::disk('local')->path($doc->docx_storage_path));
+        $xml = $zip->getFromName('word/document.xml');
+        $zip->close();
+        Storage::disk('local')->deleteDirectory("private/compliance/{$order->id}");
+
+        return html_entity_decode(strip_tags(str_replace('</w:p>', "\n", $xml)));
     }
 
     private function complianceManualText(string $slug = 'complete', array $answers = []): string
@@ -505,6 +583,11 @@ class GenerateComplianceDocumentTest extends TestCase
     public function test_every_hipaa_privacy_policy_is_effective_from_the_configured_date(): void
     {
         config(['documents.effective_date' => 'December 2027']);
+        $template = new \ZipArchive;
+        $this->assertSame(true, $template->open(base_path('storage/app/templates/hipaa_privacy_policy.docx')));
+        $expectedDateCount = substr_count($template->getFromName('word/document.xml'), '${effective_date}');
+        $template->close();
+
         $this->mock(CompliancePdfGenerator::class, fn ($mock) => $mock->shouldReceive('generate')->andReturn('%PDF-1.4'));
         $order = $this->makeOrder('complete');
 
@@ -516,8 +599,7 @@ class GenerateComplianceDocumentTest extends TestCase
         $text = strip_tags($zip->getFromName('word/document.xml'));
         $zip->close();
 
-        // One per policy plus the cover (twice: Word keeps a fallback copy of the text box).
-        $this->assertSame(39, substr_count($text, 'December 2027'));
+        $this->assertSame($expectedDateCount, substr_count($text, 'December 2027'));
         $this->assertStringNotContainsString('04/01/2024', $text);
 
         Storage::disk('local')->deleteDirectory("private/compliance/{$order->id}");
@@ -610,6 +692,14 @@ class GenerateComplianceDocumentTest extends TestCase
         $this->assertStringNotContainsString('cmp_02_block', $xml);
         $this->assertStringNotContainsString('cmp_02_answer', $xml);
         $this->assertStringNotContainsString('[No response provided]', $xml);
+
+        // The answered section is just its heading and the practice's own words: no questionnaire
+        // prompt or "Practice Workflow:" label, only an invisible CMP_01 bookmark on the answer.
+        $text = html_entity_decode(strip_tags(str_replace('</w:p>', "\n", $xml)));
+        $this->assertMatchesRegularExpression("/Governing Board Responsibilities Practice Specific Workflow Description\n+The board reviews the compliance program every quarter\\./", $text);
+        $this->assertStringNotContainsString('Questionnaire CMP-', $text);
+        $this->assertStringNotContainsString('Practice Workflow:', $text);
+        $this->assertStringContainsString('w:name="CMP_01"', $xml);
 
         Storage::disk('local')->deleteDirectory("private/compliance/{$order->id}");
     }

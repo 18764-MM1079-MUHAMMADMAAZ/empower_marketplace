@@ -107,7 +107,9 @@ class EmpowerSsoApiClient
             practiceCity: $address['city'] ?? null,
             practiceState: $address['state'] ?? null,
             practiceZip: $address['zip'] ?? null,
-            practicePhone: $practice['phone'] ?? null,
+            practicePhone: $provider === 'talkehr'
+                ? ($this->text($data['practice_phone'] ?? null) ?? $this->text($practice['phone'] ?? null))
+                : $this->text($practice['phone'] ?? null),
             isPracticeAdmin: (bool) ($data['is_practice_admin'] ?? false),
             practices: $data['practices'] ?? [],
             selectedPracticeId: isset($data['selected_practice_id']) ? (string) $data['selected_practice_id'] : null,
@@ -124,6 +126,11 @@ class EmpowerSsoApiClient
             practiceType: $this->text($practice['practice_type'] ?? null),
             practiceGroupNpi: $this->npi($practice['group_npi'] ?? null),
             practiceTaxId: $this->text($practice['tax_id'] ?? null),
+            practiceEmail: $provider === 'talkehr' ? $this->text($practice['email'] ?? null) : null,
+            practicePlanDescription: $provider === 'talkehr' ? $this->text($practice['plan_description'] ?? null) : null,
+            practiceBillableProviderCount: $provider === 'talkehr'
+                ? $this->providerCount($practice['billable_provider_count'] ?? null)
+                : null,
         );
     }
 
@@ -133,6 +140,27 @@ class EmpowerSsoApiClient
         $value = is_scalar($value) ? trim((string) $value) : '';
 
         return $value !== '' ? $value : null;
+    }
+
+    private function providerCount(mixed $value): ?int
+    {
+        if ($value === null || (is_string($value) && trim($value) === '')) {
+            return null;
+        }
+
+        $count = filter_var($value, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 0, 'max_range' => 9999],
+        ]);
+
+        if ($count === false) {
+            Log::warning('talkEHR returned an invalid billable provider count', [
+                'value_type' => get_debug_type($value),
+            ]);
+
+            return null;
+        }
+
+        return $count;
     }
 
     /**

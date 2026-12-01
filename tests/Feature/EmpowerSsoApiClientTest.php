@@ -93,8 +93,13 @@ class EmpowerSsoApiClientTest extends TestCase
                     'last_name' => 'Provider',
                     'npi' => '6563426454',
                     'title' => 'MD',
+                    'practice_phone' => '7676766767',
                     'practice' => [
                         'id' => '1011163',
+                        'phone' => '5555551010',
+                        'email' => 'office@riverside.test',
+                        'plan_description' => 'TALK ULTIMATE',
+                        'billable_provider_count' => 15,
                         'fax' => '5555551011',
                         'dba' => 'Riverside Clinic',
                         'practice_type' => 'Individual',
@@ -110,11 +115,33 @@ class EmpowerSsoApiClientTest extends TestCase
         $this->assertSame('Marie', $result->middleName);
         $this->assertSame('6563426454', $result->npi);
         $this->assertSame('MD', $result->title);
+        $this->assertSame('7676766767', $result->practicePhone);
+        $this->assertSame('office@riverside.test', $result->practiceEmail);
+        $this->assertSame('TALK ULTIMATE', $result->practicePlanDescription);
+        $this->assertSame(15, $result->practiceBillableProviderCount);
         $this->assertSame('5555551011', $result->practiceFax);
         $this->assertSame('Riverside Clinic', $result->practiceDba);
         $this->assertSame('Individual', $result->practiceType);
         $this->assertSame('1234567893', $result->practiceGroupNpi);
         $this->assertSame('223549493', $result->practiceTaxId);
+    }
+
+    public function test_talkehr_practice_phone_falls_back_to_the_nested_practice_phone(): void
+    {
+        Http::fake([
+            config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response([
+                'success' => true,
+                'data' => [
+                    'email' => 'jane@practice.com',
+                    'practice_phone' => ' ',
+                    'practice' => ['phone' => '5555551010'],
+                ],
+            ]),
+        ]);
+
+        $result = app(EmpowerSsoApiClient::class)->login('1163testing', 'secret');
+
+        $this->assertSame('5555551010', $result->practicePhone);
     }
 
     /** UAT's test practice has "John Doe" as its Group NPI: never store that as an NPI. */
@@ -128,7 +155,8 @@ class EmpowerSsoApiClientTest extends TestCase
                     'middle_name' => null,
                     'npi' => '12345',
                     'title' => '  ',
-                    'practice' => ['fax' => null, 'dba' => '', 'group_npi' => 'John Doe'],
+                    'practice_phone' => ' ',
+                    'practice' => ['phone' => null, 'email' => ' ', 'plan_description' => null, 'billable_provider_count' => ' ', 'fax' => null, 'dba' => '', 'group_npi' => 'John Doe'],
                 ],
             ]),
         ]);
@@ -138,6 +166,10 @@ class EmpowerSsoApiClientTest extends TestCase
         $this->assertNull($result->middleName);
         $this->assertNull($result->npi);
         $this->assertNull($result->title);
+        $this->assertNull($result->practicePhone);
+        $this->assertNull($result->practiceEmail);
+        $this->assertNull($result->practicePlanDescription);
+        $this->assertNull($result->practiceBillableProviderCount);
         $this->assertNull($result->practiceFax);
         $this->assertNull($result->practiceDba);
         $this->assertNull($result->practiceGroupNpi);
