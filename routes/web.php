@@ -11,6 +11,7 @@ use App\Http\Controllers\IntakeAnswersDownloadController;
 use App\Http\Controllers\OidcController;
 use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\ReceiptController;
+use App\Http\Controllers\SignupReminderUnsubscribeController;
 use App\Http\Controllers\SsoController;
 use App\Models\DiscountCode;
 use App\Models\IntakeSubmission;
@@ -95,6 +96,11 @@ Route::get('/portal', fn () => view('portal'))->name('portal');
 // The checkout's "Read the CareCloud MSA" link: records that the MSA was opened (required before
 // the Terms & Conditions can be accepted), then redirects to it. Guest-accessible, like checkout.
 Route::get('/carecloud-msa', CareCloudMsaController::class)->name('carecloud.msa');
+
+// "Unsubscribe" link in the "finish signing up" reminder emails (reminders:send-signup). Signed,
+// so it works without logging in.
+Route::get('/reminders/unsubscribe/{user}', SignupReminderUnsubscribeController::class)
+    ->name('reminders.unsubscribe')->middleware('signed');
 
 // SSO — browser-facing half of the token handoff issued by Api\SsoController::issueToken(). Lives
 // here (not routes/api.php) because logging in needs the session/cookie middleware the api group

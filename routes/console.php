@@ -17,3 +17,8 @@ Schedule::command('reports:finance-daily')
     ->dailyAt('07:00')
     ->withoutOverlapping()
     ->onOneServer();
+
+Schedule::command('reminders:send-signup')
+    ->dailyAt('10:00')
+    ->withoutOverlapping()
+    ->onOneServer();

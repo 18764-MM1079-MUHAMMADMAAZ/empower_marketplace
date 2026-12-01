@@ -86,6 +86,15 @@ class User extends Authenticatable
         return ($this->notification_preferences[$email->value] ?? true) !== false;
     }
 
+    /** Key in notification_preferences for the "finish signing up" reminder emails. */
+    public const SIGNUP_REMINDERS_PREFERENCE = 'signup_reminders';
+
+    /** Whether this client still gets "finish signing up" reminders (on until they unsubscribe). */
+    public function wantsSignupReminders(): bool
+    {
+        return ($this->notification_preferences[self::SIGNUP_REMINDERS_PREFERENCE] ?? true) !== false;
+    }
+
     public function sendPasswordResetNotification($token): void
     {
         try {
