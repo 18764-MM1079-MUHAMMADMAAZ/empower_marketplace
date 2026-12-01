@@ -79,6 +79,70 @@ class EmpowerSsoApiClientTest extends TestCase
         $this->assertSame('olive@practice.com', $result->practiceAdmins[0]['email']);
     }
 
+    /** Keys as returned by the live UAT talkEHR API (checked 2026-12-01). */
+    public function test_successful_login_returns_the_profile_and_practice_details(): void
+    {
+        Http::fake([
+            config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response([
+                'success' => true,
+                'data' => [
+                    'external_user_id' => '544109',
+                    'email' => 'jane@practice.com',
+                    'first_name' => 'Jane',
+                    'middle_name' => ' Marie ',
+                    'last_name' => 'Provider',
+                    'npi' => '6563426454',
+                    'title' => 'MD',
+                    'practice' => [
+                        'id' => '1011163',
+                        'fax' => '5555551011',
+                        'dba' => 'Riverside Clinic',
+                        'practice_type' => 'Individual',
+                        'group_npi' => '1234567893',
+                        'tax_id' => '223549493',
+                    ],
+                ],
+            ]),
+        ]);
+
+        $result = app(EmpowerSsoApiClient::class)->login('1163testing', 'secret');
+
+        $this->assertSame('Marie', $result->middleName);
+        $this->assertSame('6563426454', $result->npi);
+        $this->assertSame('MD', $result->title);
+        $this->assertSame('5555551011', $result->practiceFax);
+        $this->assertSame('Riverside Clinic', $result->practiceDba);
+        $this->assertSame('Individual', $result->practiceType);
+        $this->assertSame('1234567893', $result->practiceGroupNpi);
+        $this->assertSame('223549493', $result->practiceTaxId);
+    }
+
+    /** UAT's test practice has "John Doe" as its Group NPI: never store that as an NPI. */
+    public function test_empty_or_placeholder_values_come_back_as_null(): void
+    {
+        Http::fake([
+            config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response([
+                'success' => true,
+                'data' => [
+                    'email' => 'jane@practice.com',
+                    'middle_name' => null,
+                    'npi' => '12345',
+                    'title' => '  ',
+                    'practice' => ['fax' => null, 'dba' => '', 'group_npi' => 'John Doe'],
+                ],
+            ]),
+        ]);
+
+        $result = app(EmpowerSsoApiClient::class)->login('1163testing', 'secret');
+
+        $this->assertNull($result->middleName);
+        $this->assertNull($result->npi);
+        $this->assertNull($result->title);
+        $this->assertNull($result->practiceFax);
+        $this->assertNull($result->practiceDba);
+        $this->assertNull($result->practiceGroupNpi);
+    }
+
     public function test_invalid_credentials_are_treated_as_a_decline(): void
     {
         Http::fake([

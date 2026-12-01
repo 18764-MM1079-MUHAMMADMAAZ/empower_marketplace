@@ -2330,6 +2330,25 @@ class PortalTest extends TestCase
 
     // ── Step 3: Upload & Confirm ─────────────────────────────────────────────
 
+    public function test_step3_certification_title_starts_from_the_partner_provider_title(): void
+    {
+        $user = User::factory()->create(['title' => 'MD']);
+        Practice::factory()->locked()->create(['user_id' => $user->id]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
+        $order = Order::factory()->create([
+            'user_id' => $user->id,
+            'package_id' => $package->id,
+            'payment_status' => PaymentStatus::SimulatedPaid,
+            'status' => OrderStatus::Paid,
+        ]);
+        IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'done']);
+
+        Livewire::actingAs($user)
+            ->test('portal')
+            ->assertSet('step', 3)
+            ->assertSet('certifiedByTitle', 'MD');
+    }
+
     public function test_step3_shows_a_summary_and_requires_certification_fields(): void
     {
         $user = User::factory()->create();

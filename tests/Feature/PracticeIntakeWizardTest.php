@@ -1131,6 +1131,16 @@ class PracticeIntakeWizardTest extends TestCase
             ->assertSet('mainEmail', 'jane@riverside.example');
     }
 
+    public function test_the_dba_starts_from_the_partner_sign_in(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'dba_name' => 'Riverside Clinic']);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$this->makeProfessionalOrder($user)->id]])
+            ->assertSet('dbaName', 'Riverside Clinic');
+    }
+
     public function test_saved_main_details_win_over_the_partner_sign_in_and_direct_sign_ups_start_with_their_email(): void
     {
         $partner = User::factory()->create();

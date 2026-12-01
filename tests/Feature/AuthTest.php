@@ -180,6 +180,80 @@ class AuthTest extends TestCase
         ]);
     }
 
+    public function test_sso_login_saves_the_partner_profile_details_and_my_account_shows_them(): void
+    {
+        $identity = [
+            'external_user_id' => '544109',
+            'email' => 'jane@practice.com',
+            'first_name' => 'Jane',
+            'middle_name' => 'Marie',
+            'last_name' => 'Provider',
+            'npi' => '6563426454',
+            'title' => 'MD',
+            'practices' => [['id' => '1011163', 'name' => 'Riverside Family Medicine', 'user_name' => 'JANE']],
+            'selected_practice_id' => '1011163',
+            'practice' => [
+                'id' => '1011163',
+                'name' => 'Riverside Family Medicine',
+                'phone' => '5555551010',
+                'fax' => '5555551011',
+                'dba' => 'Riverside Clinic',
+                'practice_type' => 'Individual',
+                'group_npi' => '1234567893',
+                'tax_id' => '223549493',
+                'admins' => [],
+            ],
+        ];
+        // Answers with whatever $identity holds at the time, so the second sign-in sees the changes.
+        Http::fake([
+            config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => function () use (&$identity) {
+                return Http::response(['success' => true, 'data' => $identity]);
+            },
+        ]);
+
+        $signIn = fn () => Livewire::test('auth.login-form')
+            ->call('selectSsoProvider', 'talkehr')
+            ->set('ssoUsername', '1163testing')
+            ->set('ssoPassword', 'secret')
+            ->call('loginViaSso')
+            ->assertHasNoErrors();
+
+        $signIn();
+
+        $user = User::where('email', 'jane@practice.com')->first();
+        $this->assertSame(['Marie', '6563426454', 'MD'], [$user->middle_name, $user->npi, $user->title]);
+        $this->assertDatabaseHas('practices', [
+            'user_id' => $user->id,
+            'fax' => '5555551011',
+            'dba_name' => 'Riverside Clinic',
+            'practice_type' => 'Individual',
+            'npi_number' => '1234567893',
+            'tax_id' => '223549493',
+        ]);
+
+        // Next sign-in: partner-owned details are refreshed, but a DBA the client typed in the
+        // intake wizard is kept.
+        $user->practice->update(['dba_name' => 'Typed By Client']);
+        $identity['title'] = 'DO';
+        $identity['practice']['practice_type'] = 'Group';
+        $identity['practice']['dba'] = 'Partner DBA';
+        auth()->logout();
+
+        $signIn();
+
+        $this->assertSame('DO', $user->fresh()->title);
+        $this->assertSame('Group', $user->practice->fresh()->practice_type);
+        $this->assertSame('Typed By Client', $user->practice->fresh()->dba_name);
+
+        $this->withoutVite()->actingAs($user->fresh())->get(route('account'))
+            ->assertOk()
+            ->assertSee('Marie')
+            ->assertSee('6563426454')
+            ->assertSee('223549493')
+            ->assertSee('5555551011')
+            ->assertSee('1234567893');
+    }
+
     public function test_sso_login_signs_in_an_existing_user_matched_by_email(): void
     {
         $existing = User::factory()->create(['email' => 'jane@practice.com']);

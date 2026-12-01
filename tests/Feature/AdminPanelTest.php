@@ -296,6 +296,20 @@ class AdminPanelTest extends TestCase
         $this->assertDatabaseCount('generated_documents', 1);
     }
 
+    public function test_submission_detail_shows_the_partner_practice_identifiers(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $submission = $this->makeSubmission();
+        $submission->order->user->practice->update(['practice_type' => 'Individual', 'npi_number' => '1234567893', 'tax_id' => '223549493']);
+
+        Livewire::actingAs($admin)
+            ->test('admin.submission-detail', ['submission' => $submission->fresh()])
+            ->assertSeeHtml('data-practice-type')
+            ->assertSee('Individual')
+            ->assertSee('1234567893')
+            ->assertSee('223549493');
+    }
+
     public function test_submission_detail_shows_no_ai_extraction_banner_without_uploads(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);

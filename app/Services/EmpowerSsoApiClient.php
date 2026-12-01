@@ -116,7 +116,34 @@ class EmpowerSsoApiClient
             accountStatus: isset($practice['account_status']) ? (bool) $practice['account_status'] : null,
             subscriptionAccountId: isset($practice['subscription_account_id']) ? (string) $practice['subscription_account_id'] : null,
             preferredBillingOption: isset($practice['preferred_billing_option']) ? (string) $practice['preferred_billing_option'] : null,
+            middleName: $this->text($data['middle_name'] ?? null),
+            npi: $this->npi($data['npi'] ?? null),
+            title: $this->text($data['title'] ?? null),
+            practiceFax: $this->text($practice['fax'] ?? null),
+            practiceDba: $this->text($practice['dba'] ?? null),
+            practiceType: $this->text($practice['practice_type'] ?? null),
+            practiceGroupNpi: $this->npi($practice['group_npi'] ?? null),
+            practiceTaxId: $this->text($practice['tax_id'] ?? null),
         );
+    }
+
+    /** A trimmed string, or null when the partner sent nothing (or only whitespace). */
+    private function text(mixed $value): ?string
+    {
+        $value = is_scalar($value) ? trim((string) $value) : '';
+
+        return $value !== '' ? $value : null;
+    }
+
+    /**
+     * An NPI is always 10 digits. The partner's test data has placeholders such as "John Doe" in
+     * the Group NPI field, so anything else is dropped rather than shown as an NPI.
+     */
+    private function npi(mixed $value): ?string
+    {
+        $digits = preg_replace('/\D/', '', (string) $this->text($value));
+
+        return strlen($digits) === 10 ? $digits : null;
     }
 
     private function carecloudRequest(string $loginUrl, string $email, string $password): Response

@@ -525,6 +525,9 @@ new class extends Component
                 'is_active' => true,
                 'external_id' => $result->externalUserId,
                 'is_practice_admin' => $result->isPracticeAdmin,
+                'middle_name' => $result->middleName,
+                'npi' => $result->npi,
+                'title' => $result->title,
             ]);
 
             Practice::create([
@@ -536,6 +539,11 @@ new class extends Component
                 'account_status' => $detailsAvailable ? $result->accountStatus : null,
                 'subscription_account_id' => $detailsAvailable ? $result->subscriptionAccountId : null,
                 'preferred_billing_option' => $detailsAvailable ? $result->preferredBillingOption : null,
+                'fax' => $detailsAvailable ? $result->practiceFax : null,
+                'dba_name' => $detailsAvailable ? $result->practiceDba : null,
+                'practice_type' => $detailsAvailable ? $result->practiceType : null,
+                'npi_number' => $detailsAvailable ? $result->practiceGroupNpi : null,
+                'tax_id' => $detailsAvailable ? $result->practiceTaxId : null,
                 'name' => ($detailsAvailable ? $result->practiceName : $chosenName) ?? '',
                 'address' => $detailsAvailable
                     ? (collect([$result->practiceAddress, $result->practiceCity, $result->practiceState, $result->practiceZip])->filter()->implode(', ') ?: null)
@@ -550,9 +558,14 @@ new class extends Component
         }
 
         if ($user->wasRecentlyCreated === false) {
+            // The partner owns these profile details (My Account says to change them there), so the
+            // latest values replace ours each sign-in; a field the partner leaves empty keeps ours.
             $user->update(array_filter([
                 'external_id' => $result->externalUserId,
                 'is_practice_admin' => $result->isPracticeAdmin,
+                'middle_name' => $result->middleName,
+                'npi' => $result->npi,
+                'title' => $result->title,
             ], fn ($value) => $value !== null));
 
             // Link an existing practice to its partner record the first time we see it.
@@ -584,6 +597,13 @@ new class extends Component
                     // Only fills blanks: never overwrites what's already saved.
                     'phone' => blank($practice->phone) ? $result->practicePhone : null,
                     'address' => blank($practice->address) && $address !== '' ? $address : null,
+                    // Partner-owned practice details: refreshed each sign-in.
+                    'practice_type' => $result->practiceType,
+                    'tax_id' => $result->practiceTaxId,
+                    'fax' => $result->practiceFax,
+                    // The client can also enter these in the intake wizard, so only fill blanks.
+                    'dba_name' => blank($practice->dba_name) ? $result->practiceDba : null,
+                    'npi_number' => blank($practice->npi_number) ? $result->practiceGroupNpi : null,
                 ], fn ($value) => $value !== null));
             }
         }

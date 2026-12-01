@@ -1175,10 +1175,11 @@ new class extends Component
             ? $user->orders()->where('checkout_batch_id', $latestOrder->checkout_batch_id)->pluck('id')->all()
             : [$latestOrder->id];
 
-        // Step 3's certification fields default to the logged-in account holder, or restore
-        // whatever was typed on a prior certification (e.g. before a rejection).
+        // Step 3's certification fields default to the logged-in account holder (and the provider
+        // title their talkEHR / CareCloud sign-in sent, if any), or restore whatever was typed on a
+        // prior certification (e.g. before a rejection).
         $this->certifiedByName = $this->primarySubmission?->certified_by_name ?: $user->name;
-        $this->certifiedByTitle = $this->primarySubmission?->certified_by_title ?: 'Account Holder';
+        $this->certifiedByTitle = $this->primarySubmission?->certified_by_title ?: ($user->title ?: 'Account Holder');
 
         $this->dashboardOrderId = $user->orders()->whereIn('payment_status', Order::PAID_STATUSES)->latest()->value('id');
         $this->selectedPackageId = $latestOrder->package_id;
@@ -1276,7 +1277,7 @@ new class extends Component
         // updatedCertifiedByName()/updatedCertifiedByTitle() survives a trip back into the wizard
         // and forward again.
         $this->certifiedByName = $this->primarySubmission?->certified_by_name ?: auth()->user()->name;
-        $this->certifiedByTitle = $this->primarySubmission?->certified_by_title ?: 'Account Holder';
+        $this->certifiedByTitle = $this->primarySubmission?->certified_by_title ?: (auth()->user()->title ?: 'Account Holder');
     }
 
     /** Autosaves as the client types, so the value survives a trip back into the wizard and

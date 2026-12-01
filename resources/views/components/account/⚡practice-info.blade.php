@@ -7,8 +7,9 @@ use Livewire\Component;
 
 /**
  * My Account › Practice Information (v5): read-only, as shown in the compliance manuals. For
- * talkEHR / CareCloud practices it's synced from the partner; fields the partner doesn't send yet
- * (practice type, Tax ID, fax, time zone, partner plan) show "—" (my-account-plan.md).
+ * talkEHR / CareCloud practices it's synced from the partner on each sign-in, including practice
+ * type, Group NPI, Tax ID and fax; fields the partner doesn't send yet (time zone, partner plan)
+ * show "—" (my-account-plan.md).
  */
 new class extends Component
 {
@@ -42,17 +43,17 @@ $groups = array_filter([
         ['Legal name', $p->legal_practice_name ?: $p->name],
         ['DBA', $p->dba_name],
         ['Specialty', $p->specialty],
-        ['Practice type', null],
+        ['Practice type', $p->practice_type],
         ['Number of providers', $providers > 0 ? $providers.' billable '.Str::plural('provider', $providers) : null],
     ],
     'Identifiers' => array_values(array_filter([
         ['Group NPI', $p->npi_number],
-        ['Tax ID (EIN)', null],
+        ['Tax ID (EIN)', $p->tax_id],
         $partner ? ["{$partner} practice ID", $p->external_practice_id] : null,
     ])),
     'Contact' => [
         ['Main phone', $p->main_phone ?: $p->phone],
-        ['Fax', null],
+        ['Fax', $p->fax],
         ['Main email', $p->main_email],
     ],
     'Locations' => [

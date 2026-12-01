@@ -1245,6 +1245,10 @@ new class extends Component
             <div><span class="text-empower-muted">Address</span><br><span class="text-empower-text">{{ $practice?->address ?: '—' }}</span></div>
             <div><span class="text-empower-muted">Specialty</span><br><span class="text-empower-text">{{ $practice?->specialty ?: '—' }}</span></div>
             <div><span class="text-empower-muted">Billable Providers</span><br><span class="text-empower-text">{{ $practice?->billable_providers_count ?: '—' }}</span></div>
+            {{-- Sent by talkEHR / CareCloud on sign-in (blank for practices that signed up directly). --}}
+            <div data-practice-type><span class="text-empower-muted">Practice Type</span><br><span class="text-empower-text">{{ $practice?->practice_type ?: '—' }}</span></div>
+            <div data-group-npi><span class="text-empower-muted">Group NPI</span><br><span class="text-empower-text">{{ $practice?->npi_number ?: '—' }}</span></div>
+            <div data-tax-id><span class="text-empower-muted">Tax ID (EIN)</span><br><span class="text-empower-text">{{ $practice?->tax_id ?: '—' }}</span></div>
         </div>
 
         @if($practice?->oshaLocations->isNotEmpty())
