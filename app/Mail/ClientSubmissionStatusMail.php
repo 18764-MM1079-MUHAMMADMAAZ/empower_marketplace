@@ -17,9 +17,12 @@ class ClientSubmissionStatusMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $subject = $this->submission->status === IntakeSubmissionStatus::Approved
-            ? 'Your Intake Documents Have Been Approved'
-            : 'Action Needed on Your Intake Documents';
+        $subject = match ($this->submission->status) {
+            IntakeSubmissionStatus::Approved => 'Your Intake Documents Have Been Approved',
+            // Sent back for resubmission by an admin (no reviewer notes, nothing to correct).
+            IntakeSubmissionStatus::Draft => 'Please Resubmit Your Intake',
+            default => 'Action Needed on Your Intake Documents',
+        };
 
         return new Envelope(subject: $subject);
     }

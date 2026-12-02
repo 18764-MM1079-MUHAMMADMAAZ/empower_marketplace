@@ -731,9 +731,22 @@ new class extends Component
             subject: $submission,
         );
 
+        // Tell the client, or the intake just silently reappears as a draft in their portal.
+        $client = $submission->order->user;
+        $client->notify(new ClientNotification('Please resubmit your intake', 'Your intake was sent back to you. Your answers and uploads are saved; please review, certify and submit it again.', route('portal')));
+
+        $toast = 'Sent back for resubmission. The client has been emailed.';
+
+        try {
+            Mail::to($client->email)->send(new ClientSubmissionStatusMail($submission->fresh(['order.package'])));
+        } catch (\Throwable $e) {
+            report($e);
+            $toast = 'Sent back for resubmission, but the email to the client failed to send.';
+        }
+
         // Back to Draft means it no longer belongs in the admin queue (submission-list excludes
         // Draft submissions) — leave for the list rather than sit on a now-stale detail view.
-        session()->flash('toast', 'Sent back for resubmission.');
+        session()->flash('toast', $toast);
         $this->redirect(route('admin.submissions'), navigate: true);
     }
 

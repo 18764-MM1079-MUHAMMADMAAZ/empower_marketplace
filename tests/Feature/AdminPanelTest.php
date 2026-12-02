@@ -1041,6 +1041,30 @@ class AdminPanelTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'submission.sent_back_for_resubmission']);
     }
 
+    /** QA: the client got no email when an admin sent their intake back for resubmission. */
+    public function test_sending_a_submission_back_emails_and_notifies_the_client(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $submission = $this->makeSubmission();
+        $submission->update(['status' => IntakeSubmissionStatus::Submitted, 'submitted_at' => now()]);
+        $client = $submission->order->user;
+
+        Livewire::actingAs($admin)
+            ->test('admin.submission-detail', ['submission' => $submission])
+            ->call('sendBackForResubmission');
+
+        Mail::assertSent(ClientSubmissionStatusMail::class, function ($mail) use ($client) {
+            $html = $mail->render();
+
+            return $mail->hasTo($client->email)
+                && $mail->envelope()->subject === 'Please Resubmit Your Intake'
+                && str_contains($html, 'sent your intake')
+                && str_contains($html, 'still saved');
+        });
+        $this->assertSame('Please resubmit your intake', $client->fresh()->notifications()->latest()->first()?->data['title'] ?? null);
+    }
+
     /** generated_documents.intake_upload_id is nullOnDelete, not cascade — without explicit
      *  cleanup, deleting an upload would orphan its generated document instead of removing it. */
     public function test_deleting_an_intake_upload_also_deletes_its_generated_document(): void
