@@ -14,6 +14,9 @@
     $currentIndex = collect($chapters)->search(fn ($c) => $c['key'] === $currentKey);
     $currentIndex = $currentIndex === false ? 0 : $currentIndex;
     $currentLabel = $chapters[$currentIndex]['label'] ?? '';
+    // Shown as a percentage rather than "x of y done" (Cassey: simplify the progress display).
+    // Rounded down so it only reads 100% once everything really is done.
+    $percentComplete = $totalItems > 0 ? (int) floor($doneItems / $totalItems * 100) : 100;
 @endphp
 <div class="relative border-b border-[#eef2f6] px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap"
     x-data="{ sectionsOpen: false }">
@@ -34,8 +37,8 @@
             Saved &middot; {{ $lastSavedAt->diffInSeconds(now()) < 60 ? 'just now' : $lastSavedAt->diffForHumans() }}
         </span>
         @endif
-        <span class="text-[12.5px] text-[#5d6e7f]">
-            {{ $doneItems }} of {{ $totalItems }} done
+        <span class="text-[12.5px] text-[#5d6e7f]" data-intake-percent>
+            {{ $percentComplete }}% complete
             @if($doneItems < $totalItems)
             &middot; about {{ $minutesLeft }} min left
             @endif
@@ -70,8 +73,4 @@
             <span class="text-xs whitespace-nowrap">&rarr;</span>
         </button>
     </div>
-</div>
-<div class="h-1 bg-[#e8eef4]">
-    <div class="h-full bg-[#0b9ed0] transition-all"
-        style="width: {{ $totalItems > 0 ? round($doneItems / $totalItems * 100) : 100 }}%"></div>
 </div>

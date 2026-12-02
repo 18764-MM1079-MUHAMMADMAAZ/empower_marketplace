@@ -316,6 +316,29 @@ class PracticeIntakeWizardTest extends TestCase
         ]);
     }
 
+    // ── Progress header ───────────────────────────────────────────────────
+
+    /** Cassey: show progress as a percentage, without the "x of y done" count or the bar. */
+    public function test_the_header_shows_progress_as_a_percentage_without_the_item_count_or_bar(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+
+        $component = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->call('continueFromIntro');
+
+        ['doneItems' => $done, 'totalItems' => $total] = $component->instance()->chapterProgress;
+        $html = $component->html();
+
+        $this->assertStringContainsString(((int) floor($done / $total * 100)).'% complete', $html);
+        $this->assertStringContainsString('min left', $html);
+        $this->assertMatchesRegularExpression('/Section \d+ of \d+/', $html);
+        $this->assertStringNotContainsString(" of {$total} done", $html);
+        $this->assertStringNotContainsString('h-full bg-[#0b9ed0] transition-all', $html);
+    }
+
     // ── Documents screen ──────────────────────────────────────────────────
 
     public function test_essential_tier_requires_at_least_one_document_before_continuing(): void
