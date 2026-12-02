@@ -138,8 +138,8 @@
                 [<a href="https://carecloud.app.box.com/v/carecloudmsa314" target="_blank" rel="noopener noreferrer"
                     class="underline">https://carecloud.app.box.com/v/carecloudmsa314</a>] and the Product Specific
                 Terms ("PST") found at
-                [<a href="https://carecloud.app.box.com/v/productterms" target="_blank" rel="noopener noreferrer"
-                    class="underline">https://carecloud.app.box.com/v/productterms</a>]. The MSA, BAA, and PST are
+                [<a href="https://carecloud.app.box.com/v/ProactiveComplianceTerms" target="_blank" rel="noopener noreferrer"
+                    class="underline">https://carecloud.app.box.com/v/ProactiveComplianceTerms</a>]. The MSA, BAA, and PST are
                 incorporated by reference and
                 are made a part hereof. This Order Form may be superseded by a subsequent order form executed by Client
                 and CareCloud.</p>

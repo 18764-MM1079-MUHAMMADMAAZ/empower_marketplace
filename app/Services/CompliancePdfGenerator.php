@@ -144,7 +144,6 @@ class CompliancePdfGenerator
      *   gets its own spacing in the PDF, so they only showed up as large gaps. Longer runs are
      *   deliberate layout (signature space, appendix title pages) and stay, as does anything
      *   inside a table, where an empty paragraph is what gives a blank form row its height.
-     * - Body paragraphs stay together across page breaks so a final line is not stranded alone.
      * - Headings lose the stray line break PhpWord puts at their start.
      */
     private function tidyManualHtml(string $html): string
@@ -180,39 +179,6 @@ class CompliancePdfGenerator
                     }.($m[2] ?? '');
                 },
                 $part,
-            );
-
-            $parts[$i] = preg_replace_callback(
-                '#<p\b([^>]*)>(.*?)</p>#is',
-                static function ($m) {
-                    $text = html_entity_decode(strip_tags($m[2]), ENT_QUOTES | ENT_HTML5);
-                    if (trim(str_replace("\u{00A0}", ' ', $text)) === '') {
-                        return $m[0];
-                    }
-
-                    $attributes = $m[1];
-                    $styleCount = 0;
-                    $attributes = preg_replace_callback(
-                        '/\sstyle=(["\'])(.*?)\1/i',
-                        static function ($style) {
-                            $value = preg_replace('/(?:^|;)\s*page-break-inside\s*:[^;]*/i', '', $style[2]);
-                            $value = trim($value, " \t\n\r\0\x0B;");
-                            $value = $value === '' ? 'page-break-inside: avoid' : $value.'; page-break-inside: avoid';
-
-                            return ' style='.$style[1].$value.$style[1];
-                        },
-                        $attributes,
-                        1,
-                        $styleCount,
-                    );
-
-                    if ($styleCount === 0) {
-                        $attributes .= ' style="page-break-inside: avoid"';
-                    }
-
-                    return '<p'.$attributes.'>'.$m[2].'</p>';
-                },
-                $parts[$i],
             );
         }
 

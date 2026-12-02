@@ -87,7 +87,7 @@
     and, as applicable, any Renewal Term. This Order Form is governed by CareCloud Inc.'s Master Service
     Agreement ("MSA") and Business Associate Agreement ("BAA") found at
     [<a href="https://carecloud.app.box.com/v/carecloudmsa314">https://carecloud.app.box.com/v/carecloudmsa314</a>] and the Product Specific Terms ("PST") found at
-    [<a href="https://carecloud.app.box.com/v/productterms">https://carecloud.app.box.com/v/productterms</a>]. The MSA, BAA, and PST are incorporated by reference and
+    [<a href="https://carecloud.app.box.com/v/ProactiveComplianceTerms">https://carecloud.app.box.com/v/ProactiveComplianceTerms</a>]. The MSA, BAA, and PST are incorporated by reference and
     are made a part hereof. This Order Form may be superseded by a subsequent order form executed by Client
     and CareCloud.</p>
 
