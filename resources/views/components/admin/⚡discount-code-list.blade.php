@@ -24,6 +24,8 @@ new class extends Component
             ! $discountCode->is_active => ['Inactive', 'bg-[#edf2f7] text-empower-muted'],
             $discountCode->isExpired() => ['Expired', 'bg-red-50 text-red-700'],
             $discountCode->hasReachedUsageLimit() => ['Limit Reached', 'bg-[#fdf3e0] text-[#9a6700]'],
+            // Enabled but its "Valid From" date hasn't begun yet: customers can't use it.
+            $discountCode->hasNotStarted() => ['Scheduled', 'bg-[#e8f1fb] text-[#1a5a96]'],
             default => ['Active', 'bg-[#dff7f0] text-[#0f7a4f]'],
         };
     }

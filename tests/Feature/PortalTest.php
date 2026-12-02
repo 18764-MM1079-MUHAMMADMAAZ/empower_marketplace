@@ -1348,7 +1348,45 @@ class PortalTest extends TestCase
             ->set('discountCodeInput', 'FUTURE10')
             ->call('applyDiscountCode')
             ->assertHasErrors(['discountCodeInput'])
-            ->assertSee('This discount code is not yet active.');
+            ->assertSee('This discount code is not active yet. It can be used from '.now()->addWeek()->startOfDay()->format('M j, Y'));
+    }
+
+    /**
+     * QA: a code whose "Valid From" is today (saved by the admin form as a bare date) was rejected
+     * as "not yet active", and one whose "Expires On" is today was already "expired". Both dates
+     * are whole days.
+     */
+    public function test_a_discount_code_works_all_day_on_its_valid_from_and_expires_on_dates(): void
+    {
+        $this->travelTo(now()->setTime(15, 30));
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
+        DiscountCode::factory()->create(['code' => 'TODAYONLY', 'percentage' => 10, 'starts_at' => now()->format('Y-m-d'), 'expires_at' => now()->format('Y-m-d')]);
+
+        Livewire::actingAs($user)
+            ->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->set('discountCodeInput', 'TODAYONLY')
+            ->call('applyDiscountCode')
+            ->assertHasNoErrors();
+
+        $this->travelTo(now()->addDay()->startOfDay()->addMinute());
+        $this->assertTrue(DiscountCode::where('code', 'TODAYONLY')->first()->isExpired());
+    }
+
+    public function test_a_discount_code_dated_for_tomorrow_is_not_usable_yet_and_shows_as_scheduled_to_admins(): void
+    {
+        $code = DiscountCode::factory()->create(['code' => 'TOMORROW', 'percentage' => 10, 'starts_at' => now()->addDay()->format('Y-m-d')]);
+
+        $this->assertTrue($code->hasNotStarted());
+        $this->assertFalse($code->isCurrentlyValid());
+
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->actingAs($admin)->get(route('admin.discount-codes'))->assertOk()->assertSee('Scheduled');
+
+        $this->travelTo(now()->addDay()->startOfDay());
+        $this->assertTrue($code->fresh()->isCurrentlyValid());
     }
 
     public function test_paying_with_a_valid_discount_code_charges_the_discounted_amount_and_records_it(): void

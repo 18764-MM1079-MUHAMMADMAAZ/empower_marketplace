@@ -1533,8 +1533,9 @@ new class extends Component
             return;
         }
 
-        if ($discountCode->starts_at?->isFuture()) {
-            $this->addError('discountCodeInput', 'This discount code is not yet active.');
+        if ($discountCode->hasNotStarted()) {
+            $this->addError('discountCodeInput', 'This discount code is not active yet. It can be used from '
+                .$discountCode->starts_at->copy()->startOfDay()->format('M j, Y g:i A T').'.');
 
             return;
         }

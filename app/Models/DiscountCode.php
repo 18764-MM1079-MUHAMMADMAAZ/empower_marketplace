@@ -34,9 +34,20 @@ class DiscountCode extends Model
         ];
     }
 
+    /**
+     * "Expires On" is a whole day: the code still works on that date and stops when it ends.
+     * (The admin form saves a date only, i.e. midnight at the start of the day, which used to
+     * expire codes a day early.)
+     */
     public function isExpired(): bool
     {
-        return $this->expires_at !== null && $this->expires_at->isPast();
+        return $this->expires_at !== null && $this->expires_at->copy()->endOfDay()->isPast();
+    }
+
+    /** "Valid From" is a whole day too: the code works from the start of that date (app timezone). */
+    public function hasNotStarted(): bool
+    {
+        return $this->starts_at !== null && $this->starts_at->copy()->startOfDay()->isFuture();
     }
 
     public function hasReachedUsageLimit(): bool
@@ -49,6 +60,6 @@ class DiscountCode extends Model
         return $this->is_active
             && ! $this->isExpired()
             && ! $this->hasReachedUsageLimit()
-            && ($this->starts_at === null || ! $this->starts_at->isFuture());
+            && ! $this->hasNotStarted();
     }
 }
