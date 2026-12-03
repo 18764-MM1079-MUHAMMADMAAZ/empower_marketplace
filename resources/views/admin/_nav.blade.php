@@ -16,6 +16,7 @@ $mobile ??= false;
     'users' => ['admin.users', 'Users'],
     'orders' => ['admin.orders', 'Orders'],
     'payment-logs' => ['admin.payment-logs', 'Payment Logs'],
+    'lms-requests' => ['admin.lms-requests', 'LMS Requests'],
     'activity-log' => ['admin.activity-log', 'Activity Log'],
     // 'questionnaires' => ['admin.questionnaires', 'Questionnaires'],
     ] as $key => [$route, $label])

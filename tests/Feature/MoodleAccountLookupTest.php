@@ -2,12 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\ProvisionLmsAccount;
 use App\Models\User;
 use App\Services\MoodleClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Tests\Concerns\FakesLms;
 use Tests\TestCase;
 
 /**
@@ -17,7 +17,7 @@ use Tests\TestCase;
  */
 class MoodleAccountLookupTest extends TestCase
 {
-    use RefreshDatabase;
+    use FakesLms, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -29,11 +29,7 @@ class MoodleAccountLookupTest extends TestCase
     /** @param  array<string, array<int, array<string, mixed>>>  $byField  Moodle users returned per lookup field */
     private function moodleHas(array $byField): void
     {
-        Http::fake(fn ($request) => Http::response(match ($request['wsfunction']) {
-            'core_user_get_users_by_field' => $byField[$request['field']] ?? [],
-            'core_user_create_users' => [['id' => 5000]],
-            default => null,
-        }));
+        $this->fakeLms($byField);
     }
 
     private function lookups(): array
@@ -101,7 +97,7 @@ class MoodleAccountLookupTest extends TestCase
         $user = User::factory()->create(['name' => 'Jane Provider']);
         $this->moodleHas(['username' => [['id' => 61, 'idnumber' => '']]]);
 
-        (new ProvisionLmsAccount($user))->handle(new MoodleClient);
+        $this->runJoin($this->membershipFor($user));
 
         $this->assertSame(['idnumber', 'username'], $this->lookups());
         Http::assertNotSent(fn ($request) => $request['wsfunction'] === 'core_user_create_users');
@@ -119,7 +115,7 @@ class MoodleAccountLookupTest extends TestCase
         $this->moodleHas(['email' => [['id' => 70, 'idnumber' => '777']]]);
 
         try {
-            (new ProvisionLmsAccount($user))->handle(new MoodleClient);
+            $this->runJoin($this->membershipFor($user));
             $this->fail('Expected provisioning to stop.');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('belongs to Marketplace user 777', $e->getMessage());
@@ -141,7 +137,7 @@ class MoodleAccountLookupTest extends TestCase
         $user = User::factory()->create(['moodle_user_id' => 900]);
         $this->moodleHas(['idnumber' => [['id' => 42, 'idnumber' => (string) $user->id]]]);
 
-        (new ProvisionLmsAccount($user))->handle(new MoodleClient);
+        $this->runJoin($this->membershipFor($user));
 
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'lms.link_warning', 'user_id' => $user->id]);
         $this->assertSame(42, $user->fresh()->moodle_user_id);

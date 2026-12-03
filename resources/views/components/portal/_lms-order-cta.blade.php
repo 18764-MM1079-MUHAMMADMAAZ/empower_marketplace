@@ -7,7 +7,11 @@
 @php
 $lmsUser = auth()->user();
 $lmsOpen = $lmsUser?->hasLmsAccess() ?? false;
-$lmsSettingUp = $lmsOpen && collect($orders)->contains(fn ($o) => $o->package?->includesLmsAccess() && $o->lms_provisioned_at === null);
+// LMS practice onboarding: the account is set up on the first "Go to LMS" (role screen).
+$lmsMembership = $lmsOpen ? app(\App\Services\LmsOnboarding::class)->membershipFor($lmsUser) : null;
+$lmsReady = $lmsMembership?->joined_at !== null;
+// v6 B2: a request for admin or reports access waits for the practice admin (or the Empower team).
+$lmsRequest = $lmsReady ? $lmsMembership->pendingRequest() : null;
 @endphp
 @if($lmsUser)
 <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 mt-3 {{ $lmsOpen ? 'border-[#d4e5f1] bg-[#f2f8fd]' : 'border-empower-border bg-page' }}"
@@ -17,10 +21,12 @@ $lmsSettingUp = $lmsOpen && collect($orders)->contains(fn ($o) => $o->package?->
         <p class="text-xs text-empower-muted mt-0.5">
             @if(! $lmsOpen)
             {{ $lmsUser->lmsLockedMessage() }}.
-            @elseif($lmsSettingUp)
-            Your courses are being set up. This takes about a minute.
-            @else
+            @elseif($lmsRequest)
+            Your courses are ready. Your {{ Str::lower($lmsRequest->access->label()) }} request is waiting for approval.
+            @elseif($lmsReady)
             Your courses are ready. Same login as the Marketplace.
+            @else
+            Pick your role and your courses are added straight away. Same login as the Marketplace.
             @endif
         </p>
     </div>

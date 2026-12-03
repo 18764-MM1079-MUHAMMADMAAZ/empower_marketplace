@@ -6,7 +6,6 @@ use App\Enums\IntakeSubmissionStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
-use App\Jobs\ProvisionLmsAccount;
 use App\Models\IntakeSubmission;
 use App\Models\Order;
 use App\Models\Package;
@@ -14,16 +13,15 @@ use App\Models\Practice;
 use App\Models\SpecialistCallRequest;
 use App\Models\User;
 use App\Notifications\ClientNotification;
-use App\Services\MoodleClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
+use Tests\Concerns\FakesLms;
 use Tests\TestCase;
 
 class ClientNotificationBellTest extends TestCase
 {
-    use RefreshDatabase;
+    use FakesLms, RefreshDatabase;
 
     private function submissionForClient(): IntakeSubmission
     {
@@ -128,16 +126,14 @@ class ClientNotificationBellTest extends TestCase
         $this->assertContains('Your specialist call was cancelled', $titles);
     }
 
-    public function test_first_lms_provisioning_notifies_the_client(): void
+    public function test_joining_the_lms_practice_notifies_the_client(): void
     {
-        Mail::fake();
-        config(['services.moodle.token' => 'test-token', 'services.moodle.base_url' => 'https://lms.test']);
-        Http::fake(fn ($request) => Http::response($request['wsfunction'] === 'core_user_get_users_by_field' ? [['id' => 5]] : null));
+        $this->fakeLms();
         $client = User::factory()->create();
 
-        (new ProvisionLmsAccount($client, 'Austin, TX 78701'))->handle(new MoodleClient);
+        $this->runJoin($this->membershipFor($client));
 
-        $this->assertSame('Your training access is ready', $client->notifications()->first()->data['title']);
+        $this->assertSame('Your training is ready', $client->notifications()->first()->data['title']);
     }
 
     public function test_the_bell_does_not_error_when_the_session_has_ended(): void

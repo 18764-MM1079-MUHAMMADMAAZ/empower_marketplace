@@ -2,11 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Enums\LmsRole;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
+use App\Models\LmsMembership;
+use App\Models\LmsPractice;
 use App\Models\Order;
 use App\Models\Package;
+use App\Models\Practice;
 use App\Models\User;
 use App\Services\OidcTokenIssuer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -56,11 +60,19 @@ class OidcTest extends TestCase
         parent::tearDown();
     }
 
-    private function clientWith(string $slug, PaymentStatus $payment = PaymentStatus::Paid, OrderStatus $status = OrderStatus::Paid): User
+    /** A client with an order for $slug. $setUp: they already picked their role on the LMS role
+     *  screen, so sign-in goes straight through (LMS practice onboarding). */
+    private function clientWith(string $slug, PaymentStatus $payment = PaymentStatus::Paid, OrderStatus $status = OrderStatus::Paid, bool $setUp = true): User
     {
         $user = User::factory()->create(['name' => 'Jane Q Provider', 'email' => 'Jane'.uniqid().'@Practice.com']);
+        $practice = Practice::factory()->create(['user_id' => $user->id]);
         $package = Package::where('slug', $slug)->first() ?? Package::factory()->create(['slug' => $slug, 'is_active' => true]);
         Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => $payment, 'status' => $status]);
+
+        if ($setUp) {
+            $lmsPractice = LmsPractice::create(['source' => 'marketplace', 'external_practice_id' => (string) $practice->id, 'company_code' => 'MP-'.$practice->id, 'name' => 'Practice']);
+            LmsMembership::create(['user_id' => $user->id, 'lms_practice_id' => $lmsPractice->id, 'role' => LmsRole::Provider, 'joined_at' => now()]);
+        }
 
         return $user;
     }
@@ -276,6 +288,20 @@ class OidcTest extends TestCase
 
         $this->actingAs(User::factory()->create())->get(route('lms.launch'))->assertRedirect(route('home').'#pricing');
         $this->assertSame('Buy a package to unlock training.', session('toast'));
+    }
+
+    public function test_before_picking_a_role_go_to_lms_opens_the_role_screen(): void
+    {
+        $this->actingAs($this->clientWith('professional', setUp: false))->get(route('lms.launch'))->assertRedirect(route('lms.setup'));
+    }
+
+    public function test_signing_in_from_the_lms_before_picking_a_role_goes_to_the_role_screen_and_resumes_after(): void
+    {
+        $user = $this->clientWith('professional', setUp: false);
+
+        $this->actingAs($user)->get($this->authorizeUrl())->assertRedirect(route('lms.setup'));
+        $this->assertStringStartsWith(route('oidc.authorize').'?', session('lms_setup_return_url'));
+        $this->assertStringContainsString('state=xyz', session('lms_setup_return_url'));
     }
 
     public function test_marketplace_logout_also_ends_the_lms_session(): void

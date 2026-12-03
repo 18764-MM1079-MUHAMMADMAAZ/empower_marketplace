@@ -14,9 +14,9 @@ class WelcomeCredentialsMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
-    /** @param  int|null  $lmsCourseCount  set when the LMS account is ready: the email then also has
-     *  the "Go to LMS" part, so a new LMS client gets one welcome email (gap 2, spec §4). */
-    public function __construct(public User $user, public string $password, public ?int $lmsCourseCount = null) {}
+    /** @param  bool  $includesLms  the sign-up bought an LMS package: the email also explains how to
+     *  start training ("Go to LMS", pick a role), so they get one welcome email (gap 2, spec §4). */
+    public function __construct(public User $user, public string $password, public bool $includesLms = false) {}
 
     public function envelope(): Envelope
     {
@@ -33,7 +33,7 @@ class WelcomeCredentialsMail extends Mailable implements ShouldQueue
                 'user' => $this->user,
                 'password' => $this->password,
                 'loginUrl' => route('login'),
-                'lmsCourseCount' => $this->lmsCourseCount,
+                'includesLms' => $this->includesLms,
                 // Goes through Marketplace sign-in, then single sign-on into Moodle.
                 'lmsUrl' => route('lms.launch'),
             ],

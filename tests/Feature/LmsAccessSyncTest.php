@@ -4,35 +4,31 @@ namespace Tests\Feature;
 
 use App\Enums\IntakeSubmissionStatus;
 use App\Enums\UserRole;
-use App\Jobs\ProvisionLmsAccount;
 use App\Jobs\SyncLmsAccess;
 use App\Models\IntakeSubmission;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\User;
-use App\Services\MoodleClient;
+use App\Services\LmsOffboarding;
 use App\Services\TrialBillingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
+use Tests\Concerns\FakesLms;
 use Tests\TestCase;
 
 /** Gap 6 in lms-enrollment-plan.md: losing LMS access suspends the Moodle account (records kept). */
 class LmsAccessSyncTest extends TestCase
 {
-    use RefreshDatabase;
+    use FakesLms, RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        config(['services.moodle.token' => 'test-token', 'services.moodle.base_url' => 'https://lms.test']);
         Mail::fake();
-        Http::fake(fn ($request) => Http::response(match ($request['wsfunction']) {
-            'core_user_get_users_by_field' => [['id' => 900]],
-            default => null,
-        }));
+        $this->fakeLms(array_fill_keys(['id', 'idnumber', 'username', 'email'], [['id' => 900]]));
     }
 
     /** A client with a Moodle account and one live order for the given package. */
@@ -130,7 +126,7 @@ class LmsAccessSyncTest extends TestCase
         app(TrialBillingService::class)->cancel($order, 'term_ended');
 
         $before = Http::recorded()->count();
-        (new SyncLmsAccess($order->user))->handle(new MoodleClient);
+        (new SyncLmsAccess($order->user))->handle(app(LmsOffboarding::class));
 
         // Already suspended: no lookup and no update the second time.
         $this->assertSame($before, Http::recorded()->count());
@@ -151,7 +147,7 @@ class LmsAccessSyncTest extends TestCase
         $order = $this->provisionedClient();
         $order->user->forceFill(['lms_suspended_at' => now()])->saveQuietly();
 
-        (new ProvisionLmsAccount($order->user))->handle(new MoodleClient);
+        $this->runJoin($this->membershipFor($order->user));
 
         Http::assertSent(fn ($request) => $request['wsfunction'] === 'core_user_update_users' && ($request['users'][0]['suspended'] ?? null) === 0);
         $this->assertNull($order->user->fresh()->lms_suspended_at);
@@ -161,6 +157,7 @@ class LmsAccessSyncTest extends TestCase
     {
         $order = $this->provisionedClient();
         $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Submitted, 'submitted_at' => now()]);
+        $this->membershipFor($order->user)->update(['joined_at' => now()]);
 
         app(TrialBillingService::class)->cancel($order, 'term_ended');
 

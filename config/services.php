@@ -75,19 +75,20 @@ return [
         'student_role_id' => env('MOODLE_STUDENT_ROLE_ID', 5),
         // Login method for provisioned accounts: IOMAD's OpenID Connect plugin (Marketplace single sign-on).
         'auth' => env('MOODLE_AUTH_PLUGIN', 'iomadoidc'),
-        'general_course_ids' => [6, 12, 13, 14, 15, 16, 18],
-        // Courses for each LMS package (gap 5, lms-enrollment-plan.md), as comma-separated Moodle
-        // course ids, e.g. MOODLE_COURSES_PROFESSIONAL="6,12,13". Empty = the general list above,
-        // so nothing changes until the Moodle team sends the per-package course ids.
-        'package_course_ids' => array_map(
-            fn (?string $ids) => array_values(array_filter(array_map('intval', explode(',', (string) $ids)))) ?: null,
-            [
-                'professional' => env('MOODLE_COURSES_PROFESSIONAL'),
-                'advanced' => env('MOODLE_COURSES_ADVANCED'),
-                'complete' => env('MOODLE_COURSES_COMPLETE'),
-            ],
-        ),
         'state_course_ids' => ['TX' => 7, 'NC' => 8, 'NY' => 9, 'IL' => 10, 'CO' => 11],
+
+        // Practice onboarding (v6, lms-practice-onboarding-plan.md): courses by role, not package.
+        // Everyone: the 6 standard courses (C&E, Cybersecurity, Harassment Prevention, HIPAA
+        // Privacy, HIPAA Security, OSHA) + the state course. Admin and Office Manager also get
+        // 13, Role of Compliance Officer.
+        'standard_course_ids' => [6, 12, 14, 15, 16, 18],
+        'role_course_ids' => [
+            'admin' => [13],
+            'office_manager' => [13],
+        ],
+        // Language for new LMS users. Empty = the LMS default (en_us on live). The staging LMS
+        // has no en_us language pack, so it needs MOODLE_USER_LANG=en.
+        'user_lang' => env('MOODLE_USER_LANG'),
     ],
 
     'postmark' => [

@@ -42,6 +42,9 @@ new class extends Component
                     <a href="{{ route('admin.dashboard') }}" wire:navigate class="block px-4 py-2 text-sm text-empower-text hover:bg-page">Admin Panel</a>
                 @else
                     <a href="{{ route('home') }}#pricing" class="block px-4 py-2 text-sm text-empower-text hover:bg-page" data-upgrade-package-link>Upgrade Your Package</a>
+                    @if(auth()->user()->isLmsPracticeAdmin())
+                    <a href="{{ route('lms.team') }}" class="block px-4 py-2 text-sm text-empower-text hover:bg-page" data-lms-team-link>LMS Practice Team</a>
+                    @endif
                 @endif
                 <div class="my-1 border-t border-empower-border"></div>
                 <form method="POST" action="{{ route('logout') }}">

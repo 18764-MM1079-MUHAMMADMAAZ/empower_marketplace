@@ -7,7 +7,6 @@ use App\Enums\DocumentType;
 use App\Enums\IntakeSubmissionStatus;
 use App\Enums\OrderStatus;
 use App\Jobs\ProcessIntakeUpload;
-use App\Jobs\ProvisionLmsAccount;
 use App\Mail\ClientDocumentsApprovedMail;
 use App\Mail\ClientSubmissionStatusMail;
 use App\Models\ActivityLog;
@@ -20,6 +19,7 @@ use App\Models\Order;
 use App\Models\Practice;
 use App\Notifications\ClientNotification;
 use App\Services\IntakeReviewStarter;
+use App\Services\LmsOnboarding;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -575,8 +575,9 @@ new class extends Component
         return $uploadPending || $documentPending;
     }
 
-    /** The client's Empower LMS (Moodle) status, from the latest provisioning log entry; null when
-     *  this package has no LMS access. @return array{state: string, label: string, detail: string}|null */
+    /** The client's Empower LMS status (LMS practice onboarding): the practice they joined, their
+     *  role and any pending request, or what's stopping it; null when this package has no LMS
+     *  access. @return array{state: string, label: string, detail: string, retry: bool}|null */
     #[Computed]
     public function lmsStatus(): ?array
     {
@@ -586,35 +587,32 @@ new class extends Component
             return null;
         }
 
-        $log = ActivityLog::where('user_id', $order->user_id)
-            ->whereIn('event_type', ['lms.provisioned', 'lms.failed', 'lms.suspended', 'lms.reactivated', 'lms.sync_failed'])
-            ->latest('id')
-            ->first();
+        $memberships = $order->user->lmsMemberships()->with(['lmsPractice', 'accessRequests'])->get();
 
-        if ($log === null) {
-            return ['state' => 'none', 'label' => 'Not provisioned', 'detail' => 'Runs automatically when the order is placed.'];
+        if ($memberships->isEmpty()) {
+            return ['state' => 'none', 'label' => 'Not set up', 'detail' => 'The client sets it up on their first Go to LMS, by confirming the practice and picking a role.', 'retry' => false];
         }
 
-        if (in_array($log->event_type, ['lms.failed', 'lms.sync_failed'], true)) {
-            return ['state' => 'failed', 'label' => 'Failed', 'detail' => $log->description];
+        $describe = fn ($m) => $m->lmsPractice->name.' ('.$m->lmsPractice->company_code.'): '.$m->role->label()
+            .($m->isPracticeAdmin() ? ', practice admin' : '')
+            .($m->accessRequests->contains(fn ($r) => $r->isPending()) ? ', request pending' : '');
+        $detail = $memberships->map($describe)->implode(' · ');
+
+        if ($memberships->contains(fn ($m) => $m->joined_at === null)) {
+            $error = ActivityLog::where('user_id', $order->user_id)->where('event_type', 'lms.failed')->latest('id')->value('description');
+
+            return ['state' => 'failed', 'label' => 'Setup not finished', 'detail' => $detail.($error ? ' Last error: '.$error : ''), 'retry' => true];
         }
 
-        if ($log->event_type === 'lms.suspended') {
-            return ['state' => 'none', 'label' => 'Access off', 'detail' => $log->description];
+        if ($order->user->lms_suspended_at !== null || $memberships->every(fn ($m) => $m->suspended_at !== null)) {
+            return ['state' => 'none', 'label' => 'Access off', 'detail' => $detail.'. Training records are kept.', 'retry' => false];
         }
 
-        if ($log->event_type === 'lms.reactivated') {
-            return ['state' => 'ok', 'label' => 'Provisioned', 'detail' => $log->description];
-        }
-
-        $failedCourses = $log->metadata['failed_course_ids'] ?? [];
-
-        return $failedCourses === []
-            ? ['state' => 'ok', 'label' => 'Provisioned', 'detail' => $log->description]
-            : ['state' => 'partial', 'label' => 'Partly enrolled', 'detail' => $log->description.' Not enrolled: course '.implode(', ', $failedCourses).'.'];
+        return ['state' => 'ok', 'label' => 'Set up', 'detail' => $detail, 'retry' => true];
     }
 
-    public function provisionLms(): void
+    /** Runs the client's LMS setup again for each practice they joined (safe to repeat). */
+    public function retryLmsSetup(): void
     {
         $order = $this->submission->order;
 
@@ -622,15 +620,12 @@ new class extends Component
             return;
         }
 
-        $address = $order->user->practice?->address ?: ($order->billing_address['state'] ?? null);
+        $onboarding = app(LmsOnboarding::class);
+        $results = $order->user->lmsMemberships->map(fn ($membership) => $onboarding->setUp($membership));
 
-        try {
-            ProvisionLmsAccount::dispatchSync($order->user, $address);
-            $order->refresh();
-            $this->dispatch('toast', message: 'LMS access provisioned.', type: 'success');
-        } catch (Throwable $e) {
-            $this->dispatch('toast', message: 'LMS provisioning failed — see the card for details.', type: 'error');
-        }
+        $this->dispatch('toast', ...($results->isNotEmpty() && $results->every(fn ($ok) => $ok)
+            ? ['message' => 'LMS setup finished.', 'type' => 'success']
+            : ['message' => 'LMS setup could not finish. It will retry in the background; see the card for details.', 'type' => 'error']));
 
         unset($this->lmsStatus);
     }
@@ -1315,19 +1310,15 @@ new class extends Component
                 <h3 class="text-sm font-semibold text-navy">Empower LMS (Moodle)</h3>
                 <span class="inline-flex rounded-full px-2.5 py-0.5 text-[0.68rem] font-extrabold uppercase tracking-wider {{ $lmsPill }}">{{ $lms['label'] }}</span>
             </div>
-            <p class="mt-1 text-xs text-empower-muted">{{ $lms['detail'] }}</p>
-            @php
-            $lmsProvisionedAt = $this->submission->order->lms_provisioned_at;
-            @endphp
-            <p class="mt-1 text-xs text-empower-muted" data-order-lms-provisioned>
-                This order: {{ $lmsProvisionedAt ? 'provisioned '.$lmsProvisionedAt->format('M j, Y g:i A') : 'not provisioned yet' }}
-            </p>
+            <p class="mt-1 text-xs text-empower-muted" data-lms-detail>{{ $lms['detail'] }}</p>
         </div>
-        <button type="button" wire:click="provisionLms" wire:loading.attr="disabled" wire:target="provisionLms"
+        @if($lms['retry'])
+        <button type="button" wire:click="retryLmsSetup" wire:loading.attr="disabled" wire:target="retryLmsSetup"
             class="rounded-lg border border-empower-border px-4 py-2 text-xs font-bold text-navy hover:bg-page transition-colors disabled:opacity-60">
-            <span wire:loading.remove wire:target="provisionLms">{{ $lms['state'] === 'ok' ? 'Re-run provisioning' : 'Provision LMS access' }}</span>
-            <span wire:loading.inline-flex wire:target="provisionLms" class="inline-flex items-center gap-1.5"><x-spinner class="h-3 w-3" /> Provisioning…</span>
+            <span wire:loading.remove wire:target="retryLmsSetup">{{ $lms['state'] === 'ok' ? 'Re-run LMS setup' : 'Retry LMS setup' }}</span>
+            <span wire:loading.inline-flex wire:target="retryLmsSetup" class="inline-flex items-center gap-1.5"><x-spinner class="h-3 w-3" /> Setting up…</span>
         </button>
+        @endif
     </div>
     @endif
 

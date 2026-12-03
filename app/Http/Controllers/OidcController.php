@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\User;
+use App\Services\LmsOnboarding;
 use App\Services\OidcTokenIssuer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -30,6 +31,11 @@ class OidcController extends Controller
             return redirect()->to(route('home').'#pricing')
                 ->with('toast', $request->user()->lmsLockedMessage().'.')
                 ->with('toast_type', 'error');
+        }
+
+        // First time in this practice: confirm it and pick a role first (v6 PF-01 step 5).
+        if (! app(LmsOnboarding::class)->isReady($request->user())) {
+            return redirect()->route('lms.setup');
         }
 
         return redirect()->away(config('oidc.moodle.launch_url'));
@@ -102,6 +108,14 @@ class OidcController extends Controller
             return redirect()->to(route('home').'#pricing')
                 ->with('toast', $request->user()->lmsLockedMessage().'.')
                 ->with('toast_type', 'error');
+        }
+
+        // Signing in from the LMS itself before picking a role: the role screen comes first, then
+        // this sign-in carries on (otherwise the LMS would make an account outside any practice).
+        if (! app(LmsOnboarding::class)->isReady($user)) {
+            session(['lms_setup_return_url' => $request->fullUrl()]);
+
+            return redirect()->route('lms.setup');
         }
 
         $code = Str::random(64);

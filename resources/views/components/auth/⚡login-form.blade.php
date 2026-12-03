@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Http\Controllers\LmsAdminInviteController;
 use App\Http\Middleware\RequirePasswordChange;
 use App\Mail\WelcomeCredentialsMail;
 use App\Models\ActivityLog;
@@ -113,6 +114,11 @@ new class extends Component
             return [$oidcResume, false];
         }
 
+        // Arrived from the Empower LMS admin invite (v6 C4): finish becoming practice admin.
+        if ($lmsInvite = session()->pull(LmsAdminInviteController::SESSION_KEY)) {
+            return [$lmsInvite, false];
+        }
+
         if ($user->isAdmin()) {
             return [route('admin.dashboard'), false];
         }
@@ -192,7 +198,7 @@ new class extends Component
      * Finishes any sign-in through this form, once the password (or partner sign-in) and, if it's
      * turned on, the two-step code have been checked.
      *
-     * @param  array{label: string, practice: array{id: string, name: ?string}|null}|null  $sso
+     * @param  array{label: string, practice: array{id: string, name: ?string}|null, admins?: array}|null  $sso
      */
     private function signIn(User $user, bool $remember, ?array $sso): void
     {
@@ -200,6 +206,10 @@ new class extends Component
         session()->regenerate();
 
         if ($sso) {
+            // The practice's admins on record: saved on its LMS practice when it is next used
+            // (LmsOnboarding::practiceFor()).
+            session(['sso_practice_admins' => $sso['admins'] ?? []]);
+
             if ($sso['practice']) {
                 session(['sso_active_practice' => $sso['practice']]);
 
@@ -627,6 +637,8 @@ new class extends Component
         $sso = [
             'label' => $this->ssoProviderLabel(),
             'practice' => $chosenId !== null ? ['id' => $chosenId, 'name' => $chosenName] : null,
+            // SR-10: the practice's admins on record, only when they belong to the picked practice.
+            'admins' => $detailsAvailable ? $result->practiceAdmins : [],
         ];
 
         // Two-step verification is part of signing in here too (the partner only checked its own

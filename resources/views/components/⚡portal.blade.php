@@ -16,9 +16,9 @@ use App\Enums\UserRole;
 use App\Exceptions\EmpowerPaymentApiException;
 use App\Jobs\GenerateComplianceDocument;
 use App\Jobs\ProcessIntakeUpload;
-use App\Jobs\ProvisionLmsAccount;
 use App\Mail\AdminIntakeSubmittedMail;
 use App\Mail\AdminPaymentReceivedMail;
+use App\Mail\ClientLmsAccessMail;
 use App\Mail\ClientPaymentReceiptMail;
 use App\Mail\ClientTrialStartedMail;
 use App\Mail\PreLaunchSignupMail;
@@ -1805,49 +1805,52 @@ new class extends Component
         return $cycle;
     }
 
-    /** Gap 1 (lms-enrollment-plan.md): creates the client's LMS account and enrols the courses as
-     *  soon as an order with an LMS package is placed: card payment, free trial or CCH/talkEHR
-     *  order form (Casey, 2026-11-23). The state course comes from the practice address, else the
-     *  billing state. Also re-run at intake submission; repeating it never duplicates anything.
-     *  $perOrder: run once per order ID (order placement). The intake re-run passes false so it
-     *  always runs and can add the practice's state course.
+    /** LMS practice onboarding (decision 2026-12-03): the LMS account is no longer made when an
+     *  order is placed. The client sets it up on their first "Go to LMS" by picking a role, so an
+     *  order with an LMS package only tells them it's on. A new sign-up hears it in their welcome
+     *  email; an existing client gets "Your training access is ready" (or "now on" after an
+     *  Essential-only plan), once, when the order gives them the LMS for the first time.
      *  @param  iterable<int, Order>  $orders */
-    private function provisionLms(iterable $orders, bool $perOrder = true, ?string $welcomePassword = null): void
+    private function announceLms(iterable $orders, bool $newAccount = false): void
     {
         $orders = collect($orders);
+        $lmsOrders = $orders->filter(fn (Order $order) => $order->package?->includesLmsAccess());
 
-        if (! $orders->contains(fn (Order $order) => $order->package?->includesLmsAccess())) {
+        if ($newAccount || $lmsOrders->isEmpty()) {
             return;
         }
 
         $user = auth()->user();
-        $address = $user->practice?->address
-            ?: $orders->map(fn (Order $order) => $order->billing_address['state'] ?? null)->filter()->first();
+        $hadLmsBefore = $user->orders()
+            ->whereNotIn('id', $orders->pluck('id'))
+            ->whereIn('payment_status', Order::PAID_STATUSES)
+            ->where('status', '!=', OrderStatus::Cancelled)
+            ->whereNull('cancelled_at')
+            ->with('package')
+            ->get()
+            ->contains(fn (Order $order) => $order->package?->includesLmsAccess());
 
-        $orderIds = $perOrder
-            ? $orders->filter(fn (Order $order) => $order->package?->includesLmsAccess())->pluck('id')->values()->all()
-            : [];
-
-        ProvisionLmsAccount::dispatch($user, $address, $orderIds, $welcomePassword);
-    }
-
-    /** A new sign-up's welcome email (gap 2, spec §4). Without an LMS package it's sent now. With
-     *  one it waits for the LMS account, so the client gets one email with the "Go to LMS" part:
-     *  returns the password for provisionLms() to hand to the provisioning job.
-     *  @param  \Illuminate\Support\Collection<int, Package>  $packages */
-    private function sendWelcomeUnlessLms(User $user, string $password, \Illuminate\Support\Collection $packages): ?string
-    {
-        if ($packages->contains(fn (Package $package) => $package->includesLmsAccess())) {
-            return $password;
+        if ($hadLmsBefore || $user->lmsMemberships()->exists()) {
+            return;
         }
 
         try {
-            Mail::to($user->email)->queue(new WelcomeCredentialsMail($user, $password));
+            Mail::to($user->email)->queue(new ClientLmsAccessMail($user, $user->hasLiveNonLmsPackage()));
         } catch (\Throwable $e) {
             report($e);
         }
+    }
 
-        return null;
+    /** A new sign-up's welcome email, sent now. With an LMS package it also says how to start
+     *  training ("Go to LMS", pick a role).
+     *  @param  \Illuminate\Support\Collection<int, Package>  $packages */
+    private function sendWelcome(User $user, string $password, \Illuminate\Support\Collection $packages): void
+    {
+        try {
+            Mail::to($user->email)->queue(new WelcomeCredentialsMail($user, $password, $packages->contains(fn (Package $package) => $package->includesLmsAccess())));
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     public function continuePartnerCheckout(): void
@@ -1923,7 +1926,7 @@ new class extends Component
         app(FinanceOrderForms::class)->sendNewOrder($order);
 
         // The order form counts as confirmed, the same as a card payment (Casey, 2026-11-23).
-        $this->provisionLms([$order->setRelation('package', $package)]);
+        $this->announceLms([$order->setRelation('package', $package)]);
 
         $this->orderIds = [$order->id];
         $this->dashboardOrderId = $order->id;
@@ -2051,7 +2054,7 @@ new class extends Component
 
         // Charge succeeded — only now do we create an account or any orders, so a decline never
         // leaves behind an orphaned guest account.
-        $welcomePassword = null;
+        $newAccount = false;
 
         if (auth()->guest()) {
             $generatedPassword = Str::password(16);
@@ -2070,7 +2073,8 @@ new class extends Component
                 'name' => '',
             ]);
 
-            $welcomePassword = $this->sendWelcomeUnlessLms($user, $generatedPassword, $packages);
+            $this->sendWelcome($user, $generatedPassword, $packages);
+            $newAccount = true;
 
             Auth::login($user);
             $this->newAccountEmail = $user->email;
@@ -2179,7 +2183,7 @@ new class extends Component
             $placedOrders[] = $order->setRelation('package', $package);
         }
 
-        $this->provisionLms($placedOrders, welcomePassword: $welcomePassword);
+        $this->announceLms($placedOrders, newAccount: $newAccount);
 
         $discountCode?->increment('used_count');
         $this->appliedDiscountCodeId = null;
@@ -2274,7 +2278,7 @@ new class extends Component
         }
 
         // Tokenize succeeded — only now do we create an account or any orders, same as pay().
-        $welcomePassword = null;
+        $newAccount = false;
 
         if (auth()->guest()) {
             $generatedPassword = Str::password(16);
@@ -2293,7 +2297,8 @@ new class extends Component
                 'name' => '',
             ]);
 
-            $welcomePassword = $this->sendWelcomeUnlessLms($user, $generatedPassword, collect([$package]));
+            $this->sendWelcome($user, $generatedPassword, collect([$package]));
+            $newAccount = true;
 
             Auth::login($user);
             $this->newAccountEmail = $user->email;
@@ -2375,7 +2380,7 @@ new class extends Component
 
         app(FinanceOrderForms::class)->sendNewOrder($order);
 
-        $this->provisionLms([$order->setRelation('package', $package)], welcomePassword: $welcomePassword);
+        $this->announceLms([$order->setRelation('package', $package)], newAccount: $newAccount);
 
         $discountCode->increment('used_count');
         $this->appliedDiscountCodeId = null;
@@ -2692,10 +2697,6 @@ new class extends Component
                 $reviewStarter->start($submission);
             }
         }
-
-        // The LMS account already exists from when the order was placed. Running again now that the
-        // intake has the practice's own address adds that state's course if it differs (safe to repeat).
-        $this->provisionLms($orders, perOrder: false);
 
         $primarySubmission->refresh();
         $primarySubmission->setRelation('order', $primaryOrder);

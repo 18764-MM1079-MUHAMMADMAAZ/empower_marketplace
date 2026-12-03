@@ -4,7 +4,7 @@
 
 Hi {{ $user->name }},
 
-Thanks for upgrading. Your new package includes the **Empower LMS**, and your training account is ready. You've been enrolled in **{{ $courseCount }} training {{ $courseCount === 1 ? 'course' : 'courses' }}**, including the courses specific to your practice's state.
+Thanks for upgrading. Your new package includes the **Empower LMS**. Click **Go to LMS**, confirm your practice and pick your role: your training courses, including the ones specific to your practice's state, are added straight away.
 
 <x-mail::panel>
 **Same login as before.** There's no new password: sign in to the LMS with the email and password you already use for the Empower Marketplace. Use the **Go to LMS** button at the top of your Marketplace portal, or the button below.
@@ -14,7 +14,7 @@ Thanks for upgrading. Your new package includes the **Empower LMS**, and your tr
 
 Hi {{ $user->name }},
 
-Your Empower compliance package includes access to the **Empower LMS**, and your account is set up. You've been enrolled in **{{ $courseCount }} training {{ $courseCount === 1 ? 'course' : 'courses' }}**, including the courses specific to your practice's state.
+Your Empower compliance package includes access to the **Empower LMS**. Click **Go to LMS**, confirm your practice and pick your role: your training courses, including the ones specific to your practice's state, are added straight away.
 
 <x-mail::panel>
 **No separate password needed.** You sign in to the LMS with your Empower Marketplace login. Use the **Go to LMS** button at the top of your Marketplace portal, or the button below.

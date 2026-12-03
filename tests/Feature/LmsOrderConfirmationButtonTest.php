@@ -11,17 +11,22 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Tests\Concerns\FakesLms;
 use Tests\TestCase;
 
 /** Gap 13 (3b) in lms-enrollment-plan.md: "Go to LMS" on the order confirmation, spec §7. */
 class LmsOrderConfirmationButtonTest extends TestCase
 {
-    use RefreshDatabase;
+    use FakesLms, RefreshDatabase;
 
-    private function paidStep1(string $slug, array $order = [], array $practice = []): Testable
+    private function paidStep1(string $slug, array $order = [], array $practice = [], bool $lmsSetUp = false): Testable
     {
         $user = User::factory()->create();
         Practice::factory()->create(['user_id' => $user->id, ...$practice]);
+
+        if ($lmsSetUp) {
+            $this->membershipFor($user)->update(['joined_at' => now()]);
+        }
         $package = Package::factory()->create(['slug' => $slug, 'annual_price' => 1299, 'is_active' => true]);
         Order::factory()->create([
             'user_id' => $user->id,
@@ -37,18 +42,18 @@ class LmsOrderConfirmationButtonTest extends TestCase
 
     public function test_an_lms_package_shows_the_navy_go_to_lms_button_after_paying(): void
     {
-        $this->paidStep1('professional', ['lms_provisioned_at' => now()])
+        $this->paidStep1('professional', lmsSetUp: true)
             ->assertSeeHtml('data-order-lms="open"')
             ->assertSeeHtml('data-order-lms-button')
             ->assertSeeHtml('href="'.route('lms.launch').'"')
             ->assertSee('Your courses are ready.');
     }
 
-    public function test_while_the_lms_account_is_being_set_up_the_button_says_so(): void
+    public function test_before_picking_a_role_the_button_explains_the_courses_come_straight_after(): void
     {
         $this->paidStep1('advanced')
             ->assertSeeHtml('data-order-lms-button')
-            ->assertSee('Your courses are being set up.');
+            ->assertSee('Pick your role and your courses are added straight away.');
     }
 
     public function test_essential_shows_the_greyed_button_with_the_upgrade_message(): void

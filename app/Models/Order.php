@@ -47,7 +47,9 @@ class Order extends Model
 
             $user = $order->user;
 
-            if ($user?->moodle_user_id !== null) {
+            // Their own account, and the practices their orders pay for (v6 BR-10: a subscription
+            // ending suspends the practice, a renewal brings it back).
+            if ($user?->touchesLms()) {
                 SyncLmsAccess::dispatch($user)->afterCommit();
             }
         });
