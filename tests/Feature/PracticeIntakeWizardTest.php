@@ -261,12 +261,13 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertSame(['CMP-11'], $component->instance()->servicesUsedInPolicyCodes);
     }
 
-    /** The term, then its tooltip: our own, so it opens on tap on phones too (no browser title). */
+    /** The term, then its tooltip: our own, so it opens on tap on phones too (no browser title), and
+     *  moved to <body> with fixed positioning, so no box with hidden overflow clips it. */
     private function assertTermTooltip(string $html, string $term, string $description): void
     {
         $this->assertMatchesRegularExpression(
-            '/<abbr tabindex="0" aria-describedby="(term-tip-[a-z0-9]+)"[^>]*x-on:click\.stop\.prevent="open \? \(open = false\) : show\(\)"[^>]*>'
-                .preg_quote(e($term), '/').'<\/abbr><span\s+id="\1" role="tooltip"[^>]*max-w-\[min\(20rem[^>]*>'
+            '/<abbr x-ref="term" tabindex="0" aria-describedby="(term-tip-[a-z0-9]+)"[^>]*x-on:click\.stop\.prevent="open \? \(open = false\) : show\(\)"[^>]*>'
+                .preg_quote(e($term), '/').'<\/abbr><template x-teleport="body"><span\s+id="\1" role="tooltip"[^>]*\bfixed\b[^>]*max-w-\[min\(20rem[^>]*>'
                 .preg_quote(e($description), '/').'/',
             $html,
             $term,
@@ -309,7 +310,7 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertTermTooltip($html, 'clearinghouse', 'A company that processes and forwards claims and other data between providers and payers.');
         // Only the first mention of "clearinghouse(s)" gets wrapped.
         $this->assertSame(1, substr_count($html, '<abbr'));
-        $this->assertStringEndsWith('</span></span>, since many clearinghouses do this.', $html);
+        $this->assertStringEndsWith('</span></template></span>, since many clearinghouses do this.', $html);
 
         // Special characters in the text stay escaped once, not twice.
         $html = $component->instance()->glossify('Tom & Jerry\'s OIG list');
