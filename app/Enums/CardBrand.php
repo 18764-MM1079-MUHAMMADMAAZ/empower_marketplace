@@ -32,6 +32,18 @@ enum CardBrand: string
         };
     }
 
+    /** From the brand name Clover's card fields report (e.g. "VISA", "MC", "AMEX", "DISCOVER"). */
+    public static function fromClover(?string $brand, ?string $first6 = null): ?self
+    {
+        return match (strtoupper(trim((string) $brand))) {
+            'VISA' => self::Visa,
+            'MC', 'MASTERCARD' => self::Mastercard,
+            'AMEX', 'AMERICAN_EXPRESS', 'AMERICAN EXPRESS' => self::Amex,
+            'DISCOVER' => self::Discover,
+            default => self::fromNumber($first6),
+        };
+    }
+
     public function label(): string
     {
         return match ($this) {

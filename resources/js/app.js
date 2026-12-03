@@ -44,6 +44,141 @@ window.formatUsPhone = function (value) {
 // `city`/`state`/`zip` are optional — omit them for a single freeform address field (the wizard's
 // practice-address screen), in which case a picked suggestion fills `address1` with the full
 // "street, city, state zip" line instead of fanning out into separate fields.
+// Clover's secure card fields (CloverPayAPI, clover-payments-plan.md §5.3). The card number, expiry
+// and CVV are typed into Clover-hosted iframes, so this page never sees them; createToken() gives a
+// one-time "clv_…" token plus display details, which is all the server receives.
+//
+// Usage: x-data="{ ...cloverCardFields({ sdkUrl, publicKey, merchantId, prefix: 'checkout' }), ... }"
+// with four empty containers #<prefix>-number, #<prefix>-date, #<prefix>-cvv, #<prefix>-zip inside a
+// wire:ignore element (Livewire must not re-render Clover's iframes away). Call mountCardFields()
+// once the containers are visible, then `await cardToken()` on submit: it returns
+// { token, brand, last4, first6, expMonth, expYear } or null, with field errors in cardErrors.
+let cloverSdkLoading = null;
+
+function loadCloverSdk(url) {
+    if (window.Clover) {
+        return Promise.resolve();
+    }
+
+    cloverSdkLoading ??= new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = url;
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => {
+            cloverSdkLoading = null;
+            reject(new Error('The secure card form could not be loaded.'));
+        };
+        document.head.appendChild(script);
+    });
+
+    return cloverSdkLoading;
+}
+
+const CLOVER_FIELDS = { number: 'CARD_NUMBER', date: 'CARD_DATE', cvv: 'CARD_CVV', zip: 'CARD_POSTAL_CODE' };
+
+window.cloverCardFields = function (config) {
+    return {
+        cardFieldsReady: false,
+        cardFieldsError: '',
+        cardErrors: {},
+        cardMounted: false,
+        clover: null,
+
+        async mountCardFields() {
+            if (this.cardMounted) {
+                return;
+            }
+
+            this.cardMounted = true;
+
+            try {
+                await loadCloverSdk(config.sdkUrl);
+                // The SDK keeps one instance per page.
+                window.__empowerClover ??= new window.Clover(config.publicKey, { merchantId: config.merchantId });
+                this.clover = window.__empowerClover;
+
+                const elements = this.clover.elements();
+                const styles = {
+                    body: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: '14px' },
+                    input: { fontSize: '14px', color: '#1f2d3d', padding: '0' },
+                    'input::placeholder': { color: '#94a3b8' },
+                };
+
+                for (const [key, type] of Object.entries(CLOVER_FIELDS)) {
+                    const container = document.getElementById(`${config.prefix}-${key}`);
+
+                    if (!container) {
+                        continue;
+                    }
+
+                    container.innerHTML = '';
+                    const field = elements.create(type, styles);
+                    field.mount(`#${config.prefix}-${key}`);
+                    field.addEventListener('change', (event) => this.noteCardField(type, event));
+                    field.addEventListener('blur', (event) => this.noteCardField(type, event));
+                }
+
+                this.cardFieldsReady = true;
+            } catch (error) {
+                this.cardMounted = false;
+                this.cardFieldsError = 'The secure card form could not be loaded. Please refresh the page and try again.';
+                console.error(error);
+            }
+        },
+
+        noteCardField(type, event) {
+            const state = event?.[type];
+
+            if (state) {
+                this.cardErrors = { ...this.cardErrors, [type]: state.touched && state.error ? state.error : '' };
+            }
+        },
+
+        async cardToken() {
+            this.cardErrors = {};
+
+            if (!this.clover || !this.cardFieldsReady) {
+                this.cardFieldsError = 'The secure card form is still loading. Please wait a moment and try again.';
+
+                return null;
+            }
+
+            try {
+                const result = await this.clover.createToken();
+
+                if (result?.errors && Object.keys(result.errors).length) {
+                    this.cardErrors = result.errors;
+
+                    return null;
+                }
+
+                if (!result?.token) {
+                    this.cardFieldsError = 'Your card could not be checked. Please try again.';
+
+                    return null;
+                }
+
+                const card = result.card || {};
+
+                return {
+                    token: result.token,
+                    brand: card.brand ?? null,
+                    last4: card.last4 ?? null,
+                    first6: card.first6 ?? null,
+                    expMonth: card.exp_month ?? null,
+                    expYear: card.exp_year ?? null,
+                };
+            } catch (error) {
+                console.error(error);
+                this.cardFieldsError = 'Your card could not be checked. Please try again.';
+
+                return null;
+            }
+        },
+    };
+};
+
 document.addEventListener('alpine:init', () => {
     Alpine.data('addressAutocomplete', (fields) => ({
         query: '',

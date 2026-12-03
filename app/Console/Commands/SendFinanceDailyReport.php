@@ -93,7 +93,7 @@ class SendFinanceDailyReport extends Command
             'Term' => $order->billing_cycle?->period(),
             'Start Date' => $order->paid_at?->toDateString(),
             'Preferred Billing Option' => $practice?->preferred_billing_option
-                ?? ($order->clover_card_token ? 'Card on file' : null),
+                ?? ($order->hasSavedCard() ? 'Card on file' : null),
             'Subscribed By Name' => $order->user?->name,
             'Subscribed By Email' => $order->user?->email,
         ];

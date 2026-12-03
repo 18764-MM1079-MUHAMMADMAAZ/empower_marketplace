@@ -36,6 +36,12 @@
         <env name="EMPOWER_SSO_API_SECRET_KEY" value=""/>
         <env name="EMPOWER_SSO_API_CLIENT_USERNAME" value=""/>
         <env name="EMPOWER_SSO_API_CLIENT_PASSWORD" value=""/>
+        <env name="CLOVER_PAY_API_BASE_URL" value=""/>
+        <env name="CLOVER_PAY_API_SECRET_KEY" value=""/>
+        <env name="CLOVER_PAY_API_USERNAME" value=""/>
+        <env name="CLOVER_PAY_API_PASSWORD" value=""/>
+        <env name="CLOVER_PUBLIC_KEY" value=""/>
+        <env name="CLOVER_MERCHANT_ID" value=""/>
         <env name="LOG_CHANNEL" value="null"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

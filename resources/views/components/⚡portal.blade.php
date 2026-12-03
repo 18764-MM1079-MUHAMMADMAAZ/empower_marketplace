@@ -41,7 +41,9 @@ use App\Models\User;
 use App\Notifications\IntakeSubmittedNotification;
 use App\Notifications\PaymentReceivedNotification;
 use App\Notifications\ReviewerQuestionReplyNotification;
+use App\Services\ChargeResult;
 use App\Services\CloverChargeService;
+use App\Services\CloverPayApiClient;
 use App\Services\EmpowerPaymentApiClient;
 use App\Services\FinanceOrderForms;
 use App\Services\IntakeReviewStarter;
@@ -1637,6 +1639,77 @@ new class extends Component
         ];
     }
 
+    /** CloverPayAPI checkout (clover-payments-plan.md): card fields are Clover's, we only get a token. */
+    #[Computed]
+    public function usesCloverCardFields(): bool
+    {
+        return CloverPayApiClient::enabled();
+    }
+
+    /**
+     * Rules for what Clover's card fields hand us: a one-time token plus display details of the
+     * card (never the number or CVV). Clover has already checked the card itself; this only
+     * keeps the token and the details we store sane, and refuses an expired card.
+     */
+    private function cloverCardRules(): array
+    {
+        return [
+            'cardName' => 'required|string|max:255|regex:/^[\p{L}\s.\'-]+$/u',
+            'cloverCard' => 'required|array',
+            'cloverCard.token' => ['required', 'string', 'max:200', 'regex:/^clv_[A-Za-z0-9_\-:]+$/'],
+            'cloverCard.last4' => 'nullable|digits:4',
+            'cloverCard.first6' => 'nullable|digits:6',
+            'cloverCard.brand' => 'nullable|string|max:30',
+            'cloverCard.expMonth' => 'required|integer|between:1,12',
+            'cloverCard.expYear' => [
+                'required', 'integer', 'between:2000,2099',
+                function (string $attribute, $value, $fail) {
+                    $month = (int) ($this->pendingCloverCard['expMonth'] ?? 0);
+                    $year = (int) $value;
+
+                    if ($year < (int) date('Y') || ($year === (int) date('Y') && $month < (int) date('n'))) {
+                        $fail('The card has expired.');
+                    }
+                },
+            ],
+        ];
+    }
+
+    /** What Clover's fields reported, normalised: ['token', 'brand', 'last4', 'first6', 'expMonth', 'expYear']. */
+    private ?array $pendingCloverCard = null;
+
+    /** @return array<string, mixed> */
+    private function normaliseCloverCard(?array $card): array
+    {
+        $card ??= [];
+        $year = (int) ($card['expYear'] ?? $card['exp_year'] ?? 0);
+
+        return [
+            'token' => (string) ($card['token'] ?? ''),
+            'brand' => isset($card['brand']) ? (string) $card['brand'] : null,
+            'last4' => isset($card['last4']) ? (string) $card['last4'] : null,
+            'first6' => isset($card['first6']) ? (string) $card['first6'] : null,
+            'expMonth' => (int) ($card['expMonth'] ?? $card['exp_month'] ?? 0),
+            // Clover may report a 2-digit year.
+            'expYear' => $year > 0 && $year < 100 ? 2000 + $year : $year,
+        ];
+    }
+
+    /** The order fields for a card saved at Clover. @return array<string, mixed> */
+    private function cloverSavedCardFields(string $customerId, array $card, string $cardName): array
+    {
+        return [
+            'clover_customer_id' => $customerId,
+            'clover_card_token' => null,
+            'mtbc_reference_number' => null,
+            'card_expiry_month' => $card['expMonth'],
+            'card_expiry_year' => $card['expYear'],
+            'card_last_four' => $card['last4'],
+            'card_brand' => CardBrand::fromClover($card['brand'], $card['first6']),
+            'card_holder_name' => trim($cardName),
+        ];
+    }
+
     /**
      * @return array<string, string>
      */
@@ -1723,10 +1796,38 @@ new class extends Component
      * the same fields immediately before actually charging the card, rather than trusting that
      * nothing changed between the two calls).
      */
-    private function validateBillingAndCardFields(string $cardName, string $cardNumber, string $cardExpiry, string $cardCvc): void
+    private function validateBillingAndCardFields(string $cardName, string $cardNumber, string $cardExpiry, string $cardCvc, ?array $cloverCard = null): void
     {
         $this->resetErrorBag();
         $this->cardErrors = [];
+
+        // CloverPayAPI: Clover's own fields checked the card; we check the token it gave us.
+        if ($this->usesCloverCardFields) {
+            $this->pendingCloverCard = $this->normaliseCloverCard($cloverCard);
+
+            try {
+                Validator::make(
+                    [...$this->only(array_keys($this->paymentRules())), 'cardName' => $cardName, 'cloverCard' => $this->pendingCloverCard],
+                    [...$this->paymentRules(), ...$this->cloverCardRules()],
+                    [...$this->messages(), 'cloverCard.token.required' => 'Please enter your card details.', 'cloverCard.required' => 'Please enter your card details.'],
+                )->validate();
+            } catch (ValidationException $e) {
+                // Card problems are shown under the Clover fields, as "cardNumber" errors were before.
+                $messages = collect($e->validator->errors()->messages());
+                $isCard = fn ($m, string $key) => str_starts_with($key, 'cloverCard');
+                $shown = $messages->reject($isCard)->all();
+
+                if ($cardMessages = $messages->filter($isCard)->flatten()->unique()->values()->all()) {
+                    $shown['cardNumber'] = $cardMessages;
+                }
+
+                $this->cardErrors = Arr::only($shown, ['cardName', 'cardNumber']);
+
+                throw ValidationException::withMessages($shown);
+            }
+
+            return;
+        }
 
         try {
             Validator::make(
@@ -1755,7 +1856,7 @@ new class extends Component
      * bag populated instead — see SupportValidation::exception()), so a client-side .then()/
      * .catch() can't tell success from failure. A returned boolean can.
      */
-    public function validatePayment(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = ''): bool
+    public function validatePayment(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', ?array $cloverCard = null): bool
     {
         if ($this->refuseCardPaymentForPartner()) {
             return false;
@@ -1774,7 +1875,7 @@ new class extends Component
         }
 
         try {
-            $this->validateBillingAndCardFields($cardName, preg_replace('/\D/', '', $cardNumber ?? ''), $cardExpiry, $cardCvc);
+            $this->validateBillingAndCardFields($cardName, preg_replace('/\D/', '', $cardNumber ?? ''), $cardExpiry, $cardCvc, $cloverCard);
         } catch (ValidationException $e) {
             // Replicate what Livewire's own exception handling would have done had this been
             // allowed to propagate, so @error() blocks still render normally.
@@ -1935,7 +2036,7 @@ new class extends Component
         $this->dispatch('toast', message: 'Your subscription is linked. You can continue to practice intake.', type: 'success');
     }
 
-    public function pay(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', bool $termsAccepted = false): void
+    public function pay(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', bool $termsAccepted = false, ?array $cloverCard = null): void
     {
         if ($this->refuseCardPaymentForPartner()) {
             return;
@@ -1947,7 +2048,7 @@ new class extends Component
 
         $cardNumber = preg_replace('/\D/', '', $cardNumber ?? '');
 
-        $this->validateBillingAndCardFields($cardName, $cardNumber, $cardExpiry, $cardCvc);
+        $this->validateBillingAndCardFields($cardName, $cardNumber, $cardExpiry, $cardCvc, $cloverCard);
 
         // Checked separately from the fields above: the popup that sets this can only ever be
         // reached after validateBillingAndCardFields() already passed once, so a failure here
@@ -1999,8 +2100,6 @@ new class extends Component
         $discountAmount = $discountCode ? round($originalAmount * $discountCode->percentage / 100, 2) : 0.0;
         $chargeAmount = max(0, $originalAmount - $discountAmount);
 
-        [$expMonth, $expYear] = explode('/', $cardExpiry);
-
         $billingAddress = [
             'name' => $cardName,
             'address1' => $this->billingAddress1,
@@ -2008,16 +2107,38 @@ new class extends Component
             'state' => $this->billingState,
             'zip' => $this->billingZip,
         ];
+        $productName = $packages->pluck('name')->implode(', ');
 
-        $chargeResult = app(CloverChargeService::class)->charge([
-            ...$billingAddress,
-            'product_Name' => $packages->pluck('name')->implode(', '),
-            'amount' => $chargeAmount,
-            'cardNumber' => $cardNumber,
-            'expMonth' => (int) $expMonth,
-            'expYear' => (int) ('20'.$expYear),
-            'cvv' => $cardCvc,
-        ]);
+        // The card fields to save on the order for renewals (set once a card is saved).
+        $savedCardFields = [];
+
+        if ($this->usesCloverCardFields) {
+            // A Clover token works once, so the card is saved at Clover first (for renewals), then
+            // that saved card is charged. Nothing about the card itself ever reaches this server.
+            $card = $this->pendingCloverCard;
+            $saved = app(CloverPayApiClient::class)->saveCard($cardName, auth()->user()?->email ?? $this->accountEmail, $card['token']);
+
+            if (! $saved->success) {
+                $chargeResult = new ChargeResult(success: false, declineMessage: $saved->declineMessage);
+            } else {
+                $savedCardFields = $this->cloverSavedCardFields($saved->customerId, $card, $cardName);
+                $chargeResult = $chargeAmount > 0
+                    ? app(CloverPayApiClient::class)->chargeSavedCard($billingAddress, $productName, $chargeAmount, $saved->customerId)
+                    : new ChargeResult(success: true);
+            }
+        } else {
+            [$expMonth, $expYear] = explode('/', $cardExpiry);
+
+            $chargeResult = app(CloverChargeService::class)->charge([
+                ...$billingAddress,
+                'product_Name' => $productName,
+                'amount' => $chargeAmount,
+                'cardNumber' => $cardNumber,
+                'expMonth' => (int) $expMonth,
+                'expYear' => (int) ('20'.$expYear),
+                'cvv' => $cardCvc,
+            ]);
+        }
 
         if (! $chargeResult->success) {
             PaymentLog::record(
@@ -2045,11 +2166,23 @@ new class extends Component
         // moved above, so a tokenize failure must never fail checkout — it just means this order
         // won't have a saved card yet (surfaces as the existing "no payment method on file" decline
         // on its first renewal attempt, recoverable via the dashboard's "Update Card" action).
-        try {
-            $tokenizeResult = app(EmpowerPaymentApiClient::class)->tokenize($cardNumber, $cardCvc);
-        } catch (EmpowerPaymentApiException $e) {
-            report($e);
-            $tokenizeResult = null;
+        if (! $this->usesCloverCardFields) {
+            try {
+                $tokenizeResult = app(EmpowerPaymentApiClient::class)->tokenize($cardNumber, $cardCvc);
+            } catch (EmpowerPaymentApiException $e) {
+                report($e);
+                $tokenizeResult = null;
+            }
+
+            $savedCardFields = $tokenizeResult ? [
+                'clover_card_token' => $tokenizeResult['token'],
+                'card_expiry_month' => (int) $expMonth,
+                'card_expiry_year' => (int) ('20'.$expYear),
+                'card_last_four' => $tokenizeResult['lastFour'],
+                'card_brand' => CardBrand::fromNumber($tokenizeResult['firstSix'] ?? $cardNumber),
+                'card_holder_name' => trim($cardName),
+                'mtbc_reference_number' => $tokenizeResult['referenceNumber'],
+            ] : [];
         }
 
         // Charge succeeded — only now do we create an account or any orders, so a decline never
@@ -2120,15 +2253,7 @@ new class extends Component
                 'terms_accepted_at' => now(),
                 'terms_accepted_ip' => request()->ip(),
                 'next_bill_date' => $cycle === BillingCycle::Monthly ? now()->addMonth() : now()->addYear(),
-                ...($tokenizeResult ? [
-                    'clover_card_token' => $tokenizeResult['token'],
-                    'card_expiry_month' => (int) $expMonth,
-                    'card_expiry_year' => (int) ('20'.$expYear),
-                    'card_last_four' => $tokenizeResult['lastFour'],
-                    'card_brand' => CardBrand::fromNumber($tokenizeResult['firstSix'] ?? $cardNumber),
-                    'card_holder_name' => trim($cardName),
-                    'mtbc_reference_number' => $tokenizeResult['referenceNumber'],
-                ] : []),
+                ...$savedCardFields,
             ]);
 
             ActivityLog::record(
@@ -2211,7 +2336,7 @@ new class extends Component
      * Paid/charged. Card fields arrive as method arguments for the same reason as pay(): never
      * bound to a Livewire property, never logged, never persisted beyond the token MTBC returns.
      */
-    public function payFreeTrial(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', bool $termsAccepted = false): void
+    public function payFreeTrial(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', bool $termsAccepted = false, ?array $cloverCard = null): void
     {
         if ($this->refuseCardPaymentForPartner()) {
             return;
@@ -2223,7 +2348,7 @@ new class extends Component
 
         $cardNumber = preg_replace('/\D/', '', $cardNumber ?? '');
 
-        $this->validateBillingAndCardFields($cardName, $cardNumber, $cardExpiry, $cardCvc);
+        $this->validateBillingAndCardFields($cardName, $cardNumber, $cardExpiry, $cardCvc, $cloverCard);
 
         $this->validateTermsAcceptance($termsAccepted);
 
@@ -2253,25 +2378,44 @@ new class extends Component
             return;
         }
 
-        [$expMonth, $expYear] = explode('/', $cardExpiry);
-        $expMonth = (int) $expMonth;
-        $expYear = (int) ('20'.$expYear);
+        // The card is saved now and charged when the trial ends.
+        if ($this->usesCloverCardFields) {
+            $saved = app(CloverPayApiClient::class)->saveCard($cardName, auth()->user()?->email ?? $this->accountEmail, $this->pendingCloverCard['token']);
+            $savedCardFields = $saved->success ? $this->cloverSavedCardFields($saved->customerId, $this->pendingCloverCard, $cardName) : null;
+            $saveError = $saved->declineMessage;
+        } else {
+            [$expMonth, $expYear] = explode('/', $cardExpiry);
 
-        try {
-            $tokenizeResult = app(EmpowerPaymentApiClient::class)->tokenize($cardNumber, $cardCvc);
-        } catch (EmpowerPaymentApiException $e) {
-            report($e);
+            try {
+                $tokenizeResult = app(EmpowerPaymentApiClient::class)->tokenize($cardNumber, $cardCvc);
+                $savedCardFields = [
+                    'clover_card_token' => $tokenizeResult['token'],
+                    'card_expiry_month' => (int) $expMonth,
+                    'card_expiry_year' => (int) ('20'.$expYear),
+                    'card_last_four' => $tokenizeResult['lastFour'],
+                    'card_brand' => CardBrand::fromNumber($tokenizeResult['firstSix'] ?? $cardNumber),
+                    'card_holder_name' => trim($cardName),
+                    'mtbc_reference_number' => $tokenizeResult['referenceNumber'],
+                ];
+            } catch (EmpowerPaymentApiException $e) {
+                report($e);
+                $savedCardFields = null;
+            }
 
+            $saveError = null;
+        }
+
+        if ($savedCardFields === null) {
             PaymentLog::record(
                 success: false,
                 amount: 0,
                 user: auth()->user(),
                 guestEmail: auth()->guest() ? $this->accountEmail : null,
                 package: $package,
-                message: 'Free trial signup failed to tokenize the card.',
+                message: 'Free trial signup could not save the card'.($saveError ? ": {$saveError}" : '.'),
             );
 
-            $this->addError('cardNumber', 'We could not save your card. Please check your details and try again.');
+            $this->addError('cardNumber', $saveError ?? 'We could not save your card. Please check your details and try again.');
             $this->addError('payment', "Payment didn't go through. You haven't been charged.");
 
             return;
@@ -2340,13 +2484,7 @@ new class extends Component
             'terms_accepted_at' => now(),
             'terms_accepted_ip' => request()->ip(),
             'trial_ends_at' => now()->addDays($discountCode->trial_days),
-            'clover_card_token' => $tokenizeResult['token'],
-            'card_expiry_month' => $expMonth,
-            'card_expiry_year' => $expYear,
-            'card_last_four' => $tokenizeResult['lastFour'],
-            'card_brand' => CardBrand::fromNumber($tokenizeResult['firstSix'] ?? $cardNumber),
-            'card_holder_name' => trim($cardName),
-            'mtbc_reference_number' => $tokenizeResult['referenceNumber'],
+            ...$savedCardFields,
         ]);
 
         ActivityLog::record(
@@ -2436,9 +2574,44 @@ new class extends Component
      * Re-tokenizes a fresh card for an existing trial/subscription order, so a client whose stored
      * card is expired or was declined has a self-service way to fix it before cancellation.
      */
-    public function updateTrialCard(int $orderId, string $cardNumber = '', string $cardExpiry = '', string $cardCvc = ''): void
+    public function updateTrialCard(int $orderId, string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', ?array $cloverCard = null): bool
     {
         $order = Order::where('user_id', auth()->id())->findOrFail($orderId);
+
+        // CloverPayAPI: the new card is saved at Clover (a new customer), and renewals charge it.
+        // Also moves a subscription saved with the older API over to Clover.
+        if ($this->usesCloverCardFields) {
+            $this->resetErrorBag();
+            $card = $this->pendingCloverCard = $this->normaliseCloverCard($cloverCard);
+            $cardName = $order->card_holder_name ?: auth()->user()->name;
+
+            $validator = Validator::make(['cardName' => 'Card Holder', 'cloverCard' => $card], Arr::except($this->cloverCardRules(), 'cardName'), [
+                'cloverCard.token.required' => 'Please enter your card details.',
+                'cloverCard.required' => 'Please enter your card details.',
+            ]);
+
+            if ($validator->fails()) {
+                $this->addError('cardNumber', $validator->errors()->first());
+
+                return false;
+            }
+
+            $saved = app(CloverPayApiClient::class)->saveCard($cardName, auth()->user()->email, $card['token']);
+
+            if (! $saved->success) {
+                $this->addError('payment', $saved->declineMessage ?? 'We could not save your card. Please check your details and try again.');
+
+                return false;
+            }
+
+            $order->update($this->cloverSavedCardFields($saved->customerId, $card, $cardName));
+
+            ActivityLog::record('order.card_updated', 'Payment method updated for '.($order->package?->name ?? 'package').' (saved at Clover).', user: auth()->user(), order: $order);
+
+            unset($this->userOrders, $this->batchOrders, $this->currentOrder);
+
+            return true;
+        }
 
         $cardNumber = preg_replace('/\D/', '', $cardNumber ?? '');
 
@@ -2451,7 +2624,7 @@ new class extends Component
         } catch (ValidationException $e) {
             $this->setErrorBag($e->validator->errors());
 
-            return;
+            return false;
         }
 
         [$expMonth, $expYear] = explode('/', $cardExpiry);
@@ -2462,7 +2635,7 @@ new class extends Component
             report($e);
             $this->addError('payment', 'We could not save your card. Please check your details and try again.');
 
-            return;
+            return false;
         }
 
         $order->update([
@@ -2477,6 +2650,8 @@ new class extends Component
         ActivityLog::record('order.card_updated', 'Payment method updated for '.($order->package?->name ?? 'package').'.', user: auth()->user(), order: $order);
 
         unset($this->userOrders, $this->batchOrders, $this->currentOrder);
+
+        return true;
     }
 
     /** @return array<string, mixed> */
@@ -3538,10 +3713,26 @@ $progressPct = match (true) {
             </div>
         </div>
 
+        @php
+        // CloverPayAPI: Clover's secure card fields instead of our own card inputs.
+        $cloverFields = $this->usesCloverCardFields;
+        $cloverConfig = $cloverFields ? [
+            'sdkUrl' => config('services.clover_pay.sdk_url'),
+            'publicKey' => config('services.clover_pay.public_key'),
+            'merchantId' => config('services.clover_pay.merchant_id'),
+            'prefix' => 'checkout-card',
+        ] : null;
+        // The card arguments each Livewire call gets: our inputs, or the Clover token.
+        $cardArgs = $cloverFields
+            ? "\$refs.cardName.value, '', '', ''"
+            : '$refs.cardName.value, $refs.cardNumber.value, $refs.cardExpiry.value, $refs.cardCvc.value';
+        @endphp
         <div x-data="{
+                    @if($cloverFields) ...cloverCardFields(@js($cloverConfig)), cloverCard: null, @endif
                     cardNameValid: false, cardNumberValid: false, cardExpiryError: '', cardCvcValid: false, showTerms: false, termsAccepted: false,
                     msaOpened: @js(session()->has(CareCloudMsaController::SESSION_KEY)),
                 }"
+            @if($cloverFields) x-init="mountCardFields()" @endif
             class="flex flex-col bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-4">
             <p class="text-xs font-extrabold uppercase tracking-widest text-empower-muted mb-1">Step 1.2</p>
             <h3 class="text-lg font-semibold text-navy mb-1">Payment Details</h3>
@@ -3567,6 +3758,12 @@ $progressPct = match (true) {
                     </p>
                     @enderror
                 </div>
+                @if($cloverFields)
+                <div class="sm:col-span-2">
+                    @include('components.portal._clover-card-fields', ['prefix' => 'checkout-card'])
+                    @error('cardNumber') <p class="mt-1 text-xs text-red-600" data-card-error>{{ $message }}</p> @enderror
+                </div>
+                @else
                 <div>
                     <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Card number <span
                             class="text-red-500">*</span></label>
@@ -3612,6 +3809,7 @@ $progressPct = match (true) {
                     @error('cardCvc') <p x-show="!cardCvcValid" class="mt-1 text-xs text-red-600">{{ $message }}</p>
                     @enderror
                 </div>
+                @endif
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3"
                 x-data="addressAutocomplete({ address1: 'billingAddress1', city: 'billingCity', state: 'billingState', zip: 'billingZip' })">
@@ -3665,7 +3863,12 @@ $progressPct = match (true) {
 
             <div class="mt-auto pt-5 flex justify-end">
                 <button
-                    x-on:click="$wire.validatePayment($refs.cardName.value, $refs.cardNumber.value, $refs.cardExpiry.value, $refs.cardCvc.value).then((valid) => { if (valid) showTerms = true })"
+                    @if($cloverFields)
+                    {{-- A fresh one-time token per attempt; the card is checked by Clover before the terms popup. --}}
+                    x-on:click="cloverCard = await cardToken(); if (! cloverCard) return; $wire.validatePayment({{ $cardArgs }}, cloverCard).then((valid) => { if (valid) { showTerms = true } else { cloverCard = null } })"
+                    @else
+                    x-on:click="$wire.validatePayment({{ $cardArgs }}).then((valid) => { if (valid) showTerms = true })"
+                    @endif
                     class="inline-flex items-center gap-1 rounded bg-accent px-5 py-2 text-sm font-bold text-navy-dark hover:bg-accent-dark transition-colors"
                     wire:loading.attr="disabled" wire:loading.class="opacity-70 cursor-not-allowed"
                     wire:target="validatePayment">
@@ -3716,7 +3919,7 @@ $progressPct = match (true) {
                         @if($this->isFreeTrialCheckout)
                         <button type="button" wire:key="terms-confirm-payfreetrial" x-on:click="
                                     if (!navigator.onLine) { $dispatch('toast', { message: 'You\'re offline. Reconnect to the internet, then try again.', type: 'error' }); return; }
-                                    $wire.payFreeTrial($refs.cardName.value, $refs.cardNumber.value, $refs.cardExpiry.value, $refs.cardCvc.value, termsAccepted).finally(() => showTerms = false)
+                                    $wire.payFreeTrial({{ $cardArgs }}, termsAccepted{{ $cloverFields ? ', cloverCard' : '' }}).finally(() => { showTerms = false{{ $cloverFields ? '; cloverCard = null' : '' }} })
                                 " :disabled="!termsAccepted"
                             :class="!termsAccepted ? 'opacity-50 cursor-not-allowed' : 'hover:bg-accent-dark'"
                             class="inline-flex items-center gap-1 rounded bg-accent px-5 py-2 text-sm font-bold text-navy-dark transition-colors"
@@ -3732,7 +3935,7 @@ $progressPct = match (true) {
                         @else
                         <button type="button" wire:key="terms-confirm-pay" x-on:click="
                                     if (!navigator.onLine) { $dispatch('toast', { message: 'You\'re offline. Reconnect to the internet, then try again.', type: 'error' }); return; }
-                                    $wire.pay($refs.cardName.value, $refs.cardNumber.value, $refs.cardExpiry.value, $refs.cardCvc.value, termsAccepted).finally(() => showTerms = false)
+                                    $wire.pay({{ $cardArgs }}, termsAccepted{{ $cloverFields ? ', cloverCard' : '' }}).finally(() => { showTerms = false{{ $cloverFields ? '; cloverCard = null' : '' }} })
                                 " :disabled="!termsAccepted"
                             :class="!termsAccepted ? 'opacity-50 cursor-not-allowed' : 'hover:bg-accent-dark'"
                             class="inline-flex items-center gap-1 rounded bg-accent px-5 py-2 text-sm font-bold text-navy-dark transition-colors"
@@ -4686,6 +4889,26 @@ $progressPct = match (true) {
             <div x-data="{ showUpdateCard: false }" class="w-full">
                 <button type="button" x-on:click="showUpdateCard = ! showUpdateCard"
                     class="text-xs font-semibold text-blue-800 hover:underline">Update Card</button>
+                @if($this->usesCloverCardFields)
+                {{-- Clover's secure fields, loaded when the form opens. --}}
+                <div x-show="showUpdateCard" x-cloak class="mt-2 max-w-xl"
+                    x-data="cloverCardFields(@js([
+                        'sdkUrl' => config('services.clover_pay.sdk_url'),
+                        'publicKey' => config('services.clover_pay.public_key'),
+                        'merchantId' => config('services.clover_pay.merchant_id'),
+                        'prefix' => 'update-card-'.$dashOrder->id,
+                    ]))"
+                    x-effect="if (showUpdateCard) $nextTick(() => mountCardFields())">
+                    @include('components.portal._clover-card-fields', ['prefix' => 'update-card-'.$dashOrder->id, 'compact' => true])
+                    <button type="button"
+                        x-on:click="const card = await cardToken(); if (! card) return; $wire.updateTrialCard({{ $dashOrder->id }}, '', '', '', card).then((saved) => { if (saved) showUpdateCard = false })"
+                        wire:loading.attr="disabled" wire:target="updateTrialCard"
+                        class="mt-2 rounded-lg bg-navy px-3 py-1.5 text-xs font-bold text-white hover:bg-navy-dark transition-colors">
+                        <span wire:loading.remove wire:target="updateTrialCard">Save Card</span>
+                        <span wire:loading.inline-flex wire:target="updateTrialCard" class="inline-flex items-center gap-1.5"><x-spinner class="h-3 w-3" /> Saving…</span>
+                    </button>
+                </div>
+                @else
                 <div x-show="showUpdateCard" x-cloak class="mt-2 flex flex-wrap items-end gap-2">
                     <input x-ref="cardNumber" type="text" placeholder="Card number" inputmode="numeric" maxlength="16"
                         x-on:input="$el.value = $el.value.replace(/[^0-9]/g, '').slice(0, 16)"
@@ -4706,6 +4929,7 @@ $progressPct = match (true) {
                         Save Card
                     </button>
                 </div>
+                @endif
                 @error('cardNumber') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 @error('cardExpiry') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 @error('cardCvc') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
@@ -4728,6 +4952,26 @@ $progressPct = match (true) {
             <div x-data="{ showUpdateCard: false }" class="w-full">
                 <button type="button" x-on:click="showUpdateCard = ! showUpdateCard"
                     class="text-xs font-semibold text-amber-800 hover:underline">Update Card</button>
+                @if($this->usesCloverCardFields)
+                {{-- Clover's secure fields, loaded when the form opens. --}}
+                <div x-show="showUpdateCard" x-cloak class="mt-2 max-w-xl"
+                    x-data="cloverCardFields(@js([
+                        'sdkUrl' => config('services.clover_pay.sdk_url'),
+                        'publicKey' => config('services.clover_pay.public_key'),
+                        'merchantId' => config('services.clover_pay.merchant_id'),
+                        'prefix' => 'update-card-'.$dashOrder->id,
+                    ]))"
+                    x-effect="if (showUpdateCard) $nextTick(() => mountCardFields())">
+                    @include('components.portal._clover-card-fields', ['prefix' => 'update-card-'.$dashOrder->id, 'compact' => true])
+                    <button type="button"
+                        x-on:click="const card = await cardToken(); if (! card) return; $wire.updateTrialCard({{ $dashOrder->id }}, '', '', '', card).then((saved) => { if (saved) showUpdateCard = false })"
+                        wire:loading.attr="disabled" wire:target="updateTrialCard"
+                        class="mt-2 rounded-lg bg-navy px-3 py-1.5 text-xs font-bold text-white hover:bg-navy-dark transition-colors">
+                        <span wire:loading.remove wire:target="updateTrialCard">Save Card</span>
+                        <span wire:loading.inline-flex wire:target="updateTrialCard" class="inline-flex items-center gap-1.5"><x-spinner class="h-3 w-3" /> Saving…</span>
+                    </button>
+                </div>
+                @else
                 <div x-show="showUpdateCard" x-cloak class="mt-2 flex flex-wrap items-end gap-2">
                     <input x-ref="cardNumber" type="text" placeholder="Card number" inputmode="numeric" maxlength="16"
                         x-on:input="$el.value = $el.value.replace(/[^0-9]/g, '').slice(0, 16)"
@@ -4748,6 +4992,7 @@ $progressPct = match (true) {
                         Save Card
                     </button>
                 </div>
+                @endif
                 @error('cardNumber') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 @error('cardExpiry') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 @error('cardCvc') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\CloverPayApiClient;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -24,17 +25,21 @@ class SecurityHeaders
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
+        // Clover's secure card fields (CloverPayAPI): its SDK script and the iframes it hosts, from
+        // the configured SDK's host (sandbox or live), plus its token service.
+        $clover = $this->cloverHosts();
+
         $response->headers->set('Content-Security-Policy', implode('; ', [
             "default-src 'self'",
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+            trim("script-src 'self' 'unsafe-inline' 'unsafe-eval' {$clover['script']}"),
             "style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://fonts.googleapis.com",
             "font-src 'self' https://fonts.bunny.net https://fonts.gstatic.com data:",
             "img-src 'self' data:",
             // Address autocomplete (resources/js/app.js) calls these two keyless public APIs
             // directly from the browser — see workflow-changes.md §5.
-            "connect-src 'self' https://photon.komoot.io https://api.zippopotam.us",
+            trim("connect-src 'self' https://photon.komoot.io https://api.zippopotam.us {$clover['connect']}"),
             // The logout page loads the Empower LMS's front-channel logout URL in a hidden iframe.
-            "frame-src 'self' ".config('oidc.moodle.base_url'),
+            trim("frame-src 'self' ".config('oidc.moodle.base_url')." {$clover['frame']}"),
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",
@@ -46,5 +51,27 @@ class SecurityHeaders
         }
 
         return $response;
+    }
+
+    /**
+     * Clover's hosts, only once CloverPayAPI checkout is switched on. The SDK and its card-field
+     * iframes come from the SDK's own host (checkout.sandbox.dev.clover.com or checkout.clover.com);
+     * tokens are created on Clover's token service for the same environment.
+     *
+     * @return array{script: string, frame: string, connect: string}
+     */
+    private function cloverHosts(): array
+    {
+        if (! CloverPayApiClient::enabled()) {
+            return ['script' => '', 'frame' => '', 'connect' => ''];
+        }
+
+        $parts = parse_url((string) config('services.clover_pay.sdk_url'));
+        $sdkHost = isset($parts['scheme'], $parts['host']) ? "{$parts['scheme']}://{$parts['host']}" : '';
+        $tokenHost = str_contains($sdkHost, 'sandbox') || str_contains($sdkHost, '.dev.')
+            ? 'https://token-sandbox.dev.clover.com'
+            : 'https://token.clover.com';
+
+        return ['script' => $sdkHost, 'frame' => $sdkHost, 'connect' => trim("{$sdkHost} {$tokenHost}")];
     }
 }

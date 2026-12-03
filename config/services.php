@@ -26,6 +26,24 @@ return [
         'business_name' => env('CLOVER_MTBC_BUSINESS_NAME', config('app.name')),
     ],
 
+    // MTBC's CloverPayAPI (clover-payments-plan.md): the card is entered in Clover's own secure
+    // fields (iframe SDK) and only a one-time token reaches us; save-card keeps it at Clover as a
+    // customer for renewals and trials. Used once all of base_url, secret_key, username, password,
+    // public_key and merchant_id are set; until then checkout keeps the older APIs below.
+    'clover_pay' => [
+        'base_url' => env('CLOVER_PAY_API_BASE_URL'),
+        'secret_key' => env('CLOVER_PAY_API_SECRET_KEY'),
+        'username' => env('CLOVER_PAY_API_USERNAME'),
+        // The plain password MTBC issued; sent as its lowercase SHA-256 hex.
+        'password' => env('CLOVER_PAY_API_PASSWORD'),
+        'business_name' => env('CLOVER_PAY_BUSINESS_NAME'),
+        'application_name' => env('CLOVER_PAY_APPLICATION_NAME', 'Empower Marketplace'),
+        // Browser side: the SDK and the merchant's public (PAKMS) key. Never the private key.
+        'sdk_url' => env('CLOVER_SDK_URL', 'https://checkout.sandbox.dev.clover.com/sdk.js'),
+        'public_key' => env('CLOVER_PUBLIC_KEY'),
+        'merchant_id' => env('CLOVER_MERCHANT_ID'),
+    ],
+
     'empower_payment_api' => [
         'base_url' => env('EMPOWER_PAYMENT_API_BASE_URL'),
         'username' => env('EMPOWER_PAYMENT_API_USERNAME'),
