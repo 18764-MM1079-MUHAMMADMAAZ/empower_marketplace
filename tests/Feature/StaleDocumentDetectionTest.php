@@ -74,7 +74,7 @@ class StaleDocumentDetectionTest extends TestCase
     {
         $package = Package::factory()->create();
 
-        foreach (['name' => 'Renamed Practice', 'logo_path' => 'logos/new.png', 'specialty' => 'Cardiology'] as $field => $value) {
+        foreach (['name' => 'Renamed Practice', 'logo_path' => 'logos/new.png', 'specialty' => 'Specialty Changed For Test'] as $field => $value) {
             $user = User::factory()->create();
             $practice = Practice::factory()->locked()->create(['user_id' => $user->id]);
             $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id]);

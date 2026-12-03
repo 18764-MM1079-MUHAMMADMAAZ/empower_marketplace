@@ -11,6 +11,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
 use App\Jobs\GenerateComplianceDocument;
 use App\Jobs\ProcessIntakeUpload;
+use App\Models\GeneratedDocument;
 use App\Models\IntakeSubmission;
 use App\Models\IntakeUpload;
 use App\Models\Order;
@@ -87,27 +88,27 @@ class AutoUnderReviewTest extends TestCase
         Bus::assertNotDispatched(GenerateComplianceDocument::class);
     }
 
-    public function test_the_admin_generate_documents_button_starts_ai_generation(): void
+    public function test_approving_one_document_for_generation_starts_only_that_document_and_the_review(): void
     {
         Bus::fake([GenerateComplianceDocument::class, ProcessIntakeUpload::class]);
         [$user, $order] = $this->clientSubmitting('professional');
         $this->submit($user);
         $admin = User::factory()->admin()->create();
 
-        Livewire::actingAs($admin)
+        $component = Livewire::actingAs($admin)
             ->test('admin.submission-detail', ['submission' => $order->intakeSubmission->fresh()])
-            ->assertSeeHtml('data-generate-documents')
-            ->assertSee('Generate Documents')
-            ->call('generateDocuments')
-            ->assertSeeHtml('data-generation-started')
-            ->assertSee('Generate Missing Documents');
+            ->assertDontSeeHtml('data-generate-documents')
+            ->assertSee('Approve for generation');
+
+        $manual = GeneratedDocument::where('order_id', $order->id)->where('document_type', DocumentType::ComplianceEthicsManual)->sole();
+        $component->call('approveForGeneration', $manual->id)->assertSee('Approved for generation');
 
         $submission = $order->intakeSubmission->fresh();
-        $this->assertNotNull($submission->documents_generation_started_at);
+        $this->assertSame(IntakeSubmissionStatus::UnderReview, $submission->status, 'An admin is now working on it.');
         $this->assertSame($admin->id, $submission->documents_generation_started_by);
+        Bus::assertDispatchedTimes(GenerateComplianceDocument::class, 1);
         Bus::assertDispatched(GenerateComplianceDocument::class, fn ($job) => $job->documentType === DocumentType::ComplianceEthicsManual);
-        Bus::assertDispatched(GenerateComplianceDocument::class, fn ($job) => $job->documentType === DocumentType::HipaaPrivacyPolicy);
-        $this->assertDatabaseHas('activity_logs', ['event_type' => 'submission.documents_generation_started', 'user_id' => $admin->id]);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'document.generation_approved', 'user_id' => $admin->id]);
     }
 
     public function test_approving_the_submission_does_not_start_ai_generation(): void

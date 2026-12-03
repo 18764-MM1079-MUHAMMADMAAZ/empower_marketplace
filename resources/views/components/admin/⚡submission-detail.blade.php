@@ -18,6 +18,7 @@ use App\Models\IntakeUpload;
 use App\Models\Order;
 use App\Models\Practice;
 use App\Notifications\ClientNotification;
+use App\Services\DocumentGenerationApprover;
 use App\Services\IntakeReviewStarter;
 use App\Services\LmsOnboarding;
 use Illuminate\Support\Collection;
@@ -530,7 +531,7 @@ new class extends Component
         $uploadsByType = $submission->intakeUploads->keyBy(fn (IntakeUpload $u) => $u->upload_type->value);
 
         return GeneratedDocument::where('order_id', $submission->order_id)
-            ->with(['reviewedBy', 'intakeUpload'])
+            ->with(['reviewedBy', 'intakeUpload', 'generationApprovedBy', 'oshaLocation'])
             ->orderBy('document_type')
             ->get()
             ->map(function (GeneratedDocument $document) use ($uploadedTypes, $uploadsByType) {
@@ -550,27 +551,14 @@ new class extends Component
     #[Computed]
     public function isGenerating(): bool
     {
-        // Until "Generate Documents" is clicked, Pending rows are just placeholders, not work in progress.
-        $generationStarted = $this->submission->documents_generation_started_at !== null;
-
         $uploadPending = $this->submission->intakeUploads
             ->contains(fn (IntakeUpload $u) => in_array($u->ai_extraction_status, [AiExtractionStatus::Pending, AiExtractionStatus::Processing], true));
 
-        // Package-included manuals (intake_upload_id/osha_location_id both null) are only
-        // dispatched once review starts (see startReview()/generateIncludedDocuments()), but
-        // ensureExpectedDocumentsExist() pre-creates their Pending placeholder rows the moment
-        // this page loads — well before that. Per-upload and per-location documents, by
-        // contrast, are dispatched independently as soon as their source upload finishes
-        // processing, so a Pending status on those really does mean "generating."
-        $documentPending = $this->documentsForReview->contains(function (GeneratedDocument $d) use ($generationStarted) {
-            // Manual-upload-only reports stay Pending until an admin uploads them; nothing is generating.
-            if ($d->document_type->isManualUploadOnly()
-                || ! in_array($d->status, [DocumentStatus::Pending, DocumentStatus::Generating], true)) {
-                return false;
-            }
-
-            return $generationStarted;
-        });
+        // A Pending row is only a placeholder until an admin approves that document for
+        // generation; from then until it finishes, it really is in progress.
+        $documentPending = $this->documentsForReview->contains(
+            fn (GeneratedDocument $d) => ! $d->document_type->isManualUploadOnly() && $d->isQueuedForGeneration()
+        );
 
         return $uploadPending || $documentPending;
     }
@@ -640,27 +628,44 @@ new class extends Component
 
         unset($this->submission);
 
-        $this->dispatch('toast', message: 'Review started. Click Generate Documents once you have reviewed the submission.', type: 'success');
+        $this->dispatch('toast', message: 'Review started. Approve each document for generation from its Actions menu once you have reviewed the submission.', type: 'success');
     }
 
-    /** The "Generate Documents" button: AI generation only ever starts from here, after review. */
-    public function generateDocuments(): void
+    /**
+     * "Approve for generation" (a document not generated yet) and "Regenerate" (one that was):
+     * AI generation only ever starts here, one document at a time, after an admin's review.
+     */
+    public function approveForGeneration(int $documentId): void
     {
-        $submission = $this->submission;
+        $this->startGeneration($documentId, regenerate: false);
+    }
 
-        if (in_array($submission->status, [IntakeSubmissionStatus::Draft, IntakeSubmissionStatus::Pending], true)) {
+    public function regenerateDocument(int $documentId): void
+    {
+        $this->startGeneration($documentId, regenerate: true);
+    }
+
+    private function startGeneration(int $documentId, bool $regenerate): void
+    {
+        $document = GeneratedDocument::where('id', $documentId)
+            ->where('order_id', $this->submission->order_id)
+            ->with(['order.intakeSubmission.intakeUploads', 'intakeUpload', 'oshaLocation'])
+            ->firstOrFail();
+
+        $approver = app(DocumentGenerationApprover::class);
+
+        if ($reason = $approver->blockedReason($document)) {
+            $this->dispatch('toast', message: $reason, type: 'error');
+
             return;
         }
 
-        if ($submission->status === IntakeSubmissionStatus::Submitted) {
-            app(IntakeReviewStarter::class)->start($submission);
-        }
-
-        app(IntakeReviewStarter::class)->generateDocuments($submission->fresh());
+        $approver->approve($document, auth()->user(), $regenerate);
 
         unset($this->submission, $this->documentsForReview, $this->isGenerating);
 
-        $this->dispatch('toast', message: 'Document generation started. This page updates as each document finishes.', type: 'success');
+        $label = $document->document_type->label();
+        $this->dispatch('toast', message: ($regenerate ? "Regenerating {$label}." : "{$label} approved for generation.").' This page updates when it finishes.', type: 'success');
     }
 
     public function deleteIntakeUpload(int $uploadId): void
@@ -901,7 +906,7 @@ new class extends Component
 
         unset($this->submission, $this->documentsForReview);
 
-        $this->dispatch('toast', message: 'Regeneration started — this can take a couple of minutes.', type: 'success');
+        $this->dispatch('toast', message: 'Reading the client\'s upload again. Once it\'s read, choose Regenerate for this document.', type: 'success');
     }
 
     /** Undoes an accidental rejection — clears the reviewer notes and puts it back under review. */
@@ -1197,9 +1202,10 @@ new class extends Component
         revokeApproval: { title: 'Revoke approval for this document?', body: 'It goes back to pending review and the client will no longer be able to download it until it is approved again.', label: 'Revoke', danger: true },
         approveDocument: { title: 'Approve this document?', body: 'It becomes visible to the client immediately and they are emailed a notification.', label: 'Approve', danger: false },
         deleteDocument: { title: 'Delete this document?', body: 'This permanently deletes the generated document and any custom file uploaded for it. This cannot be undone.', label: 'Delete', danger: true },
-        regenerateExtraction: { title: 'Regenerate this document?', body: 'Re-runs AI extraction on the source questionnaire and rebuilds every document for this submission once it completes. This can take a couple of minutes.', label: 'Regenerate', danger: false },
+        regenerateExtraction: { title: 'Read the client\'s upload again?', body: 'Re-runs AI reading of the source questionnaire. Nothing is generated yet: once it\'s read, choose Regenerate for this document.', label: 'Read again', danger: false },
+        approveForGeneration: { title: 'Approve this document for generation?', body: 'The AI generates this document now from the client\'s answers and uploads, so make sure you\'ve reviewed them. You\'ll approve the finished document for the client separately.', label: 'Approve for generation', danger: false },
+        regenerateDocument: { title: 'Regenerate this document?', body: 'The AI generates a new version from the client\'s latest answers and uploads, replacing the current AI-generated file. If it was approved, it goes back to pending review until you approve it again.', label: 'Regenerate', danger: false },
         deleteUpload: { title: 'Delete this uploaded file?', body: 'This permanently deletes the file the client uploaded. This cannot be undone.', label: 'Delete', danger: true },
-        generateDocuments: { title: 'Generate the documents now?', body: 'The AI starts generating every document this package includes, plus the reviewed versions of the client\'s uploaded policies. Anything already generated is skipped. Make sure you\'ve reviewed the client\'s answers and uploads first.', label: 'Generate Documents', danger: false },
         sendBackForResubmission: { title: 'Send back for resubmission?', body: 'The client is returned to Step 3 (Upload & Confirm) to re-certify and resubmit their existing intake as-is. Every answer, upload and generated document is kept — only the certification and submitted status are cleared.', label: 'Send back', danger: true },
     },
 }">
@@ -1532,22 +1538,8 @@ new class extends Component
         class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
             <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
                 <h3 class="text-sm font-semibold text-navy">Document Review</h3>
-                @php $generationStartedAt = $submission->documents_generation_started_at; @endphp
-                @unless(in_array($submission->status, [IntakeSubmissionStatus::Draft, IntakeSubmissionStatus::Pending], true))
-                <div class="flex flex-wrap items-center gap-3">
-                    @if($generationStartedAt)
-                    <p class="text-xs text-empower-muted" data-generation-started>Started {{ $generationStartedAt->format('M j, Y g:i A') }}{{ $submission->documentsGenerationStartedBy ? ' by '.$submission->documentsGenerationStartedBy->name : '' }}</p>
-                    @endif
-                    <button type="button" x-on:click="confirmAction = 'generateDocuments'" wire:loading.attr="disabled" wire:target="generateDocuments" data-generate-documents data-tour="generate-documents"
-                        class="inline-flex items-center gap-2 rounded-lg bg-navy px-4 py-2 text-xs font-bold text-white hover:bg-[#0f2a44] transition-colors disabled:opacity-60">
-                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg>
-                        <span wire:loading.remove wire:target="generateDocuments">{{ $generationStartedAt ? 'Generate Missing Documents' : 'Generate Documents' }}</span>
-                        <span wire:loading.inline-flex wire:target="generateDocuments" class="inline-flex items-center gap-1.5"><x-spinner class="h-3 w-3" /> Starting…</span>
-                    </button>
-                </div>
-                @endunless
             </div>
-            <p class="text-xs text-empower-muted mb-4">Every document this package includes, with its current generation status. AI generation doesn't start on its own: review the client's answers and uploads first, then click Generate Documents. If a document fails or takes too long to generate, upload a corrected file below and choose which version to deliver, then use Approve/Reject below to finalize the whole submission.</p>
+            <p class="text-xs text-empower-muted mb-4">Every document this package includes, with its current status. The AI never generates a document on its own: review the client's answers and uploads, then use each document's <strong class="font-semibold text-empower-text">Actions</strong> menu to approve it for generation. Once it's generated, check it and click Approve to release it to the client. If generation fails or takes too long, upload a custom file instead and choose which version to deliver.</p>
 
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-empower-border bg-page px-4 py-3">
                 <p class="text-sm font-semibold text-empower-text">Compliance Hotline Poster</p>
@@ -1563,10 +1555,12 @@ new class extends Component
                 </a>
             </div>
 
-            @if($this->isGenerating)
-                <div class="mb-4 flex items-center gap-2 text-xs font-semibold text-empower-text bg-page border border-empower-border rounded-xl px-3 py-2">
+            {{-- A document being generated shows its own spinner on its card (below). This note is
+                 only for the client's uploaded files, which aren't tied to one card. --}}
+            @if($this->submission->intakeUploads->contains(fn ($u) => in_array($u->ai_extraction_status, [AiExtractionStatus::Pending, AiExtractionStatus::Processing], true)))
+                <div class="mb-4 flex items-center gap-2 text-xs font-semibold text-empower-text bg-page border border-empower-border rounded-xl px-3 py-2" data-reading-uploads>
                     <x-spinner class="h-3.5 w-3.5 text-accent" />
-                    {{ $submission->documents_generation_started_at ? 'Documents are being generated' : 'Reading the client\'s uploaded files' }} — this updates automatically every few seconds.
+                    Reading the client's uploaded files — this updates automatically every few seconds.
                 </div>
             @endif
 
@@ -1582,7 +1576,7 @@ new class extends Component
                             $manualUploadOnly => ['Pending Review', 'bg-[#eef6fb] text-empower-muted'],
                             $document->status === DocumentStatus::Completed => ['Pending Review', 'bg-[#eef6fb] text-empower-muted'],
                             $document->status === DocumentStatus::Failed => ['Failed', 'bg-[#fde2e2] text-[#a53b3b]'],
-                            $document->status === DocumentStatus::Pending => ['Not Started', 'bg-[#edf2f7] text-empower-muted'],
+                            $document->status === DocumentStatus::Pending && ! $document->isQueuedForGeneration() => ['Not Started', 'bg-[#edf2f7] text-empower-muted'],
                             default => ['Generating', 'bg-[#fff3cd] text-[#9a6700]'],
                         };
                     @endphp
@@ -1597,8 +1591,8 @@ new class extends Component
                         'rounded-xl border border-empower-border p-4',
                         'md:col-span-2 md:w-[calc(50%-0.5rem)] md:justify-self-center' => $loop->last && $documentsForReview->count() % 2 === 1,
                     ])>
-                        <div class="flex flex-wrap items-start justify-between gap-3 mb-2">
-                            <div>
+                        <div class="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3 mb-2">
+                            <div class="min-w-0 flex-1">
                                 <p class="text-sm font-semibold text-empower-text">
                                     {{ $document->intakeUpload?->document_category === 'employee_manual' ? 'Employee manual (reviewed)' : $document->document_type->label() }}{{ $document->oshaLocation ? ' — '.$document->oshaLocation->name : '' }}{{ $document->intakeUpload ? ' — '.$document->intakeUpload->original_filename : '' }}
                                 </p>
@@ -1611,27 +1605,71 @@ new class extends Component
                                 @elseif(! $manualUploadOnly && $document->status === DocumentStatus::Failed)
                                     <p class="text-xs text-[#a53b3b]">AI generation failed{{ $document->failure_reason ? ': '.$document->failure_reason : '.' }} Upload a custom file below to deliver this document.</p>
                                 @elseif(! $manualUploadOnly && in_array($document->status, [DocumentStatus::Pending, DocumentStatus::Generating], true) && ! $document->hasCustomDocument())
-                                    @if($this->submission->documents_generation_started_at === null)
-                                        <p class="text-xs text-empower-muted">Not generated yet. Click Generate Documents once you've reviewed the submission.</p>
+                                    @if($document->isQueuedForGeneration())
+                                        <p class="text-xs text-empower-muted" data-generation-approved>Approved for generation{{ $document->generationApprovedBy ? ' by '.$document->generationApprovedBy->name : '' }} {{ $document->generation_approved_at?->diffForHumans() }}. Taking too long? Upload a custom file below instead.</p>
                                     @else
-                                        <p class="text-xs text-empower-muted">Waiting on AI generation{{ $document->created_at ? ' since '.$document->created_at->diffForHumans() : '' }}. Taking too long? Upload a custom file below instead.</p>
+                                        <p class="text-xs text-empower-muted" data-not-generated>Not generated yet. Review the client's answers and uploads, then choose <strong class="font-semibold">Approve for generation</strong> from Actions.</p>
                                     @endif
                                 @endif
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[0.65rem] font-extrabold uppercase tracking-wider {{ $badge[1] }}">{{ $badge[0] }}</span>
-                                @if($document->isApproved())
-                                    <button type="button" x-on:click="confirmAction = 'revokeApproval'; confirmDocumentId = {{ $document->id }}"
-                                        class="text-xs font-bold text-red-600 hover:underline">Revoke</button>
-                                @elseif($document->canBeApproved())
-                                    <button type="button" x-on:click="confirmAction = 'approveDocument'; confirmDocumentId = {{ $document->id }}"
-                                        class="text-xs font-bold text-[#0b9ed0] hover:underline">Approve</button>
+                                @if(! $manualUploadOnly && $document->update_requested_at)
+                                    <p class="mt-1 text-xs font-semibold text-[#9a6700]" data-update-requested>The client asked for an update {{ $document->update_requested_at->diffForHumans() }}. Choose Regenerate from Actions to create a new version.</p>
                                 @endif
-                                <button type="button" x-on:click="confirmAction = 'deleteDocument'; confirmDocumentId = {{ $document->id }}"
-                                    title="Delete" aria-label="Delete" class="inline-flex items-center p-1 rounded hover:bg-page text-red-600"><svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg></button>
-                                @if(! $manualUploadOnly && $document->extractionFailed && $document->sourceUploadId)
-                                    <button type="button" x-on:click="confirmAction = 'regenerateExtraction'; confirmDocumentId = {{ $document->id }}"
-                                        class="text-xs font-bold text-[#0b9ed0] hover:underline">Regenerate</button>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-3">
+                                <span @class(['inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[0.65rem] font-extrabold uppercase tracking-wider', $badge[1]]) @if(! $manualUploadOnly && $document->isQueuedForGeneration()) data-generating role="status" @endif>@if(! $manualUploadOnly && $document->isQueuedForGeneration())<x-spinner class="h-3 w-3" />@endif{{ $badge[0] }}</span>
+                                {{-- Releasing a finished document to the client stays its own step. --}}
+                                @if(! $document->isApproved() && $document->canBeApproved())
+                                    <button type="button" x-on:click="confirmAction = 'approveDocument'; confirmDocumentId = {{ $document->id }}"
+                                        class="text-xs font-bold text-[#0b9ed0] hover:underline" data-approve-document>Approve</button>
+                                @endif
+                                @if($manualUploadOnly)
+                                    @if($document->isApproved())
+                                        <button type="button" x-on:click="confirmAction = 'revokeApproval'; confirmDocumentId = {{ $document->id }}"
+                                            class="text-xs font-bold text-red-600 hover:underline">Revoke</button>
+                                    @endif
+                                    <button type="button" x-on:click="confirmAction = 'deleteDocument'; confirmDocumentId = {{ $document->id }}"
+                                        title="Delete" aria-label="Delete" class="inline-flex items-center p-1 rounded hover:bg-page text-red-600"><svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/></svg></button>
+                                @else
+                                    @php
+                                        // The Actions menu: what makes sense for this document right now.
+                                        $blockedReason = app(\App\Services\DocumentGenerationApprover::class)->blockedReason($document);
+                                        $hasAiFile = $document->pdf_storage_path || $document->docx_storage_path;
+                                        $notGeneratedYet = $document->status === DocumentStatus::Pending && $document->generation_approved_at === null && ! $hasAiFile;
+                                        // A request that never finished (e.g. a lost queue job) can be sent again after 10 minutes.
+                                        $stuck = $document->status === DocumentStatus::Pending && $document->generation_approved_at?->lt(now()->subMinutes(10));
+                                        $menu = array_filter([
+                                            $notGeneratedYet ? ['approveForGeneration', 'Approve for generation', $blockedReason, 'text-empower-text'] : null,
+                                            ! $notGeneratedYet && ($document->status !== DocumentStatus::Generating) && (! $document->isQueuedForGeneration() || $stuck)
+                                                ? ['regenerateDocument', 'Regenerate', $blockedReason, 'text-empower-text'] : null,
+                                            $document->extractionFailed && $document->sourceUploadId ? ['regenerateExtraction', 'Retry reading the upload', null, 'text-empower-text'] : null,
+                                            $document->isApproved() ? ['revokeApproval', 'Revoke', null, 'text-red-600'] : null,
+                                            ['deleteDocument', 'Delete', null, 'text-red-600'],
+                                        ]);
+                                    @endphp
+                                    <div class="relative" x-data="{ menuOpen: false }" x-on:keydown.escape="menuOpen = false" data-document-actions="{{ $document->id }}"
+                                        @if(! ($firstActionsMenuTagged ?? false)) data-tour="document-actions" @php $firstActionsMenuTagged = true; @endphp @endif>
+                                        <button type="button" x-on:click="menuOpen = ! menuOpen" x-bind:aria-expanded="menuOpen" aria-haspopup="menu"
+                                            class="inline-flex items-center gap-1 rounded-lg border border-empower-border bg-white px-2.5 py-1 text-xs font-bold text-navy hover:bg-page transition-colors">
+                                            Actions
+                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" /></svg>
+                                        </button>
+                                        <div x-show="menuOpen" x-cloak x-on:click.outside="menuOpen = false" x-transition.opacity.duration.100ms role="menu"
+                                            class="absolute right-0 z-20 mt-1 w-56 rounded-lg border border-empower-border bg-white py-1 shadow-lg">
+                                            @foreach($menu as [$action, $text, $disabledReason, $color])
+                                                @if($disabledReason)
+                                                    <div role="menuitem" aria-disabled="true" title="{{ $disabledReason }}" data-menu-action="{{ $action }}" data-disabled
+                                                        class="px-3 py-2 text-xs font-semibold text-empower-muted/60 cursor-not-allowed">
+                                                        {{ $text }}
+                                                        <span class="mt-0.5 block text-[11px] font-normal text-empower-muted">{{ $disabledReason }}</span>
+                                                    </div>
+                                                @else
+                                                    <button type="button" role="menuitem" data-menu-action="{{ $action }}"
+                                                        x-on:click="menuOpen = false; confirmAction = '{{ $action }}'; confirmDocumentId = {{ $document->id }}"
+                                                        class="block w-full px-3 py-2 text-left text-xs font-semibold {{ $color }} hover:bg-page">{{ $text }}</button>
+                                                @endif
+                                            @endforeach
+                                        </div>
+                                    </div>
                                 @endif
                             </div>
                         </div>
@@ -1752,9 +1790,10 @@ new class extends Component
                     class="rounded-lg border border-empower-border px-4 py-2 text-sm font-semibold text-empower-muted hover:bg-page transition-colors">
                     Cancel
                 </button>
-                @php $modalTargets = 'approve,reject,deleteCustom,reopen,revokeApproval,approveDocument,deleteDocument,regenerateExtraction,deleteUpload,sendBackForResubmission'; @endphp
+                @php $modalTargets = 'approve,reject,deleteCustom,reopen,revokeApproval,approveDocument,deleteDocument,regenerateExtraction,approveForGeneration,regenerateDocument,deleteUpload,sendBackForResubmission'; @endphp
                 <button type="button"
-                    x-on:click="(confirmAction === 'generateDocuments' ? $wire.generateDocuments()
+                    x-on:click="(confirmAction === 'approveForGeneration' ? $wire.approveForGeneration(confirmDocumentId)
+                        : confirmAction === 'regenerateDocument' ? $wire.regenerateDocument(confirmDocumentId)
                         : confirmAction === 'approve' ? $wire.approve()
                         : confirmAction === 'reject' ? $wire.reject()
                         : confirmAction === 'deleteCustom' ? $wire.deleteCustomDocument(confirmDocumentId)

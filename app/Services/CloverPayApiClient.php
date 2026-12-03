@@ -2,11 +2,16 @@
 
 namespace App\Services;
 
+use App\Enums\UserRole;
+use App\Models\ActivityLog;
+use App\Models\User;
+use App\Notifications\ClientNotification;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 /**
@@ -49,7 +54,7 @@ class CloverPayApiClient
             ...$this->billingFields($billing, $productName, $amount),
             'cloverToken' => $cloverToken,
             'application_Name' => (string) config('services.clover_pay.application_name'),
-        ]), 'charge');
+        ]), 'charge', $amount, $productName);
     }
 
     /**
@@ -61,7 +66,7 @@ class CloverPayApiClient
             ...$this->billingFields($billing, $productName, $amount),
             'customerId' => $customerId,
             'application_Name' => (string) config('services.clover_pay.application_name'),
-        ]), 'saved-card charge');
+        ]), 'saved-card charge', $amount, $productName);
     }
 
     public function saveCard(string $cardholderName, string $email, string $cloverToken): SavedCardResult
@@ -154,7 +159,7 @@ class CloverPayApiClient
         return preg_match('/^[a-f0-9]{64}$/i', $password) === 1 ? strtolower($password) : hash('sha256', $password);
     }
 
-    private function toChargeResult(?Response $response, string $what): ChargeResult
+    private function toChargeResult(?Response $response, string $what, float $amount, string $productName): ChargeResult
     {
         if ($response === null) {
             return new ChargeResult(success: false, declineMessage: 'Could not reach the payment processor. Please try again.');
@@ -163,13 +168,63 @@ class CloverPayApiClient
         $json = $response->json();
 
         if ($response->successful() && ($json['status'] ?? false) === true) {
-            return new ChargeResult(success: true, transactionId: $json['data']['id'] ?? null);
+            $transactionId = $json['data']['id'] ?? null;
+            $this->checkChargedAmount($amount, $json['data']['amount'] ?? null, $transactionId, $productName);
+
+            return new ChargeResult(success: true, transactionId: $transactionId);
         }
 
         Log::warning("CloverPayAPI {$what} declined or failed", ['http_status' => $response->status(), 'body' => $this->redact($json ?? $response->body())]);
 
         // Clover's charge id is kept even for a decline, for tracing it with MTBC.
         return new ChargeResult(success: false, transactionId: $this->cloverError($json)['charge'] ?? null, declineMessage: $this->errorMessage($json));
+    }
+
+    /**
+     * Safety check after a successful charge. We send dollars (e.g. 12.34); Clover reports what it
+     * actually charged in cents (1234). If they ever differ, the money has already moved, so the
+     * payment still counts, but it is logged and every admin is alerted to check it in Clover.
+     * A reply without an amount is only logged.
+     */
+    private function checkChargedAmount(float $amount, mixed $chargedCents, ?string $transactionId, string $productName): void
+    {
+        $expectedCents = (int) round($amount * 100);
+
+        if (! is_numeric($chargedCents)) {
+            Log::warning('CloverPayAPI charge reply had no amount to check', ['transaction_id' => $transactionId, 'expected_cents' => $expectedCents]);
+
+            return;
+        }
+
+        if ((int) $chargedCents === $expectedCents) {
+            return;
+        }
+
+        $expected = number_format($expectedCents / 100, 2);
+        $charged = number_format(((int) $chargedCents) / 100, 2);
+        $message = "Clover charged \${$charged} for {$productName}, but \${$expected} was requested (transaction {$transactionId}). Please check this payment in Clover.";
+
+        Log::error('CloverPayAPI charged amount differs from the amount requested', [
+            'transaction_id' => $transactionId,
+            'expected_cents' => $expectedCents,
+            'charged_cents' => (int) $chargedCents,
+            'product' => $productName,
+        ]);
+
+        try {
+            ActivityLog::record('payment.amount_mismatch', $message, metadata: [
+                'transaction_id' => $transactionId,
+                'expected_cents' => $expectedCents,
+                'charged_cents' => (int) $chargedCents,
+            ]);
+
+            Notification::send(
+                User::where('role', UserRole::Admin)->where('is_active', true)->get(),
+                new ClientNotification('Payment amount mismatch', $message, route('admin.payment-logs')),
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**

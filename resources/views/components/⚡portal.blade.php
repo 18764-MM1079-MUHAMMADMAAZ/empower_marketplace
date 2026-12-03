@@ -14,7 +14,6 @@ use App\Http\Controllers\CareCloudMsaController;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
 use App\Exceptions\EmpowerPaymentApiException;
-use App\Jobs\GenerateComplianceDocument;
 use App\Jobs\ProcessIntakeUpload;
 use App\Mail\AdminIntakeSubmittedMail;
 use App\Mail\AdminPaymentReceivedMail;
@@ -38,6 +37,7 @@ use App\Models\PaymentLog;
 use App\Models\Practice;
 use App\Models\Setting;
 use App\Models\User;
+use App\Notifications\ClientNotification;
 use App\Notifications\IntakeSubmittedNotification;
 use App\Notifications\PaymentReceivedNotification;
 use App\Notifications\ReviewerQuestionReplyNotification;
@@ -1411,29 +1411,45 @@ new class extends Component
         unset($this->currentOrder, $this->generatedDocuments, $this->expectedDocuments);
     }
 
-    public function regenerateDocument(int $documentId): void
+    /**
+     * "Request update" on an outdated document. The AI only runs when an admin approves it, so
+     * this flags the document for the compliance team (shown on the submission page) and tells
+     * them; they choose Regenerate there.
+     */
+    public function requestDocumentUpdate(int $documentId): void
     {
         abort_unless(auth()->check(), 403);
 
-        $document = GeneratedDocument::with(['oshaLocation', 'order', 'intakeUpload'])->findOrFail($documentId);
+        $document = GeneratedDocument::with(['order.intakeSubmission'])->findOrFail($documentId);
 
         abort_unless($document->order_id === $this->dashboardOrderId, 403);
 
-        if ($document->order->blockedFromAiGeneration()) {
-            $this->addError('payment', 'Your trial has ended. Please subscribe to continue using AI document generation.');
-
+        if ($document->update_requested_at !== null) {
             return;
         }
 
-        GenerateComplianceDocument::dispatch($document->order, $document->document_type, $document->oshaLocation, $document->intakeUpload);
+        $document->update(['update_requested_at' => now(), 'update_requested_by' => auth()->id()]);
 
+        $label = $document->document_type->label();
         ActivityLog::record(
-            'document.regenerate_requested',
-            "Regeneration requested for {$document->document_type->label()}.",
+            'document.update_requested',
+            "The client asked for an updated {$label}.",
             user: auth()->user(),
             order: $document->order,
             subject: $document,
         );
+
+        $submission = $document->order->intakeSubmission;
+        Notification::send(
+            User::where('role', UserRole::Admin)->get(),
+            new ClientNotification(
+                'Document update requested',
+                auth()->user()->name." asked for an updated {$label}.",
+                $submission ? route('admin.submissions.show', $submission) : route('admin.documents'),
+            ),
+        );
+
+        $this->dispatch('toast', message: 'Update requested. Our compliance team will prepare a new version and let you know.', type: 'success');
 
         unset($this->generatedDocuments, $this->expectedDocuments);
     }
@@ -3980,8 +3996,8 @@ $progressPct = match (true) {
     <div class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
         <div
             class="flex items-center gap-2 rounded-xl bg-[#edf6ff] border border-[#bfdcf3] px-4 py-3 mb-4 text-sm text-[#12304f]">
-            You're updating practice details for an already-paid plan. Documents you've already generated will be marked
-            outdated until you regenerate them.
+            You're updating practice details for an already-paid plan. Documents you've already received will be marked
+            outdated until our compliance team prepares updated versions. You can request an update from your dashboard.
         </div>
         <h2 class="text-lg font-semibold text-[#12304f] mb-1">Update Your Practice Details</h2>
         <p class="text-sm text-[#5d6e7f] mb-5">This information is inserted directly into your compliance documents —
@@ -5275,17 +5291,21 @@ $progressPct = match (true) {
                                 @endif
                             </div>
                             <div class="flex gap-2 flex-shrink-0">
-                                @if($doc?->is_stale)
-                                <button wire:click="regenerateDocument({{ $doc->id }})"
-                                    wire:confirm="Regenerate this document with your latest details?"
-                                    wire:target="regenerateDocument({{ $doc->id }})" wire:loading.attr="disabled"
-                                    wire:target="regenerateDocument({{ $doc->id }})"
+                                @if($doc?->is_stale && $doc->update_requested_at)
+                                <span class="text-xs font-semibold rounded bg-[#fff3cd] text-[#9a6700] px-3 py-1.5" data-update-requested>
+                                    Update requested
+                                </span>
+                                @elseif($doc?->is_stale)
+                                {{-- The AI runs only when the compliance team approves it: this asks them to. --}}
+                                <button wire:click="requestDocumentUpdate({{ $doc->id }})"
+                                    wire:confirm="Ask our compliance team for an updated version of this document, with your latest details?"
+                                    wire:target="requestDocumentUpdate({{ $doc->id }})" wire:loading.attr="disabled"
                                     class="text-xs font-bold rounded bg-[#12304f] text-white px-3 py-1.5 hover:bg-[#0a2037] transition-colors">
                                     <span wire:loading.remove
-                                        wire:target="regenerateDocument({{ $doc->id }})">Regenerate</span>
-                                    <span wire:loading.inline-flex wire:target="regenerateDocument({{ $doc->id }})"
+                                        wire:target="requestDocumentUpdate({{ $doc->id }})">Request update</span>
+                                    <span wire:loading.inline-flex wire:target="requestDocumentUpdate({{ $doc->id }})"
                                         class="inline-flex items-center gap-1.5">
-                                        <x-spinner class="h-3.5 w-3.5" /> Regenerating…
+                                        <x-spinner class="h-3.5 w-3.5" /> Sending…
                                     </span>
                                 </button>
                                 @elseif($doc?->isReady() && $doc->delivery_source ===

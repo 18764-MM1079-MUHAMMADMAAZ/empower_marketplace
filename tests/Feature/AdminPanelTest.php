@@ -204,8 +204,11 @@ class AdminPanelTest extends TestCase
             ->assertSee('Document Review')
             ->assertSee('Compliance & Ethics Manual')
             ->assertSee('Not Started')
-            ->assertSee('Not generated yet. Click Generate Documents', false)
-            ->assertSeeHtml('data-generate-documents')
+            ->assertSeeHtml('data-not-generated')
+            ->assertSeeHtml('data-menu-action="approveForGeneration"')
+            ->assertSee('Approve for generation')
+            ->assertDontSee('Generate Missing Documents')
+            ->assertDontSeeHtml('data-generate-documents')
             ->assertDontSee('Documents are being generated');
 
         $this->assertDatabaseHas('generated_documents', [
@@ -227,22 +230,30 @@ class AdminPanelTest extends TestCase
             ->assertSee('download="compliance-hotline-poster.pdf"', false);
     }
 
-    public function test_document_review_shows_waiting_message_once_generation_has_started(): void
+    public function test_document_review_shows_waiting_message_once_a_document_is_approved_for_generation(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::Admin, 'name' => 'Rita Reviewer']);
         $submission = $this->makeSubmission(IntakeSubmissionStatus::UnderReview);
-        $submission->update(['documents_generation_started_at' => now()]);
         IntakeUpload::factory()->create([
             'intake_submission_id' => $submission->id,
             'upload_type' => IntakeUploadType::ComplianceEthicsQuestionnaire,
         ]);
+        GeneratedDocument::factory()->create([
+            'order_id' => $submission->order_id,
+            'document_type' => DocumentType::ComplianceEthicsManual,
+            'status' => DocumentStatus::Pending,
+            'generation_approved_at' => now(),
+            'generation_approved_by' => $admin->id,
+        ]);
 
         $this->withoutVite()->actingAs($admin)->get(route('admin.submissions.show', $submission))
             ->assertOk()
-            ->assertSee('Documents are being generated')
-            ->assertSee('Waiting on AI generation')
-            ->assertSee('Generate Missing Documents')
-            ->assertDontSee('Not generated yet');
+            // The spinner is on this document's card, not a banner for the whole section.
+            ->assertSeeHtml('data-generating')
+            ->assertDontSee('Documents are being generated')
+            ->assertSee('Generating')
+            ->assertSee('Approved for generation by Rita Reviewer')
+            ->assertDontSeeHtml('data-not-generated');
     }
 
     public function test_document_review_shows_an_empty_state_with_no_expected_documents(): void
@@ -788,13 +799,18 @@ class AdminPanelTest extends TestCase
         $this->assertSame(IntakeSubmissionStatus::UnderReview, $submission->fresh()->status);
         Bus::assertNotDispatched(GenerateComplianceDocument::class);
 
+        // One document at a time: approving the manual generates that manual only.
+        $manual = GeneratedDocument::where('order_id', $order->id)->where('document_type', DocumentType::ComplianceEthicsManual)->sole();
+
         Livewire::actingAs($admin)
             ->test('admin.submission-detail', ['submission' => $submission->fresh()])
-            ->call('generateDocuments');
+            ->call('approveForGeneration', $manual->id);
 
+        Bus::assertDispatchedTimes(GenerateComplianceDocument::class, 1);
         Bus::assertDispatched(GenerateComplianceDocument::class, fn ($job) => $job->order->id === $order->id && $job->documentType === DocumentType::ComplianceEthicsManual);
-        Bus::assertDispatched(GenerateComplianceDocument::class, fn ($job) => $job->order->id === $order->id && $job->documentType === DocumentType::HipaaPrivacyPolicy);
-        Bus::assertDispatched(GenerateComplianceDocument::class, fn ($job) => $job->order->id === $order->id && $job->documentType === DocumentType::HipaaSecurityManual);
+        $this->assertNotNull($manual->fresh()->generation_approved_at);
+        $this->assertSame($admin->id, $manual->fresh()->generation_approved_by);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'document.generation_approved', 'order_id' => $order->id]);
     }
 
     public function test_starting_review_never_dispatches_the_manual_upload_only_exclusions_screening_report(): void
@@ -843,9 +859,13 @@ class AdminPanelTest extends TestCase
             'document_category' => 'encounter_list',
         ]);
 
-        Livewire::actingAs($admin)
-            ->test('admin.submission-detail', ['submission' => $submission])
-            ->call('generateDocuments');
+        $component = Livewire::actingAs($admin)->test('admin.submission-detail', ['submission' => $submission]);
+        $docs = GeneratedDocument::where('order_id', $order->id)->get()->keyBy(fn ($d) => $d->document_type->value);
+
+        $component->call('approveForGeneration', $docs['hipaa_security_manual']->id);
+        // Manual-upload reports can't be approved for generation, even by calling the action directly.
+        $component->call('approveForGeneration', $docs['security_risk_assessment']->id)->assertDispatched('toast', type: 'error');
+        $component->call('approveForGeneration', $docs['coding_mini_audit_report']->id)->assertDispatched('toast', type: 'error');
 
         Bus::assertDispatched(GenerateComplianceDocument::class, fn ($job) => $job->order->id === $order->id && $job->documentType === DocumentType::HipaaSecurityManual);
         Bus::assertNotDispatched(GenerateComplianceDocument::class, fn ($job) => $job->documentType === DocumentType::SecurityRiskAssessment);

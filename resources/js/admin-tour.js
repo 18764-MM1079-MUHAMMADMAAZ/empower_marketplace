@@ -44,7 +44,7 @@ export const TOURS = {
         step('team', 'Practice team & compliance contacts', 'The compliance hotline, committee and governing board or owners. Use the pencil to correct them before generating documents.', 'top'),
         step('answers', 'Practice intake answers', 'The client\'s answers to the intake questions, section by section. These drive the manuals\' content, so fix any answer here first.', 'top'),
         step('document-review', 'Document review', 'Every document the package includes and its status. Download, approve, regenerate or revoke each one, or upload a custom file. The Security Risk Assessment, Exclusions Screening and Coding & Documentation Mini Audit are uploaded manually.', 'top'),
-        step('generate-documents', 'Generate Documents', 'AI generation never starts on its own. Once you\'ve reviewed the answers and uploads, click here to generate the manuals. Afterwards the button becomes "Generate Missing Documents" and shows who started it and when.', 'left'),
+        step('document-actions', 'Document actions', 'AI generation never starts on its own. Once you\'ve reviewed the answers and uploads, open a document\'s Actions menu and choose Approve for generation. The same menu has Regenerate, Revoke and Delete. When a document is ready, click Approve beside it to release it to the client.', 'left'),
         step('questions', 'Questions for the client', 'Ask the client a question and see every question and answer in one thread. Replies appear here automatically.', 'top'),
         step('decision', 'Review decision', 'Approve to release every ready document to the client at once, or reject with notes explaining what to fix.', 'top'),
     ],
@@ -114,7 +114,7 @@ export const TOURS = {
         step('filter', 'Filter by event type', 'Narrow the log to one kind of event, such as submissions, document generation, leads or LMS provisioning.'),
         search('an event by type or description'),
         exportStep('the activity log'),
-        table('A running record of what happened, who did it and when, including who clicked Generate Documents. LMS failures show up here too.'),
+        table('A running record of what happened, who did it and when, including who approved each document for generation. LMS failures show up here too.'),
     ],
 };
 

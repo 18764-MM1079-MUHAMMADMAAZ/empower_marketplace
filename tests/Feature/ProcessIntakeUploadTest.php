@@ -374,7 +374,7 @@ class ProcessIntakeUploadTest extends TestCase
         Queue::assertNotPushed(GenerateComplianceDocument::class);
     }
 
-    public function test_uploading_a_linked_questionnaire_also_dispatches_its_matching_manual(): void
+    public function test_reading_a_linked_questionnaire_does_not_generate_its_manual_on_its_own(): void
     {
         Queue::fake([GenerateComplianceDocument::class]);
         Storage::fake('local');
@@ -405,16 +405,10 @@ class ProcessIntakeUploadTest extends TestCase
 
         ProcessIntakeUpload::dispatchSync($upload);
 
-        // Exactly the Compliance & Ethics Manual dispatches, since that's the one
-        // questionnaire uploaded — regardless of package tier. The other 3 linked
-        // manuals don't dispatch, since they weren't uploaded.
-        Queue::assertPushed(GenerateComplianceDocument::class, 1);
-        Queue::assertPushed(GenerateComplianceDocument::class, function ($job) {
-            return $job->documentType === DocumentType::ComplianceEthicsManual;
-        });
-        Queue::assertNotPushed(GenerateComplianceDocument::class, function ($job) {
-            return $job->documentType === DocumentType::HipaaBusinessAssociateManual;
-        });
+        // Per-document approval: even after earlier documents were generated, a newly read
+        // questionnaire only gets its placeholder; an admin approves it for generation.
+        $this->assertSame(AiExtractionStatus::Completed, $upload->fresh()->ai_extraction_status);
+        Queue::assertNotPushed(GenerateComplianceDocument::class);
     }
 
     /** AI generation never starts on its own: it waits for "Generate Documents" on the submission page. */
@@ -537,9 +531,8 @@ class ProcessIntakeUploadTest extends TestCase
         // since Compliance & Ethics has a structured schema) — not once per order.
         Http::assertSentCount(2);
 
-        // Both orders get their own Compliance & Ethics Manual generated, since both
-        // share the uploaded questionnaire.
-        Queue::assertPushed(GenerateComplianceDocument::class, 2);
+        // Nothing is generated until an admin approves each order's manual for generation.
+        Queue::assertNotPushed(GenerateComplianceDocument::class);
     }
 
     public function test_marks_sibling_uploads_failed_when_primary_extraction_fails(): void
@@ -607,12 +600,8 @@ class ProcessIntakeUploadTest extends TestCase
 
         ProcessIntakeUpload::dispatchSync($upload);
 
-        // Exactly one Compliance & Ethics Manual job, regardless of package tier or how
-        // many OSHA locations the practice has configured — it isn't a per-location type.
-        Queue::assertPushed(GenerateComplianceDocument::class, 1);
-        Queue::assertPushed(GenerateComplianceDocument::class, function ($job) {
-            return $job->documentType === DocumentType::ComplianceEthicsManual && $job->oshaLocation === null;
-        });
+        // Nothing is generated on its own, however many OSHA locations are configured.
+        Queue::assertNotPushed(GenerateComplianceDocument::class);
     }
 
     // ── Client document for review (alternate to questionnaire downloads) ──
@@ -725,11 +714,8 @@ class ProcessIntakeUploadTest extends TestCase
 
         ProcessIntakeUpload::dispatchSync($upload1);
 
-        Queue::assertPushed(GenerateComplianceDocument::class, 2);
-        Queue::assertPushed(GenerateComplianceDocument::class, fn ($job) => $job->documentType === DocumentType::PolishedClientDocument
-            && $job->intakeUpload?->id === $upload1->id);
-        Queue::assertPushed(GenerateComplianceDocument::class, fn ($job) => $job->documentType === DocumentType::PolishedClientDocument
-            && $job->intakeUpload?->id === $upload2->id);
+        // Each upload's reviewed document waits for an admin's "Approve for generation".
+        Queue::assertNotPushed(GenerateComplianceDocument::class);
     }
 
     public function test_processing_a_new_upload_does_not_regenerate_an_already_completed_sibling_document(): void
@@ -781,9 +767,9 @@ class ProcessIntakeUploadTest extends TestCase
 
         ProcessIntakeUpload::dispatchSync($newUpload);
 
-        Queue::assertPushed(GenerateComplianceDocument::class, 1);
-        Queue::assertPushed(GenerateComplianceDocument::class, fn ($job) => $job->intakeUpload?->id === $newUpload->id);
-        Queue::assertNotPushed(GenerateComplianceDocument::class, fn ($job) => $job->intakeUpload?->id === $earlierUpload->id);
+        // Neither the new upload's document nor the earlier, approved one is generated on its own.
+        Queue::assertNotPushed(GenerateComplianceDocument::class);
+        $this->assertNotNull(GeneratedDocument::where('intake_upload_id', $earlierUpload->id)->value('reviewed_at'), 'The earlier approval is untouched.');
     }
 
     // ── Encounter list (Advanced tier Mini Audit report source) ─────────────

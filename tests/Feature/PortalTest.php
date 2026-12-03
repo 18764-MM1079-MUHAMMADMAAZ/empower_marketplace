@@ -2064,19 +2064,18 @@ class PortalTest extends TestCase
         Bus::assertNotDispatched(GenerateComplianceDocument::class);
     }
 
-    public function test_a_client_with_a_cancelled_trial_cannot_regenerate_a_document(): void
+    public function test_a_client_can_never_start_ai_generation_themselves(): void
     {
         $user = User::factory()->create();
         Practice::factory()->locked()->create(['user_id' => $user->id]);
         $order = Order::factory()->trialCancelled()->create(['user_id' => $user->id]);
-        $document = GeneratedDocument::factory()->completed()->create(['order_id' => $order->id]);
+        $document = GeneratedDocument::factory()->completed()->stale()->create(['order_id' => $order->id]);
         Bus::fake();
 
         Livewire::actingAs($user)
             ->test('portal')
             ->set('dashboardOrderId', $order->id)
-            ->call('regenerateDocument', $document->id)
-            ->assertHasErrors(['payment']);
+            ->call('requestDocumentUpdate', $document->id);
 
         Bus::assertNotDispatched(GenerateComplianceDocument::class);
     }
@@ -3080,9 +3079,10 @@ class PortalTest extends TestCase
         $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'address' => 'new address']);
     }
 
-    public function test_regenerating_a_stale_document_dispatches_job_and_logs_activity(): void
+    public function test_requesting_an_update_flags_the_document_for_the_admins_without_running_the_ai(): void
     {
         Bus::fake();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
 
         $user = User::factory()->create();
         Practice::factory()->locked()->create(['user_id' => $user->id]);
@@ -3092,13 +3092,17 @@ class PortalTest extends TestCase
         Livewire::actingAs($user)
             ->test('portal')
             ->set('step', 5)
-            ->call('regenerateDocument', $document->id);
+            ->call('requestDocumentUpdate', $document->id)
+            ->assertDispatched('toast');
 
-        Bus::assertDispatched(GenerateComplianceDocument::class);
-        $this->assertDatabaseHas('activity_logs', ['event_type' => 'document.regenerate_requested']);
+        Bus::assertNotDispatched(GenerateComplianceDocument::class);
+        $this->assertNotNull($document->fresh()->update_requested_at);
+        $this->assertSame($user->id, $document->fresh()->update_requested_by);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'document.update_requested']);
+        $this->assertSame('Document update requested', $admin->notifications()->first()?->data['title']);
     }
 
-    public function test_cannot_regenerate_another_users_document(): void
+    public function test_cannot_request_an_update_for_another_users_document(): void
     {
         $user = User::factory()->create();
         Practice::factory()->locked()->create(['user_id' => $user->id]);
@@ -3114,7 +3118,7 @@ class PortalTest extends TestCase
         Livewire::actingAs($user)
             ->test('portal')
             ->set('step', 5)
-            ->call('regenerateDocument', $otherDocument->id);
+            ->call('requestDocumentUpdate', $otherDocument->id);
     }
 
     public function test_dashboard_can_switch_between_multiple_purchased_orders_documents(): void

@@ -145,8 +145,7 @@ $partner = match ($practice?->source) { 'talkehr' => 'talkEHR', 'cch' => 'CareCl
                 {{ collect([$partner ? "{$partner} practice ID {$practice->external_practice_id}" : null, $this->members->count().' '.Str::plural('person', $this->members->count())])->filter()->implode(' · ') }}
             </p>
         </div>
-        <a href="{{ route('lms.launch') }}" target="_blank" rel="noopener"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-navy px-4 py-2.5 text-sm font-bold text-white hover:opacity-90">Go to LMS</a>
+        {{-- No "Go to LMS" here: the header already has it. --}}
     </div>
 
     {{-- Requests waiting on this admin --}}

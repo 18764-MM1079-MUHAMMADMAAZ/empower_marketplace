@@ -72,7 +72,7 @@ class IntakeSubmission extends Model
         return $this->hasMany(IntakeAnswer::class);
     }
 
-    /** The admin who clicked "Generate Documents" (see IntakeReviewStarter::generateDocuments()). */
+    /** The admin who approved the first document for generation (DocumentGenerationApprover). */
     public function documentsGenerationStartedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'documents_generation_started_by');

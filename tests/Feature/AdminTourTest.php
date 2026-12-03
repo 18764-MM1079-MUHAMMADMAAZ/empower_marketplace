@@ -53,7 +53,7 @@ class AdminTourTest extends TestCase
             'team' => 'Practice Team &amp; Compliance Contacts',
             'answers' => 'Practice Intake Answers',
             'document-review' => '>Document Review</h3>',
-            'generate-documents' => 'Generate Missing Documents',
+            'document-actions' => 'Actions',
             'decision' => 'Review Decision',
         ] as $marker => $expected) {
             $start = strpos($view, 'data-tour="'.$marker.'"');

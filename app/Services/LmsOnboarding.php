@@ -9,6 +9,7 @@ use App\Models\ActivityLog;
 use App\Models\LmsMembership;
 use App\Models\LmsPractice;
 use App\Models\User;
+use App\Notifications\ClientNotification;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -181,6 +182,86 @@ class LmsOnboarding
         $former?->fill(['user_id' => $user->id, 'joined_at' => null, 'suspended_at' => null]);
 
         return $former;
+    }
+
+    /**
+     * An Empower admin changes someone's role and access in a practice (Admin → Users). The LMS
+     * is updated first (rights in the practice's company, the new role's courses, the "Practice
+     * role" field), so a failed LMS call changes nothing here. Courses the old role added stay:
+     * training records are never removed. Waiting requests are settled by this decision.
+     *
+     * @param  int  $managerType  LmsRole::MANAGER_USER, MANAGER_REPORTER or MANAGER_COMPANY
+     */
+    public function changeRoleAndAccess(LmsMembership $membership, LmsRole $role, int $managerType, User $admin): void
+    {
+        if (! in_array($managerType, [LmsRole::MANAGER_USER, LmsRole::MANAGER_REPORTER, LmsRole::MANAGER_COMPANY], true)) {
+            throw new \InvalidArgumentException("Unknown LMS access level {$managerType}.");
+        }
+
+        $membership->loadMissing('user', 'lmsPractice');
+        $practice = $membership->lmsPractice;
+        $user = $membership->user;
+        $wasAdmin = $membership->isPracticeAdmin();
+
+        $moodle = app(MoodleClient::class);
+
+        // Only once they're set up on the LMS; before that, setup applies the new role and access.
+        if ($membership->joined_at !== null && $user->moodle_user_id !== null && filled(config('services.moodle.token'))) {
+            $companyId = $moodle->ensureCompany($practice);
+            $moodle->assignToCompany($user->moodle_user_id, $companyId, $managerType);
+
+            $courseIds = $moodle->courseIdsForRole($role, $practice->state);
+            $moodle->assignCoursesToCompany($companyId, $courseIds);
+
+            if ($failed = $moodle->enrol($user->moodle_user_id, $courseIds)) {
+                throw new \RuntimeException('Moodle enrolment failed for course(s) '.implode(', ', array_keys($failed)).': '.reset($failed));
+            }
+
+            $moodle->setPracticeRole($user->moodle_user_id, $role);
+        }
+
+        $before = "{$membership->role->label()}, ".$this->accessLabel($membership->manager_type);
+
+        DB::transaction(function () use ($membership, $role, $managerType, $admin) {
+            $membership->update(['role' => $role, 'manager_type' => $managerType]);
+
+            $membership->accessRequests()->where('status', LmsAccessRequestStatus::Pending)->update([
+                'status' => LmsAccessRequestStatus::Cancelled,
+                'decided_by' => $admin->id,
+                'decided_at' => now(),
+                'decision_note' => 'Role and access set by the Empower team.',
+            ]);
+        });
+
+        $after = "{$role->label()}, ".$this->accessLabel($managerType);
+
+        ActivityLog::record(
+            'lms.role_changed',
+            "{$admin->name} changed {$user->email}'s LMS role at {$practice->name} from {$before} to {$after}.",
+            user: $user,
+            metadata: ['lms_membership_id' => $membership->id, 'role' => $role->value, 'manager_type' => $managerType, 'changed_by' => $admin->id],
+        );
+
+        try {
+            $user->notify(new ClientNotification('Your LMS role was updated', "Your Empower LMS role at {$practice->name} is now {$after}.", route('lms.launch')));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        $approvals = app(LmsApprovals::class);
+
+        if (! $wasAdmin && $managerType === LmsRole::MANAGER_COMPANY) {
+            $approvals->handOverWaitingRequests($practice, $user);
+        }
+    }
+
+    public function accessLabel(int $managerType): string
+    {
+        return match ($managerType) {
+            LmsRole::MANAGER_COMPANY => 'practice admin',
+            LmsRole::MANAGER_REPORTER => 'training reports',
+            default => 'learner',
+        };
     }
 
     /**

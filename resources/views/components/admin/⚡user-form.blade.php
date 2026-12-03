@@ -1,7 +1,10 @@
 <?php
 
+use App\Enums\LmsRole;
 use App\Enums\UserRole;
 use App\Models\ActivityLog;
+use App\Models\LmsMembership;
+use App\Services\LmsOnboarding;
 use App\Models\Order;
 use App\Models\OshaLocation;
 use App\Models\Practice;
@@ -88,6 +91,53 @@ new class extends Component
 
     public ?string $termsAcceptedAt = null;
 
+    /** Empower LMS: the role and access per practice they belong to, keyed by membership id. */
+    public array $lmsRoles = [];
+
+    public array $lmsAccess = [];
+
+    /** The user's places in Empower LMS practices (LMS practice onboarding), for the admin to adjust. */
+    #[Computed]
+    public function lmsMemberships(): Collection
+    {
+        return $this->userId
+            ? LmsMembership::where('user_id', $this->userId)->with(['lmsPractice', 'accessRequests' => fn ($q) => $q->where('status', 'pending')])->get()
+            : collect();
+    }
+
+    /** Changes the LMS role and access for one practice; the LMS is updated straight away. */
+    public function saveLmsRole(int $membershipId, LmsOnboarding $onboarding): void
+    {
+        $membership = LmsMembership::where('user_id', $this->userId)->findOrFail($membershipId);
+
+        $role = LmsRole::tryFrom((string) ($this->lmsRoles[$membershipId] ?? ''));
+        $access = (int) ($this->lmsAccess[$membershipId] ?? -1);
+
+        if ($role === null || ! in_array($access, [LmsRole::MANAGER_USER, LmsRole::MANAGER_REPORTER, LmsRole::MANAGER_COMPANY], true)) {
+            $this->addError("lmsRoles.{$membershipId}", 'Choose a role and an access level.');
+
+            return;
+        }
+
+        if ($role === $membership->role && $access === $membership->manager_type) {
+            $this->dispatch('toast', message: 'Nothing changed.', type: 'success');
+
+            return;
+        }
+
+        try {
+            $onboarding->changeRoleAndAccess($membership, $role, $access, auth()->user());
+        } catch (\Throwable $e) {
+            report($e);
+            $this->dispatch('toast', message: 'The Empower LMS didn\'t accept the change, so nothing was changed. Please try again.', type: 'error');
+
+            return;
+        }
+
+        unset($this->lmsMemberships);
+        $this->dispatch('toast', message: "LMS role updated: {$role->label()}, ".$onboarding->accessLabel($access).'.', type: 'success');
+    }
+
     public function mount(?User $user = null): void
     {
         if (! $user) {
@@ -101,6 +151,11 @@ new class extends Component
         $this->isActive = $user->is_active;
         $this->userType = $user->user_type ?? 'actual';
         $this->termsAcceptedAt = $user->orders()->whereNotNull('terms_accepted_at')->max('terms_accepted_at');
+
+        foreach ($user->lmsMemberships as $membership) {
+            $this->lmsRoles[$membership->id] = $membership->role->value;
+            $this->lmsAccess[$membership->id] = (string) $membership->manager_type;
+        }
 
         $practice = $user->practice;
 
@@ -711,6 +766,57 @@ new class extends Component
                 </button>
             </div>
         </div>
+
+        @if($this->lmsMemberships->isNotEmpty())
+        {{-- Empower LMS: the role and access this person has in each practice (LMS practice onboarding). --}}
+        <div class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5" data-lms-roles>
+            <h2 class="text-lg font-semibold text-navy mb-1">Empower LMS</h2>
+            <p class="text-xs text-empower-muted mb-4">Their role and access in each practice on the LMS. Saving updates the LMS straight away: their rights in the practice, the courses for the new role, and their Practice role field. Courses from an earlier role are kept, so no training records are lost. Any waiting request from them is closed.</p>
+            <div class="space-y-3">
+                @foreach($this->lmsMemberships as $membership)
+                <div wire:key="lms-membership-{{ $membership->id }}" class="rounded-xl border border-empower-border p-4" data-lms-membership="{{ $membership->id }}">
+                    <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+                        <div>
+                            <p class="text-sm font-semibold text-empower-text">{{ $membership->lmsPractice->name }} <span class="font-normal text-empower-muted">· {{ $membership->lmsPractice->company_code }}</span></p>
+                            <p class="text-xs text-empower-muted">
+                                {{ $membership->joined_at ? 'On the LMS since '.$membership->joined_at->format('M j, Y') : 'Not set up on the LMS yet (the change applies when they first open it)' }}
+                                @if($membership->suspended_at) · <span class="font-semibold text-[#a53b3b]">Access ended</span>@endif
+                            </p>
+                        </div>
+                        @if($membership->accessRequests->isNotEmpty())
+                        <span class="rounded-full bg-[#fdf1d6] px-2.5 py-1 text-xs font-semibold text-[#8a5a00]">Asked for {{ Str::lower($membership->accessRequests->first()->access->label()) }}</span>
+                        @endif
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                        <label class="block">
+                            <span class="block text-xs font-semibold text-[#31465b] mb-1">Role</span>
+                            <select wire:model="lmsRoles.{{ $membership->id }}" class="w-full rounded-lg border border-empower-border bg-white px-3 py-2 text-sm">
+                                @foreach(LmsRole::cases() as $option)
+                                <option value="{{ $option->value }}">{{ $option->label() }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <label class="block">
+                            <span class="block text-xs font-semibold text-[#31465b] mb-1">Access</span>
+                            <select wire:model="lmsAccess.{{ $membership->id }}" class="w-full rounded-lg border border-empower-border bg-white px-3 py-2 text-sm">
+                                <option value="{{ LmsRole::MANAGER_USER }}">Learner</option>
+                                <option value="{{ LmsRole::MANAGER_REPORTER }}">Training reports</option>
+                                <option value="{{ LmsRole::MANAGER_COMPANY }}">Practice admin</option>
+                            </select>
+                        </label>
+                        <button type="button" wire:click="saveLmsRole({{ $membership->id }})" wire:loading.attr="disabled" wire:target="saveLmsRole({{ $membership->id }})"
+                            wire:confirm="Change this person's LMS role and access? The LMS is updated straight away."
+                            class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-navy px-4 py-2 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60">
+                            <span wire:loading.remove wire:target="saveLmsRole({{ $membership->id }})">Save</span>
+                            <span wire:loading.inline-flex wire:target="saveLmsRole({{ $membership->id }})" class="inline-flex items-center gap-1.5"><x-spinner class="h-3.5 w-3.5" /> Saving…</span>
+                        </button>
+                    </div>
+                    @error("lmsRoles.{$membership->id}") <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                @endforeach
+            </div>
+        </div>
+        @endif
 
         <div class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
             <h2 class="text-lg font-semibold text-navy mb-3">Practice Intake</h2>

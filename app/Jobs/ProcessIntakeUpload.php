@@ -5,9 +5,7 @@ namespace App\Jobs;
 use App\Enums\AiExtractionStatus;
 use App\Enums\IntakeUploadType;
 use App\Models\AiUsageLog;
-use App\Models\IntakeSubmission;
 use App\Models\IntakeUpload;
-use App\Services\IntakeReviewStarter;
 use App\Support\ManualQuestionSets;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -88,7 +86,8 @@ class ProcessIntakeUpload implements ShouldQueue
             ]));
         }
 
-        $this->dispatchGenerationForAffectedSubmissions();
+        // No AI document generation here: an admin approves each document for generation on
+        // the submission page (DocumentGenerationApprover), once they've reviewed this upload.
     }
 
     /**
@@ -102,22 +101,6 @@ class ProcessIntakeUpload implements ShouldQueue
             ->where('id', '!=', $this->upload->id)
             ->whereIn('ai_extraction_status', [AiExtractionStatus::Pending, AiExtractionStatus::Processing])
             ->get();
-    }
-
-    private function dispatchGenerationForAffectedSubmissions(): void
-    {
-        IntakeUpload::where('storage_path', $this->upload->storage_path)
-            ->pluck('intake_submission_id')
-            ->unique()
-            ->each(function (int $submissionId) {
-                $submission = IntakeSubmission::find($submissionId);
-
-                // AI document generation waits for an admin to click "Generate Documents" on the
-                // submission page; an upload that finishes processing after that click is picked up here.
-                if ($submission?->documents_generation_started_at !== null && $submission->allUploadsProcessed()) {
-                    app(IntakeReviewStarter::class)->dispatchUploadDocuments($submission);
-                }
-            });
     }
 
     private function isDocx(): bool

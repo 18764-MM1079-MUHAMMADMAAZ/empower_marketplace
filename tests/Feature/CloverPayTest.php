@@ -6,6 +6,7 @@ use App\Enums\BillingCycle;
 use App\Enums\CardBrand;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\UserRole;
 use App\Models\DiscountCode;
 use App\Models\Order;
 use App\Models\Package;
@@ -68,7 +69,8 @@ class CloverPayTest extends TestCase
             return match (true) {
                 str_ends_with($path, '/api/Auth/login') => Http::response(['token' => 'jwt-1', 'tokenType' => 'Bearer', 'expiresAtUtc' => now()->addHour()->toIso8601String()]),
                 str_ends_with($path, '/save-card') => Http::response(['status' => true, 'message' => 'Card saved successfully', 'data' => ['customerId' => 'CUST123', 'cardId' => 'CARD1']]),
-                str_ends_with($path, '/charge-saved-card'), str_ends_with($path, '/charge') => Http::response(['status' => true, 'message' => 'Payment Successful', 'data' => ['id' => 'TXN123', 'amount' => 129900, 'paid' => true, 'status' => 'succeeded']]),
+                // Like the real API: what was charged, in cents.
+                str_ends_with($path, '/charge-saved-card'), str_ends_with($path, '/charge') => Http::response(['status' => true, 'message' => 'Payment Successful', 'data' => ['id' => 'TXN123', 'amount' => (int) round($request['amount'] * 100), 'paid' => true, 'status' => 'succeeded']]),
                 default => Http::response(['unexpected' => $path], 500),
             };
         });
@@ -145,6 +147,45 @@ class CloverPayTest extends TestCase
             && $request['city'] === 'Somerset'
             && $request['address1'] === '7 Clyde Road, Suite #2'
             && $request['amount'] === 1300.0);
+    }
+
+    public function test_a_charge_for_the_amount_requested_raises_no_alert(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        // 0.01 dollars is reported back as 1 cent, 12.34 as 1234.
+        foreach ([0.01, 12.34, 1299.0] as $amount) {
+            $this->assertTrue(app(CloverPayApiClient::class)->chargeSavedCard(['name' => 'Jane'], 'Pro', $amount, 'CUST1')->success);
+        }
+
+        $this->assertDatabaseMissing('activity_logs', ['event_type' => 'payment.amount_mismatch']);
+        $this->assertSame(0, $admin->notifications()->count());
+    }
+
+    public function test_a_charge_for_a_different_amount_still_succeeds_but_alerts_the_admins(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->replies['/charge-saved-card'] = Http::response(['status' => true, 'data' => ['id' => 'TXNX', 'amount' => 10, 'status' => 'succeeded']]);
+
+        $result = app(CloverPayApiClient::class)->chargeSavedCard(['name' => 'Jane'], 'Professional Compliance', 0.01, 'CUST1');
+
+        $this->assertTrue($result->success, 'The money moved, so the payment counts.');
+        $this->assertSame('TXNX', $result->transactionId);
+        $this->assertDatabaseHas('activity_logs', [
+            'event_type' => 'payment.amount_mismatch',
+            'description' => 'Clover charged $0.10 for Professional Compliance, but $0.01 was requested (transaction TXNX). Please check this payment in Clover.',
+        ]);
+        $notification = $admin->notifications()->sole();
+        $this->assertSame('Payment amount mismatch', $notification->data['title']);
+        $this->assertSame(route('admin.payment-logs'), $notification->data['url']);
+    }
+
+    public function test_a_reply_without_an_amount_is_not_treated_as_a_mismatch(): void
+    {
+        $this->replies['/charge'] = Http::response(['status' => true, 'data' => ['id' => 'TXN0']]);
+
+        $this->assertTrue(app(CloverPayApiClient::class)->charge(['name' => 'Jane'], 'Pro', 10, 'clv_a')->success);
+        $this->assertDatabaseMissing('activity_logs', ['event_type' => 'payment.amount_mismatch']);
     }
 
     public function test_a_decline_gives_the_reason_and_keeps_cloverss_charge_id(): void

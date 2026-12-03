@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'is_stale', 'stale_reason', 'failure_reason', 'generated_at', 'version',
     'reviewed_at', 'reviewed_by', 'revoked_at', 'delivery_source',
     'custom_storage_path', 'custom_original_filename',
+    'generation_approved_at', 'generation_approved_by', 'update_requested_at', 'update_requested_by',
 ])]
 class GeneratedDocument extends Model
 {
@@ -37,6 +38,8 @@ class GeneratedDocument extends Model
             'version' => 'integer',
             'reviewed_at' => 'datetime',
             'revoked_at' => 'datetime',
+            'generation_approved_at' => 'datetime',
+            'update_requested_at' => 'datetime',
             // owner password is encrypted at rest
             'pdf_owner_password' => 'encrypted',
         ];
@@ -60,6 +63,19 @@ class GeneratedDocument extends Model
     public function reviewedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    /** The admin who approved this document for AI generation ("Approve for generation" / "Regenerate"). */
+    public function generationApprovedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'generation_approved_by');
+    }
+
+    /** Whether the AI has been asked to (re)generate this document and hasn't finished yet. */
+    public function isQueuedForGeneration(): bool
+    {
+        return $this->status === DocumentStatus::Generating
+            || ($this->status === DocumentStatus::Pending && $this->generation_approved_at !== null);
     }
 
     public function hasCustomDocument(): bool
