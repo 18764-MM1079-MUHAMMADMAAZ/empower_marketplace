@@ -431,6 +431,12 @@ class OidcTest extends TestCase
         $this->assertGuest();
 
         $this->actingAs($user)->get(route('oidc.logout', ['post_logout_redirect_uri' => 'https://lms.test.evil.com/']))
-            ->assertRedirect(route('home'));
+            ->assertRedirect(route('login'));
+    }
+
+    public function test_lms_logout_without_a_return_address_ends_on_the_marketplace_login(): void
+    {
+        $this->actingAs($this->clientWith('professional'))->get(route('oidc.logout'))->assertRedirect(route('login'));
+        $this->assertGuest();
     }
 }

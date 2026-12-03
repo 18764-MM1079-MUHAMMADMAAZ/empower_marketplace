@@ -258,7 +258,8 @@ class OidcController extends Controller
             return redirect()->away($target);
         }
 
-        return redirect()->route('home');
+        // Logged out from the LMS: the Marketplace login page, to sign in again.
+        return redirect()->route('login');
     }
 
     private function errorRedirect(string $error, ?string $state): RedirectResponse
