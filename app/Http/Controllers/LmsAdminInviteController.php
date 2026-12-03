@@ -22,7 +22,7 @@ class LmsAdminInviteController extends Controller
         $user = $request->user();
 
         if ($user === null) {
-            session([self::SESSION_KEY => $request->fullUrl()]);
+            session([self::SESSION_KEY => $request->fullUrl(), self::SESSION_KEY.'_at' => now()->timestamp]);
 
             // Partner practices sign in with their talkEHR / CareCloud login.
             return redirect()->route('login', array_filter(['sso' => match ($lmsPractice->source) {

@@ -111,7 +111,9 @@ class OidcController extends Controller
             }
 
             // The login form sends the client back here once they've signed in.
-            session(['oidc_authorize_url' => $request->fullUrl()]);
+            // Timed: a sign-in started from the LMS long ago (and abandoned) must not send a later,
+            // ordinary Marketplace sign-in off to the LMS.
+            session(['oidc_authorize_url' => $request->fullUrl(), 'oidc_authorize_at' => now()->timestamp]);
 
             return redirect()->route('login');
         }

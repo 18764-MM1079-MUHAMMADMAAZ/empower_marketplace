@@ -156,6 +156,25 @@ class OidcTest extends TestCase
             ->assertRedirect($resumeUrl);
     }
 
+    public function test_an_old_abandoned_lms_sign_in_does_not_send_a_later_marketplace_sign_in_to_the_lms(): void
+    {
+        $this->get($this->authorizeUrl())->assertRedirect(route('login'));
+        $this->travel(16)->minutes();
+
+        $user = $this->clientWith('professional');
+        $user->update(['password' => 'secret-password']);
+
+        $redirect = Livewire::test('auth.login-form')
+            ->set('email', $user->email)
+            ->set('password', 'secret-password')
+            ->call('login')
+            ->effects['redirect'] ?? null;
+
+        $this->assertNotNull($redirect);
+        $this->assertStringStartsNotWith(route('oidc.authorize'), $redirect);
+        $this->assertNull(session('oidc_authorize_url'));
+    }
+
     public function test_a_client_without_an_lms_package_is_sent_to_the_packages(): void
     {
         $this->actingAs($this->clientWith('essential'))
@@ -345,7 +364,7 @@ class OidcTest extends TestCase
 
         [$query, $cookie] = $this->signInToLms($user);
 
-        $this->assertSame(40, strlen($query['session_state']));
+        $this->assertLessThanOrEqual(36, strlen($query['session_state']), 'IOMAD keeps it in a 36-character column.');
         $this->assertNotNull($cookie);
         $this->assertTrue($cookie->isHttpOnly());
     }

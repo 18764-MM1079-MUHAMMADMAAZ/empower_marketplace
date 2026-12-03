@@ -107,15 +107,26 @@ new class extends Component
      *
      *  @return array{0: string, 1: bool} [url, isPurchasing]
      */
+    /** A URL saved to resume after sign-in, if it was saved in the last 15 minutes; both keys are cleared. */
+    private function recentSessionUrl(string $key, string $timeKey): ?string
+    {
+        $url = session()->pull($key);
+        $savedAt = session()->pull($timeKey);
+
+        return is_string($url) && is_int($savedAt) && now()->timestamp - $savedAt <= 15 * 60 ? $url : null;
+    }
+
     private function destinationFor(User $user, bool $newClientToPricing = false): array
     {
         // Arrived from the Empower LMS (OpenID Connect sign-in): finish that handoff back to Moodle.
-        if ($oidcResume = session()->pull('oidc_authorize_url')) {
+        // Only if it started in the last 15 minutes: an old, abandoned one is ignored, so an
+        // ordinary Marketplace sign-in stays on Marketplace.
+        if ($oidcResume = $this->recentSessionUrl('oidc_authorize_url', 'oidc_authorize_at')) {
             return [$oidcResume, false];
         }
 
         // Arrived from the Empower LMS admin invite (v6 C4): finish becoming practice admin.
-        if ($lmsInvite = session()->pull(LmsAdminInviteController::SESSION_KEY)) {
+        if ($lmsInvite = $this->recentSessionUrl(LmsAdminInviteController::SESSION_KEY, LmsAdminInviteController::SESSION_KEY.'_at')) {
             return [$lmsInvite, false];
         }
 

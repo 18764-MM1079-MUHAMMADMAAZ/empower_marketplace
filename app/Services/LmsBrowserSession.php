@@ -20,13 +20,18 @@ class LmsBrowserSession
 {
     public const COOKIE = 'lms_session';
 
+    /** Must fit IOMAD's 36-character sid column. */
+    public const SID_LENGTH = 32;
+
     /** Days the cookie is kept: longer than any LMS session. */
     private const DAYS = 30;
 
     /** A new session ID for this sign-in, remembered for this browser. */
     public function start(User $user): string
     {
-        $sid = Str::random(40);
+        // IOMAD stores it in auth_iomadoidc_token.sid, a 36-character column: longer IDs make the
+        // LMS sign-in fail with "Error writing to database".
+        $sid = Str::random(self::SID_LENGTH);
 
         Cookie::queue(Cookie::make(self::COOKIE, json_encode(['user' => $user->id, 'sid' => $sid]), self::DAYS * 24 * 60, secure: null, httpOnly: true, sameSite: 'lax'));
 
