@@ -226,6 +226,18 @@ class LmsOnboardingTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'lms.joined', 'user_id' => $client->id]);
     }
 
+    public function test_the_picked_role_is_shown_in_the_lms_practice_role_field_when_configured(): void
+    {
+        $this->fakeLms();
+        $this->runJoin($this->membershipFor($this->talkehrClient(), LmsRole::Np));
+        Http::assertNotSent(fn ($request) => isset($request['users'][0]['customfields']));
+
+        config(['services.moodle.role_profile_field' => 'practicerole']);
+        $this->runJoin($this->membershipFor($this->talkehrClient('1011163', buy: false), LmsRole::OfficeManager));
+        Http::assertSent(fn ($request) => $request['wsfunction'] === 'core_user_update_users'
+            && $request['users'][0]['customfields'][0] === ['type' => 'practicerole', 'value' => 'Office Manager']);
+    }
+
     public function test_a_provider_does_not_get_the_compliance_officer_course(): void
     {
         $this->fakeLms();

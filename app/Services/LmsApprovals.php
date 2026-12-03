@@ -223,7 +223,8 @@ class LmsApprovals
             return false;
         }
 
-        Mail::to($recipient['email'])->queue(new LmsAdminInviteMail($practice, $recipient['name'], $reminder));
+        $copied = $this->officeManagerEmails($practice, except: $recipient['email']);
+        Mail::to($recipient['email'])->cc($copied)->queue(new LmsAdminInviteMail($practice, $recipient['name'], $reminder));
 
         $practice->update($reminder ? ['admin_invite_reminded_at' => now()] : ['admin_invite_sent_at' => now()]);
 
@@ -234,6 +235,31 @@ class LmsApprovals
         );
 
         return true;
+    }
+
+    /**
+     * v6 open point: the practice's Office Managers (people who picked that role and still have
+     * access) are copied on the invite, so someone at the practice can chase the admin.
+     *
+     * @return array<int, string>
+     */
+    public function officeManagerEmails(LmsPractice $practice, ?string $except = null): array
+    {
+        if (! config('services.moodle.invite_cc_office_managers')) {
+            return [];
+        }
+
+        return $practice->memberships()
+            ->where('role', LmsRole::OfficeManager)
+            ->whereNull('suspended_at')
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->with('user')
+            ->get()
+            ->map(fn (LmsMembership $membership) => strtolower($membership->user->email))
+            ->reject(fn (string $email) => $except !== null && $email === strtolower($except))
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

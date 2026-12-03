@@ -89,6 +89,11 @@ return [
         // Language for new LMS users. Empty = the LMS default (en_us on live). The staging LMS
         // has no en_us language pack, so it needs MOODLE_USER_LANG=en.
         'user_lang' => env('MOODLE_USER_LANG'),
+        // v6 SR-03: short name of the LMS user profile field that shows the role picked on the role
+        // screen ("Practice role"). Empty = not sent. Create the field in Moodle first.
+        'role_profile_field' => env('MOODLE_ROLE_PROFILE_FIELD'),
+        // v6 open point: copy the practice's Office Managers on the admin invite (C4) and reminder.
+        'invite_cc_office_managers' => (bool) env('LMS_INVITE_CC_OFFICE_MANAGERS', true),
     ],
 
     'postmark' => [

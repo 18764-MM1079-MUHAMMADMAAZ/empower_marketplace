@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Models\Practice;
 use App\Models\User;
+use App\Services\LmsBrowserSession;
 use App\Services\OidcTokenIssuer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -328,13 +329,78 @@ class OidcTest extends TestCase
         $this->assertStringContainsString('state=xyz', session('lms_setup_return_url'));
     }
 
-    public function test_marketplace_logout_also_ends_the_lms_session(): void
+    /** The LMS keeps session_state as the session's ID; its logout page only works when given it. */
+    private function signInToLms(User $user): array
     {
-        $this->actingAs($this->clientWith('professional'))->post(route('logout'))
+        $response = $this->actingAs($user)->get($this->authorizeUrl());
+        parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
+        $cookie = collect($response->headers->getCookies())->first(fn ($c) => $c->getName() === LmsBrowserSession::COOKIE);
+
+        return [$query, $cookie];
+    }
+
+    public function test_each_lms_sign_in_gets_a_session_id_remembered_in_the_browser(): void
+    {
+        $user = $this->clientWith('professional');
+
+        [$query, $cookie] = $this->signInToLms($user);
+
+        $this->assertSame(40, strlen($query['session_state']));
+        $this->assertNotNull($cookie);
+        $this->assertTrue($cookie->isHttpOnly());
+    }
+
+    public function test_marketplace_logout_ends_the_lms_session_with_its_session_id(): void
+    {
+        $user = $this->clientWith('professional');
+        [$query] = $this->signInToLms($user);
+
+        $this->actingAs($user)
+            ->withCookie(LmsBrowserSession::COOKIE, json_encode(['user' => $user->id, 'sid' => $query['session_state']]))
+            ->post(route('logout'))
             ->assertOk()
-            ->assertSee('https://lms.test/auth/iomadoidc/logout.php', false);
+            ->assertSee('https://lms.test/auth/iomadoidc/logout.php?sid='.$query['session_state'], false)
+            ->assertCookieExpired(LmsBrowserSession::COOKIE);
 
         $this->assertGuest();
+    }
+
+    public function test_logout_without_an_lms_session_in_the_browser_just_goes_home(): void
+    {
+        $this->actingAs($this->clientWith('professional'))->post(route('logout'))->assertRedirect(route('home'));
+    }
+
+    /** v6 SR-07: someone else is still signed in to the LMS in this browser. */
+    public function test_go_to_lms_ends_another_persons_lms_session_first(): void
+    {
+        $previous = $this->clientWith('professional');
+        $next = $this->clientWith('advanced');
+
+        $this->actingAs($next)
+            ->withCookie(LmsBrowserSession::COOKIE, json_encode(['user' => $previous->id, 'sid' => 'their-session']))
+            ->get(route('lms.launch'))
+            ->assertOk()
+            ->assertSee('https://lms.test/auth/iomadoidc/logout.php?sid=their-session', false)
+            ->assertSee(trim(json_encode(config('oidc.moodle.launch_url')), '"'), false)
+            ->assertCookieExpired(LmsBrowserSession::COOKIE);
+    }
+
+    public function test_go_to_lms_goes_straight_in_when_the_lms_session_is_their_own(): void
+    {
+        $user = $this->clientWith('professional');
+
+        $this->actingAs($user)
+            ->withCookie(LmsBrowserSession::COOKIE, json_encode(['user' => $user->id, 'sid' => 'mine']))
+            ->get(route('lms.launch'))
+            ->assertRedirect(config('oidc.moodle.launch_url'));
+    }
+
+    public function test_logging_out_of_the_lms_forgets_its_session(): void
+    {
+        $this->actingAs($this->clientWith('professional'))
+            ->withCookie(LmsBrowserSession::COOKIE, json_encode(['user' => 1, 'sid' => 'x']))
+            ->get(route('oidc.logout'))
+            ->assertCookieExpired(LmsBrowserSession::COOKIE);
     }
 
     public function test_lms_logout_signs_out_of_marketplace_and_only_returns_to_the_lms(): void

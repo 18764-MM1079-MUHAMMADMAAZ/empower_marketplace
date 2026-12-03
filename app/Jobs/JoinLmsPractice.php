@@ -93,6 +93,7 @@ class JoinLmsPractice implements ShouldQueue
         // 2. The practice account, 3. the user's place and rights in it.
         $companyId = $moodle->ensureCompany($practice);
         $moodle->assignToCompany($moodleUserId, $companyId, $membership->manager_type);
+        $moodle->setPracticeRole($moodleUserId, $membership->role);
 
         // 4. Courses: linked to the practice, then enrolled.
         $courseIds = $moodle->courseIdsForRole($membership->role, $practice->state);

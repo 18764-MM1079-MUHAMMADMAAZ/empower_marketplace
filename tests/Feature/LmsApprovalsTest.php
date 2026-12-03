@@ -142,6 +142,18 @@ class LmsApprovalsTest extends TestCase
         Mail::assertQueued(LmsAdminInviteMail::class, 1);
     }
 
+    public function test_the_practices_office_managers_are_copied_on_the_invite(): void
+    {
+        $om = $this->staff('Olive Manager');
+        $this->practiceWithAdminOnRecord();
+        $this->join($om, LmsRole::OfficeManager);
+
+        Mail::assertQueued(LmsAdminInviteMail::class, fn ($mail) => $mail->hasTo('wayne@testing.com') && $mail->hasCc($om->email));
+
+        config(['services.moodle.invite_cc_office_managers' => false]);
+        $this->assertSame([], app(LmsApprovals::class)->officeManagerEmails($this->practice()));
+    }
+
     public function test_no_invite_when_the_admin_on_record_is_the_one_joining(): void
     {
         $this->practiceAdmin();

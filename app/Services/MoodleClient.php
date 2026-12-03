@@ -328,6 +328,24 @@ class MoodleClient
     }
 
     /**
+     * v6 SR-03: shows the role picked on the role screen in the LMS user's "Practice role" profile
+     * field. Only when MOODLE_ROLE_PROFILE_FIELD names a field that exists in Moodle.
+     */
+    public function setPracticeRole(int $moodleUserId, LmsRole $role): void
+    {
+        $field = config('services.moodle.role_profile_field');
+
+        if (blank($field)) {
+            return;
+        }
+
+        $this->call('core_user_update_users', ['users' => [[
+            'id' => $moodleUserId,
+            'customfields' => [['type' => $field, 'value' => $role->label()]],
+        ]]]);
+    }
+
+    /**
      * Enrols one course at a time so a single misconfigured course (e.g. manual enrolment switched
      * off) doesn't block the rest; enrolling twice is a harmless no-op in Moodle.
      *

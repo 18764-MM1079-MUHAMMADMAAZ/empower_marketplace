@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\User;
+use App\Services\LmsBrowserSession;
 use App\Services\LmsOnboarding;
 use App\Services\OidcTokenIssuer;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +27,7 @@ class OidcController extends Controller
 
     /** The "Go to LMS" button. Paid clients go to Moodle, which bounces them through authorize()
      *  and back signed in; everyone else is sent to the packages to buy one. */
-    public function launch(Request $request): RedirectResponse
+    public function launch(Request $request): RedirectResponse|View
     {
         if (! $request->user()->hasLmsAccess()) {
             return redirect()->to(route('home').'#pricing')
@@ -36,6 +38,16 @@ class OidcController extends Controller
         // First time in this practice: confirm it and pick a role first (v6 PF-01 step 5).
         if (! app(LmsOnboarding::class)->isReady($request->user())) {
             return redirect()->route('lms.setup');
+        }
+
+        // v6 SR-07: this browser is still signed in to the LMS as someone else. End that session
+        // first, or the LMS would carry on as them.
+        $browser = app(LmsBrowserSession::class);
+
+        if ($browser->belongsToSomeoneElse($request, $request->user()) && ($logoutUrl = $browser->logoutUrl($request))) {
+            $browser->forget();
+
+            return view('auth.lms-logout', ['logoutUrl' => $logoutUrl, 'next' => config('oidc.moodle.launch_url'), 'message' => 'Opening the Empower LMS…']);
         }
 
         return redirect()->away(config('oidc.moodle.launch_url'));
@@ -136,7 +148,10 @@ class OidcController extends Controller
 
         ActivityLog::record('lms.sso_login', 'Signed in to the Empower LMS via Marketplace single sign-on.', user: $user);
 
-        return redirect()->away($this->withQuery($client['redirect_uri'], array_filter(['code' => $code, 'state' => $state])));
+        // session_state: the LMS keeps it as this session's ID, which its logout page needs.
+        $sid = app(LmsBrowserSession::class)->start($user);
+
+        return redirect()->away($this->withQuery($client['redirect_uri'], array_filter(['code' => $code, 'state' => $state, 'session_state' => $sid])));
     }
 
     public function token(Request $request): JsonResponse
@@ -227,6 +242,9 @@ class OidcController extends Controller
      *  out of the LMS, so they're signed out of Marketplace too. */
     public function logout(Request $request): RedirectResponse
     {
+        // The LMS session has just ended there: nothing left to end from here.
+        app(LmsBrowserSession::class)->forget();
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

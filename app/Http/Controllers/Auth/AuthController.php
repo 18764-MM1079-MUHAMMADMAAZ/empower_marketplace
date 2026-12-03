@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\LmsBrowserSession;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -10,20 +11,21 @@ use Illuminate\Support\Facades\Auth;
 
 class AuthController extends Controller
 {
-    public function logout(Request $request): RedirectResponse|View
+    public function logout(Request $request, LmsBrowserSession $browser): RedirectResponse|View
     {
-        $user = $request->user();
-        // Anyone who may have an Empower LMS session (spec §5: logging out of Marketplace also ends it).
-        $endLmsSession = $user && filled(config('oidc.moodle.client_id'))
-            && ($user->moodle_user_id !== null || $user->hasLmsAccess());
+        // Spec §5: logging out of Marketplace also ends the Empower LMS session in this browser.
+        // The LMS only ends it when given the session ID from the sign-in (see LmsBrowserSession).
+        $lmsLogoutUrl = $browser->logoutUrl($request);
 
         Auth::logout();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        if ($endLmsSession) {
-            return view('auth.lms-logout', ['logoutUrl' => config('oidc.moodle.frontchannel_logout_uri')]);
+        if ($lmsLogoutUrl !== null) {
+            $browser->forget();
+
+            return view('auth.lms-logout', ['logoutUrl' => $lmsLogoutUrl]);
         }
 
         return redirect()->route('home');
