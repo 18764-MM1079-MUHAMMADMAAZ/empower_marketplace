@@ -102,7 +102,10 @@ class Practice extends Model
                 return;
             }
 
-            if (! $practice->wasChanged(['name', 'logo_path', 'address', 'specialty', 'billable_providers_count'])) {
+            // Only details the generated documents actually contain. The provider count is left out:
+            // no template uses it, and it changes without any edit (talkEHR refreshes it at every
+            // sign-in, checkout saves it), which flagged unchanged documents as outdated.
+            if (! $practice->wasChanged(['name', 'logo_path', 'address', 'specialty'])) {
                 return;
             }
 

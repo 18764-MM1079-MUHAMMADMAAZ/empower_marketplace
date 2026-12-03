@@ -55,6 +55,37 @@ class StaleDocumentDetectionTest extends TestCase
         $this->assertFalse($document->fresh()->is_stale);
     }
 
+    public function test_a_provider_count_change_does_not_mark_documents_stale(): void
+    {
+        // No template prints it, and it changes without any edit (talkEHR sign-in, checkout).
+        $user = User::factory()->create();
+        $practice = Practice::factory()->locked()->create(['user_id' => $user->id, 'billable_providers_count' => 5]);
+        $package = Package::factory()->create();
+        $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id]);
+        $document = GeneratedDocument::factory()->completed()->create(['order_id' => $order->id]);
+
+        $practice->update(['billable_providers_count' => 3]);
+
+        $this->assertFalse($document->fresh()->is_stale);
+        $this->assertSame(3, $practice->fresh()->billable_providers_count, 'The count itself still updates.');
+    }
+
+    public function test_name_logo_and_specialty_changes_still_mark_documents_stale(): void
+    {
+        $package = Package::factory()->create();
+
+        foreach (['name' => 'Renamed Practice', 'logo_path' => 'logos/new.png', 'specialty' => 'Cardiology'] as $field => $value) {
+            $user = User::factory()->create();
+            $practice = Practice::factory()->locked()->create(['user_id' => $user->id]);
+            $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id]);
+            $document = GeneratedDocument::factory()->completed()->create(['order_id' => $order->id]);
+
+            $practice->update([$field => $value]);
+
+            $this->assertTrue($document->fresh()->is_stale, $field);
+        }
+    }
+
     public function test_editing_an_osha_location_marks_its_document_stale(): void
     {
         $user = User::factory()->create();
