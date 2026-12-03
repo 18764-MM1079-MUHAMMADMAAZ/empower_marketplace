@@ -3759,9 +3759,13 @@ $progressPct = match (true) {
                     @enderror
                 </div>
                 @if($cloverFields)
-                <div class="sm:col-span-2">
-                    @include('components.portal._clover-card-fields', ['prefix' => 'checkout-card'])
+                {{-- Card number beside the name; expiry, CVC and ZIP on the row below. --}}
+                <div>
+                    @include('components.portal._clover-card-fields', ['prefix' => 'checkout-card', 'part' => 'number'])
                     @error('cardNumber') <p class="mt-1 text-xs text-red-600" data-card-error>{{ $message }}</p> @enderror
+                </div>
+                <div class="sm:col-span-2">
+                    @include('components.portal._clover-card-fields', ['prefix' => 'checkout-card', 'part' => 'rest'])
                 </div>
                 @else
                 <div>
@@ -4897,6 +4901,7 @@ $progressPct = match (true) {
                         'publicKey' => config('services.clover_pay.public_key'),
                         'merchantId' => config('services.clover_pay.merchant_id'),
                         'prefix' => 'update-card-'.$dashOrder->id,
+                        'compact' => true,
                     ]))"
                     x-effect="if (showUpdateCard) $nextTick(() => mountCardFields())">
                     @include('components.portal._clover-card-fields', ['prefix' => 'update-card-'.$dashOrder->id, 'compact' => true])
@@ -4960,6 +4965,7 @@ $progressPct = match (true) {
                         'publicKey' => config('services.clover_pay.public_key'),
                         'merchantId' => config('services.clover_pay.merchant_id'),
                         'prefix' => 'update-card-'.$dashOrder->id,
+                        'compact' => true,
                     ]))"
                     x-effect="if (showUpdateCard) $nextTick(() => mountCardFields())">
                     @include('components.portal._clover-card-fields', ['prefix' => 'update-card-'.$dashOrder->id, 'compact' => true])

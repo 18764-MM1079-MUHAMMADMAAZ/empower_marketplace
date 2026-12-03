@@ -99,9 +99,27 @@ window.cloverCardFields = function (config) {
                 this.clover = window.__empowerClover;
 
                 const elements = this.clover.elements();
+                // Clover's input fills the frame with a transparent background, so our box (border,
+                // tint, error colour) is what shows; text and placeholder match our other inputs.
+                const height = config.compact ? '36px' : '42px';
                 const styles = {
-                    body: { fontFamily: 'Inter, system-ui, sans-serif', fontSize: '14px' },
-                    input: { fontSize: '14px', color: '#1f2d3d', padding: '0' },
+                    body: { margin: '0', fontFamily: 'Inter, system-ui, sans-serif', fontSize: '14px', backgroundColor: 'transparent' },
+                    input: {
+                        width: '100%',
+                        height,
+                        lineHeight: height,
+                        margin: '0',
+                        padding: config.compact ? '0 12px' : '0 16px',
+                        border: 'none',
+                        outline: 'none',
+                        boxShadow: 'none',
+                        boxSizing: 'border-box',
+                        backgroundColor: 'transparent',
+                        fontFamily: 'Inter, system-ui, sans-serif',
+                        fontSize: '14px',
+                        color: '#173a59',
+                    },
+                    'input:focus': { border: 'none', outline: 'none', boxShadow: 'none' },
                     'input::placeholder': { color: '#94a3b8' },
                 };
 
@@ -149,6 +167,17 @@ window.cloverCardFields = function (config) {
 
                 if (result?.errors && Object.keys(result.errors).length) {
                     this.cardErrors = result.errors;
+
+                    // An error for a field that isn't on the page (e.g. if Clover ever requires a
+                    // card ZIP) would otherwise show nowhere.
+                    const unshown = Object.entries(result.errors)
+                        .filter(([type]) => !Object.entries(CLOVER_FIELDS).some(([key, t]) => t === type && document.getElementById(`${config.prefix}-${key}`)))
+                        .map(([, message]) => message)
+                        .filter(Boolean);
+
+                    if (unshown.length) {
+                        this.cardFieldsError = unshown.join(' ');
+                    }
 
                     return null;
                 }

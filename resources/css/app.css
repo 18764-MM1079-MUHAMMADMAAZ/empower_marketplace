@@ -24,6 +24,23 @@
         display: none !important;
     }
 
+    /* Clover's secure card fields (portal/_clover-card-fields): each is an iframe Clover sizes
+       itself. Make it fill our input box exactly, so the box (border, background, focus ring)
+       looks like the other inputs and Clover's own input sits inside it. */
+    .clover-field iframe {
+        display: block;
+        width: 100% !important;
+        height: 100% !important;
+        border: 0 !important;
+        background: transparent !important;
+        color-scheme: normal;
+    }
+
+    .clover-field > div {
+        width: 100%;
+        height: 100%;
+    }
+
     /* Tailwind's preflight resets buttons to the browser's native (non-pointer) cursor; the
        client portal wants every clickable link/button to show a pointer, matching the client
        prototype. Scoped to .client-portal (layouts/app.blade.php) so the admin panel is
