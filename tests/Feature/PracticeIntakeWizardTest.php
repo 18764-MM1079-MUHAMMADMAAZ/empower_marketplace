@@ -261,6 +261,41 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertSame(['CMP-11'], $component->instance()->servicesUsedInPolicyCodes);
     }
 
+    /** The term, then its tooltip: our own, so it opens on tap on phones too (no browser title). */
+    private function assertTermTooltip(string $html, string $term, string $description): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/<abbr tabindex="0" aria-describedby="(term-tip-[a-z0-9]+)"[^>]*x-on:click\.stop\.prevent="open \? \(open = false\) : show\(\)"[^>]*>'
+                .preg_quote(e($term), '/').'<\/abbr><span\s+id="\1" role="tooltip"[^>]*max-w-\[min\(20rem[^>]*>'
+                .preg_quote(e($description), '/').'/',
+            $html,
+            $term,
+        );
+    }
+
+    public function test_each_compliance_role_title_explains_the_role_on_hover_or_tap(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+
+        $html = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 't_officers')
+            ->html();
+
+        foreach ([
+            'HIPAA Privacy Officer' => 'The person who oversees how your practice uses and shares patient information.',
+            'HIPAA Security Officer' => 'The person who protects electronic patient information (ePHI).',
+            'Release of Information Officer' => 'The person who handles requests for copies of patient records',
+            'Compliance Officer' => 'The person who runs your compliance program, as OIG guidance recommends.',
+        ] as $role => $description) {
+            $this->assertTermTooltip($html, $role, $description);
+        }
+
+        $this->assertStringNotContainsString('<abbr tabindex="0" title=', $html, 'No browser-only tooltips: they never show on phones.');
+    }
+
     public function test_glossify_wraps_the_first_mention_of_a_term_with_its_definition(): void
     {
         $user = User::factory()->create();
@@ -271,10 +306,14 @@ class PracticeIntakeWizardTest extends TestCase
 
         $html = $component->instance()->glossify('We also act as a health plan or a healthcare clearinghouse, since many clearinghouses do this.');
 
-        $this->assertStringContainsString('<abbr', $html);
-        $this->assertStringContainsString('title="A company that processes and forwards claims and other data between providers and payers."', $html);
+        $this->assertTermTooltip($html, 'clearinghouse', 'A company that processes and forwards claims and other data between providers and payers.');
         // Only the first mention of "clearinghouse(s)" gets wrapped.
         $this->assertSame(1, substr_count($html, '<abbr'));
+        $this->assertStringEndsWith('</span></span>, since many clearinghouses do this.', $html);
+
+        // Special characters in the text stay escaped once, not twice.
+        $html = $component->instance()->glossify('Tom & Jerry\'s OIG list');
+        $this->assertStringStartsWith('Tom &amp; Jerry&#039;s <span', $html);
     }
 
     private function makeEssentialOrder(User $user): Order

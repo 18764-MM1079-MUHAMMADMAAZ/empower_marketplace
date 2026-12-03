@@ -1189,11 +1189,9 @@ new class extends Component
         ['pattern' => 'Compliance Committee', 'term' => 'Compliance Committee', 'definition' => 'A small group that helps the Compliance Officer oversee the compliance program.'],
     ];
 
-    /** Wraps the first mention of each glossary term in plain text with a dotted-underlined
-     *  <abbr> whose native `title` shows the definition on hover, tap or keyboard focus — the
-     *  browser's own tooltip affordance rather than a hand-built floating one, good enough for a
-     *  hover/focus-capable glossary aid. Escapes the input itself, so pass plain text and echo
-     *  the result unescaped. */
+    /** Wraps the first mention of each glossary term in plain text with a dotted-underlined term
+     *  whose definition opens in a tooltip on hover, keyboard focus or tap (termTooltip()).
+     *  Escapes the input itself, so pass plain text and echo the result unescaped. */
     public function glossify(string $plainText): string
     {
         $escaped = e($plainText);
@@ -1214,9 +1212,8 @@ new class extends Component
 
                 $used[] = $i;
 
-                // x-on:click.stop.prevent keeps tapping a term inside a checkbox/radio label from
-                // also toggling that control — the empty handler body still applies the modifiers.
-                return '<abbr tabindex="0" title="'.e($term['definition']).'" x-data x-on:click.stop.prevent="" class="underline decoration-dotted decoration-[#9ba9b7] underline-offset-2 cursor-help">'.$m[1].'</abbr>';
+                // The match comes from already-escaped text; termTooltip() escapes it again.
+                return $this->termTooltip(htmlspecialchars_decode($m[1], ENT_QUOTES), $term['definition']);
             }
 
             return $m[1];
@@ -1772,11 +1769,36 @@ new class extends Component
         'complianceOfficer' => 'Compliance Officer',
     ];
 
+    /** What each compliance role does, shown on hover over its title (same tooltip as the glossary terms). */
+    private const OFFICER_DESCRIPTIONS = [
+        'hipaaPrivacyOfficer' => 'The person who oversees how your practice uses and shares patient information. They own privacy policies, staff training, and patient privacy complaints.',
+        'hipaaSecurityOfficer' => 'The person who protects electronic patient information (ePHI). They run security risk assessments and manage safeguards like access controls and incident response.',
+        'releaseOfInfoOfficer' => 'The person who handles requests for copies of patient records from patients, attorneys, insurers, and others. They verify authorization and log what is released.',
+        'complianceOfficer' => 'The person who runs your compliance program, as OIG guidance recommends. They oversee billing and coding audits, exclusion checks, and reported concerns.',
+    ];
+
     /** @return array<string, string> */
     #[Computed]
     public function officerPrefixes(): array
     {
         return self::OFFICER_PREFIXES;
+    }
+
+    public function officerDescription(string $prefix): ?string
+    {
+        return self::OFFICER_DESCRIPTIONS[$prefix] ?? null;
+    }
+
+    /** A term with its explanation in our own tooltip (portal/_term-tooltip): hover or keyboard
+     *  focus on desktop, tap on phones, where the browser's title tooltip never shows. Escapes
+     *  both texts, so echo the result unescaped. */
+    public function termTooltip(string $label, string $description): string
+    {
+        return trim(view('components.portal._term-tooltip', [
+            'label' => $label,
+            'description' => $description,
+            'id' => 'term-tip-'.Str::lower(Str::random(8)),
+        ])->render());
     }
 
     /** Quick-add roster for the Compliance Committee / governing board lists — deduplicated by
@@ -3640,7 +3662,14 @@ new class extends Component
                 @endphp
                 <div class="rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] p-4">
                     <div class="flex items-center justify-between gap-3 mb-3 flex-wrap">
-                        <p class="text-sm font-semibold text-[#12304f]">{{ $label }}</p>
+                        <p class="text-sm font-semibold text-[#12304f]" data-officer-title="{{ $prefix }}">
+                            @if($description = $this->officerDescription($prefix))
+                            {{-- Same hover / tap / focus tooltip as the glossary terms (glossify()). --}}
+                            {!! $this->termTooltip($label, $description) !!}
+                            @else
+                            {{ $label }}
+                            @endif
+                        </p>
                         @if(count($quickAddOptions) > 0 || trim((string) $this->{$prefix.'Name'}) !== '')
                         <span class="flex flex-wrap items-center gap-1.5 text-xs text-[#5d6e7f]">
                             @if(count($quickAddOptions) > 0)
