@@ -162,6 +162,30 @@ class OidcTest extends TestCase
             ->assertRedirect(route('home').'#pricing');
     }
 
+    /** Someone opens the LMS directly: it asks silently (prompt=none) whether they're signed in here. */
+    public function test_silent_sign_in_signs_a_marketplace_user_straight_in(): void
+    {
+        $location = $this->actingAs($this->clientWith('professional'))
+            ->get($this->authorizeUrl(['prompt' => 'none']))
+            ->headers->get('Location');
+
+        $this->assertStringStartsWith(self::REDIRECT.'?code=', $location);
+        $this->assertStringContainsString('state=xyz', $location);
+    }
+
+    public function test_silent_sign_in_sends_everyone_else_back_to_the_lms_login_form(): void
+    {
+        $loginRequired = self::REDIRECT.'?error=login_required&state=xyz';
+
+        // Not signed in to Marketplace.
+        $this->get($this->authorizeUrl(['prompt' => 'none']))->assertRedirect($loginRequired);
+        $this->assertNull(session('oidc_authorize_url'), 'No Marketplace login page.');
+
+        // Signed in, but without LMS access here (Essential, an Empower admin).
+        $this->actingAs($this->clientWith('essential'))->get($this->authorizeUrl(['prompt' => 'none']))->assertRedirect($loginRequired);
+        $this->actingAs(User::factory()->create(['role' => UserRole::Admin]))->get($this->authorizeUrl(['prompt' => 'none']))->assertRedirect($loginRequired);
+    }
+
     public function test_full_code_flow_issues_a_signed_id_token_keyed_on_the_marketplace_id(): void
     {
         $user = $this->clientWith('professional');

@@ -120,6 +120,27 @@ class LmsMigrationTest extends TestCase
         Http::assertNotSent(fn ($request) => $request['wsfunction'] === 'block_iomad_company_admin_edit_companies');
     }
 
+    public function test_relative_paths_are_taken_from_the_app_folder_wherever_artisan_runs(): void
+    {
+        $relative = 'storage/framework/testing-lms-companies.csv';
+        $cwd = getcwd();
+        chdir(sys_get_temp_dir());
+
+        try {
+            $this->artisan('lms:migrate-practices', ['--template' => $relative])->assertSuccessful();
+            $this->artisan('lms:migrate-practices', ['--mapping' => $relative, '--companies-only' => true])->assertSuccessful();
+        } finally {
+            chdir($cwd);
+        }
+
+        $this->assertFileExists(base_path($relative));
+        @unlink(base_path($relative));
+
+        $this->artisan('lms:migrate-practices', ['--mapping' => 'storage/app/missing.csv'])
+            ->expectsOutputToContain('Create it first with --template=storage/app/missing.csv')
+            ->assertFailed();
+    }
+
     // --- Companies (SR-02) ---
 
     public function test_a_dry_run_shows_the_plan_and_changes_nothing(): void

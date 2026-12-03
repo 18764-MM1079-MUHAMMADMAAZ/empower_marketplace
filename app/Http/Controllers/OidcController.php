@@ -105,6 +105,12 @@ class OidcController extends Controller
         }
 
         if (! $user->hasLmsAccess()) {
+            // Silent sign-in (prompt=none: someone opened the LMS directly). Without LMS access here
+            // (an Empower admin, an Essential client) the LMS shows its own login form instead.
+            if ($request->query('prompt') === 'none') {
+                return $this->errorRedirect('login_required', $state);
+            }
+
             return redirect()->to(route('home').'#pricing')
                 ->with('toast', $request->user()->lmsLockedMessage().'.')
                 ->with('toast_type', 'error');

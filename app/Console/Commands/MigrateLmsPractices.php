@@ -33,14 +33,14 @@ class MigrateLmsPractices extends Command
             return self::FAILURE;
         }
 
-        if ($path = $this->option('template')) {
+        if ($path = $this->pathOption('template')) {
             return $this->writeTemplate($migration, $path);
         }
 
         $apply = (bool) $this->option('apply');
         $this->info($apply ? 'Applying the migration to '.config('services.moodle.base_url') : 'Dry run against '.config('services.moodle.base_url').': nothing will be changed.');
 
-        if ($path = $this->option('mapping')) {
+        if ($path = $this->pathOption('mapping')) {
             $rows = $this->readMapping($path);
 
             if ($rows === null) {
@@ -99,10 +99,22 @@ class MigrateLmsPractices extends Command
         return $result['failed'] === [] ? self::SUCCESS : self::FAILURE;
     }
 
+    /** A relative path is taken from the app's root folder, whatever folder artisan runs from (Plesk). */
+    private function pathOption(string $name): ?string
+    {
+        $path = $this->option($name);
+
+        if (blank($path)) {
+            return null;
+        }
+
+        return preg_match('#^([a-zA-Z]:)?[\\\\/]#', $path) === 1 ? $path : base_path($path);
+    }
+
     private function writeTemplate(LmsMigration $migration, string $path): int
     {
         $rows = $migration->template();
-        $handle = fopen($path, 'w');
+        $handle = @fopen($path, 'w');
 
         if ($handle === false) {
             $this->error("Can't write {$path}.");
@@ -127,7 +139,7 @@ class MigrateLmsPractices extends Command
     private function readMapping(string $path): ?array
     {
         if (! is_readable($path) || ($handle = fopen($path, 'r')) === false) {
-            $this->error("Can't read {$path}.");
+            $this->error("Can't read {$path}. Create it first with --template={$this->option('mapping')}, then fill it in.");
 
             return null;
         }
