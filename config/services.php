@@ -52,6 +52,12 @@ return [
             'carecloud' => env('EMPOWER_SSO_CCH_LOGIN_URL'),
         ],
         'cch_aes_key' => env('EMPOWER_SSO_CCH_AES_KEY'),
+        // talkEHR (EmpowerSSOAPI): Marketplace's own service login for POST /api/Auth/token, whose
+        // JWT authorises /api/Auth/login (Bearer). Put the plain service password MTBC issued; it is
+        // sent as its SHA-256 digest. Leave all three empty for the older API that needs no token.
+        'talkehr_secret_key' => env('EMPOWER_SSO_API_SECRET_KEY'),
+        'talkehr_client_username' => env('EMPOWER_SSO_API_CLIENT_USERNAME'),
+        'talkehr_client_password' => env('EMPOWER_SSO_API_CLIENT_PASSWORD'),
     ],
 
     'carecloud' => [

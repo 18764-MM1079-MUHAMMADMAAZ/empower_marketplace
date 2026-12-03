@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -44,10 +46,9 @@ class EmpowerSsoApiClient
         try {
             $response = $provider === 'carecloud'
                 ? $this->carecloudRequest($endpoint, $username, $password)
-                : Http::asJson()->timeout(30)->post("{$endpoint}/api/Auth/Login", [
-                    'UserName' => $username,
-                    'Password' => hash('sha512', $password),
-                ]);
+                : $this->talkehrRequest($endpoint, $username, $password);
+        } catch (TalkehrTokenUnavailable $e) {
+            return new EmpowerSsoLoginResult(success: false, declineMessage: 'The sign-in service is having trouble right now. Please try again shortly.');
         } catch (\Throwable $e) {
             Log::error('SSO login request failed to send', ['provider' => $provider, 'endpoint' => $endpoint, 'exception' => $e::class, 'error' => $e->getMessage()]);
 
@@ -65,9 +66,12 @@ class EmpowerSsoApiClient
                 ]);
             }
 
-            return new EmpowerSsoLoginResult(success: false, declineMessage: $response->serverError()
-                ? 'The sign-in service is having trouble right now. Please try again shortly.'
-                : ($json['message'] ?? 'Invalid username or password.'));
+            return new EmpowerSsoLoginResult(success: false, declineMessage: match (true) {
+                $response->serverError() => 'The sign-in service is having trouble right now. Please try again shortly.',
+                // talkEHR allows 5 sign-ins a minute (EmpowerSSOAPI rate limit).
+                $response->status() === 429 => 'Too many sign-in attempts right now. Please wait a minute and try again.',
+                default => $json['message'] ?? 'Invalid username or password.',
+            });
         }
 
         $data = $json['data'] ?? null;
@@ -172,6 +176,101 @@ class EmpowerSsoApiClient
         $digits = preg_replace('/\D/', '', (string) $this->text($value));
 
         return strlen($digits) === 10 ? $digits : null;
+    }
+
+    /** Cache key for Marketplace's talkEHR service token (shared by every sign-in until it expires). */
+    public const TALKEHR_TOKEN_CACHE_KEY = 'empower-sso:talkehr-token';
+
+    /**
+     * talkEHR sign-in: POST {base}/api/Auth/login with the user's username and SHA-512 password.
+     * When the service login is configured, the call carries Marketplace's JWT as a Bearer token;
+     * if talkEHR no longer accepts it (401), a fresh one is fetched and the call tried once more.
+     */
+    private function talkehrRequest(string $endpoint, string $username, string $password): Response
+    {
+        $send = fn (?string $token) => Http::asJson()->timeout(30)
+            ->when($token !== null, fn ($http) => $http->withToken($token))
+            ->post("{$endpoint}/api/Auth/Login", [
+                'UserName' => $username,
+                'Password' => hash('sha512', $password),
+            ]);
+
+        if (! $this->talkehrUsesToken()) {
+            return $send(null);
+        }
+
+        $response = $send($this->talkehrToken($endpoint));
+
+        // Token refused: 401 with "WWW-Authenticate: Bearer …" and no body. A wrong user password is
+        // also a 401, but with a JSON body and no such header, and must not cost another call
+        // (talkEHR allows 5 sign-ins a minute).
+        if ($response->status() === 401 && str_starts_with((string) $response->header('WWW-Authenticate'), 'Bearer')) {
+            Cache::forget(self::TALKEHR_TOKEN_CACHE_KEY);
+            $response = $send($this->talkehrToken($endpoint));
+        }
+
+        return $response;
+    }
+
+    /** The token endpoint takes the service password as a SHA-256 hex digest (64 characters).
+     *  The .env holds the plain password MTBC issued; an already-hashed value is sent as it is. */
+    private function talkehrServicePasswordHash(): string
+    {
+        $password = (string) config('services.empower_sso_api.talkehr_client_password');
+
+        return preg_match('/^[a-f0-9]{64}$/i', $password) === 1 ? strtolower($password) : hash('sha256', $password);
+    }
+
+    private function talkehrUsesToken(): bool
+    {
+        return filled(config('services.empower_sso_api.talkehr_secret_key'))
+            && filled(config('services.empower_sso_api.talkehr_client_username'))
+            && filled(config('services.empower_sso_api.talkehr_client_password'));
+    }
+
+    /**
+     * Marketplace's JWT from POST {base}/api/Auth/token (X-Secret-Key header + service login).
+     * Kept in the cache until a minute before it expires (talkEHR issues them for an hour).
+     *
+     * @throws TalkehrTokenUnavailable
+     */
+    private function talkehrToken(string $endpoint): string
+    {
+        if (is_string($cached = Cache::get(self::TALKEHR_TOKEN_CACHE_KEY))) {
+            return $cached;
+        }
+
+        try {
+            $response = Http::asJson()->acceptJson()->timeout(30)
+                ->withHeaders(['X-Secret-Key' => (string) config('services.empower_sso_api.talkehr_secret_key')])
+                ->post("{$endpoint}/api/Auth/token", [
+                    'username' => (string) config('services.empower_sso_api.talkehr_client_username'),
+                    'password' => $this->talkehrServicePasswordHash(),
+                ]);
+        } catch (\Throwable $e) {
+            Log::error('talkEHR SSO token request failed to send', ['endpoint' => $endpoint, 'exception' => $e::class, 'error' => $e->getMessage()]);
+
+            throw new TalkehrTokenUnavailable($e->getMessage(), previous: $e);
+        }
+
+        $token = $response->json('data.token');
+
+        if (! $response->successful() || ! $response->json('success') || ! is_string($token) || $token === '') {
+            // Never log the request (it holds the secret key and service password).
+            Log::error('talkEHR SSO token refused: check EMPOWER_SSO_API_SECRET_KEY, EMPOWER_SSO_API_CLIENT_USERNAME and EMPOWER_SSO_API_CLIENT_PASSWORD', [
+                'http_status' => $response->status(),
+                'message' => $response->json('message'),
+            ]);
+
+            throw new TalkehrTokenUnavailable('talkEHR did not issue a token (HTTP '.$response->status().')');
+        }
+
+        $expiresAt = rescue(fn () => Carbon::parse((string) $response->json('data.expiresAtUtc')), null, report: false);
+        $seconds = $expiresAt ? (int) now()->diffInSeconds($expiresAt, false) - 60 : 0;
+        // No usable expiry: keep it briefly; a 401 fetches a new one anyway.
+        Cache::put(self::TALKEHR_TOKEN_CACHE_KEY, $token, max($seconds, 300));
+
+        return $token;
     }
 
     private function carecloudRequest(string $loginUrl, string $email, string $password): Response
