@@ -218,6 +218,8 @@ class CloverPayTest extends TestCase
         $csp = $response->headers->get('Content-Security-Policy');
         $this->assertStringContainsString('https://checkout.sandbox.dev.clover.com', $csp);
         $this->assertStringContainsString('https://token-sandbox.dev.clover.com', $csp);
+        // The SDK's footer icons (lock, Clover logo).
+        $this->assertMatchesRegularExpression("#img-src 'self' data: https://checkout\.sandbox\.dev\.clover\.com#", $csp);
     }
 
     public function test_paying_saves_the_card_at_clover_then_charges_it(): void

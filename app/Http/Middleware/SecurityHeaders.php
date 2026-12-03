@@ -34,7 +34,8 @@ class SecurityHeaders
             trim("script-src 'self' 'unsafe-inline' 'unsafe-eval' {$clover['script']}"),
             "style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://fonts.googleapis.com",
             "font-src 'self' https://fonts.bunny.net https://fonts.gstatic.com data:",
-            "img-src 'self' data:",
+            // Clover's card form footer shows its lock icon and logo from the SDK's host.
+            trim("img-src 'self' data: {$clover['frame']}"),
             // Address autocomplete (resources/js/app.js) calls these two keyless public APIs
             // directly from the browser — see workflow-changes.md §5.
             trim("connect-src 'self' https://photon.komoot.io https://api.zippopotam.us {$clover['connect']}"),
