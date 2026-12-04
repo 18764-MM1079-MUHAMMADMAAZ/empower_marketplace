@@ -364,3 +364,5 @@ document.addEventListener('alpine:init', () => {
 });
 
 import './admin-tour';
+
+import './confirm-dialog';
