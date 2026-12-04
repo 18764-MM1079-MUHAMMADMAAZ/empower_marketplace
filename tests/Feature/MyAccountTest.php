@@ -552,7 +552,8 @@ class MyAccountTest extends TestCase
 
         $document->update(['is_stale' => false, 'stale_reason' => null]);
 
-        $component->call('edit')
+        // The way back is on the main view too, not only inside the edit form.
+        $component->assertSeeHtml('data-hotline-use-empower')
             ->call('useEmpowerHotline')
             ->assertSee(Practice::EMPOWER_HOTLINE_PHONE);
 

@@ -174,6 +174,10 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
         @elseif(! $number)
         <span class="rounded-full bg-[#fdf0d8] px-2.5 py-0.5 text-xs font-semibold text-[#7a4a00]">Not added yet</span>
         @endif
+        @unless($usesEmpower)
+        <button type="button" wire:click="useEmpowerHotline" wire:confirm="Switch to the Empower Compliance Hotline? Your compliance manuals will be marked for regeneration." data-hotline-use-empower
+            class="text-[13px] font-semibold text-[#0b7fb3] hover:underline">Use the Empower Compliance Hotline</button>
+        @endunless
     </div>
     {{-- The poster prints the Empower hotline number, so it's offered to practices using it (no approval needed). --}}
     @if($usesEmpower)
