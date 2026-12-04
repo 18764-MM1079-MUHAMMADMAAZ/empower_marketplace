@@ -43,7 +43,7 @@ new class extends Component
     {
         return User::query()
             ->withCount('orders')
-            ->with('practice')
+            ->with(['practice', 'lmsMemberships.lmsPractice'])
             ->with(['orders' => fn ($q) => $q->where('payment_status', PaymentStatus::Trialing)->latest()])
             ->when($this->search !== '', function ($q) {
                 $search = $this->search;
@@ -258,6 +258,7 @@ new class extends Component
                     <th class="px-5 py-3">Name</th>
                     <th class="px-5 py-3">Email</th>
                     <th class="px-5 py-3">Role</th>
+                    <th class="px-5 py-3">LMS role</th>
                     <th class="px-5 py-3">Practice &amp; packages</th>
                     <th class="px-5 py-3">Orders</th>
                     <th class="px-5 py-3">Status</th>
@@ -275,6 +276,18 @@ new class extends Component
                         </td>
                         <td class="px-5 py-3.5 text-empower-text">{{ $user->email }}</td>
                         <td class="px-5 py-3.5 text-empower-text capitalize">{{ $user->role->value }}</td>
+                        {{-- Empower LMS role and access per practice (change it on the user's edit page). --}}
+                        <td class="px-5 py-3.5 text-empower-text" data-lms-role>
+                            @forelse($user->lmsMemberships as $membership)
+                                <div class="{{ $loop->first ? '' : 'mt-1.5' }}">
+                                    <span class="font-medium">{{ $membership->role->label() }}</span>
+                                    <span class="text-xs text-empower-muted">· {{ app(\App\Services\LmsOnboarding::class)->accessLabel($membership->manager_type) }}{{ $membership->suspended_at ? ' · access ended' : '' }}</span>
+                                    @if($user->lmsMemberships->count() > 1)<p class="text-[11px] text-empower-muted">{{ $membership->lmsPractice?->name }}</p>@endif
+                                </div>
+                            @empty
+                                <span class="text-empower-muted">—</span>
+                            @endforelse
+                        </td>
                         <td class="px-5 py-3.5 text-empower-text" data-user-packages data-tour="row-packages">
                             @php($groups = $this->packageGroups[$user->id] ?? [])
                             @forelse($groups as $group)
@@ -321,7 +334,7 @@ new class extends Component
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" class="px-5 py-10 text-center text-sm text-empower-muted italic">No users yet.</td>
+                        <td colspan="8" class="px-5 py-10 text-center text-sm text-empower-muted italic">No users yet.</td>
                     </tr>
                 @endforelse
             </tbody>
