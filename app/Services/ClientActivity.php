@@ -51,8 +51,8 @@ class ClientActivity
 
         'document.downloaded' => 'documents',
         'intake_answers.downloaded' => 'documents',
-        'document.approved' => 'documents',
-        'documents.approved' => 'documents',
+        'document.approved' => 'review',
+        'documents.approved' => 'review',
         'document.regenerate_requested' => 'documents',
         'upload.additional_document_submitted' => 'documents',
 

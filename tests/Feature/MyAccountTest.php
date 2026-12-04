@@ -320,6 +320,31 @@ class MyAccountTest extends TestCase
             ->assertDontSee('Regenerate');
     }
 
+    public function test_an_approved_document_shows_the_approval_date_as_updated(): void
+    {
+        [$user, $order] = $this->client();
+        GeneratedDocument::factory()->completed()->approved()->create([
+            'order_id' => $order->id, 'document_type' => DocumentType::ComplianceEthicsManual,
+            'generated_at' => '2026-11-01 09:00:00', 'reviewed_at' => '2026-11-25 09:00:00',
+        ]);
+        $this->actingAs($user);
+
+        Livewire::test('account.documents')->assertSee('Nov 25, 2026')->assertDontSee('Nov 1, 2026');
+    }
+
+    public function test_documents_of_a_submission_sent_back_for_changes_say_so(): void
+    {
+        [$user, $order] = $this->client();
+        GeneratedDocument::factory()->create(['order_id' => $order->id, 'document_type' => DocumentType::HipaaSecurityManual, 'status' => DocumentStatus::Completed]);
+        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::Rejected, 'submitted_at' => now()]);
+        $this->actingAs($user);
+
+        Livewire::test('account.documents')
+            ->assertSee('Changes requested')
+            ->assertSee('Sent back for changes')
+            ->assertDontSee('Available once the compliance team finishes review');
+    }
+
     /** The poster lives in the Compliance Hotline card and is offered to practices on the Empower
      *  hotline (the poster prints that number) without waiting for the intake to be approved. */
     public function test_hotline_offers_the_poster_before_the_intake_is_approved(): void

@@ -95,10 +95,13 @@ $downloadBtn = 'inline-flex h-8 items-center rounded-lg border border-[#cbd5e1] 
                 @php
                 $ready = $document->isReady();
                 $upload = $document->intakeUpload;
+                $sentBack = ! $ready && $document->order->intakeSubmission?->status === IntakeSubmissionStatus::Rejected;
                 $detail = $upload
                     ? 'Your upload · '.$upload->original_filename.' · '.$upload->fileSizeForHumans()
                     : collect([$document->oshaLocation?->name, $multipleOrders ? $document->order->package?->name : null])->filter()->implode(' · ');
-                if (! $ready && ! $upload) {
+                if ($sentBack) {
+                    $detail = trim($detail.($detail ? ' · ' : '').'Sent back for changes. Open My Portal to see the notes and resubmit');
+                } elseif (! $ready && ! $upload) {
                     $detail = trim($detail.($detail ? ' · ' : '').'Available once the compliance team finishes review');
                 }
                 @endphp
@@ -119,9 +122,9 @@ $downloadBtn = 'inline-flex h-8 items-center rounded-lg border border-[#cbd5e1] 
                         </div>
                     </td>
                     <td class="px-4 py-3">
-                        <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap {{ $ready ? 'bg-[#e7f5ee] text-[#146c43]' : 'bg-[#fdf0d8] text-[#7a4a00]' }}">{{ $ready ? 'Approved' : 'In Review' }}</span>
+                        <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap {{ $ready ? 'bg-[#e7f5ee] text-[#146c43]' : ($sentBack ? 'bg-[#fde8e8] text-[#9b1c1c]' : 'bg-[#fdf0d8] text-[#7a4a00]') }}">{{ $ready ? 'Approved' : ($sentBack ? 'Changes requested' : 'In Review') }}</span>
                     </td>
-                    <td class="px-4 py-3 whitespace-nowrap text-[13px] text-[#5d6e7f]">{{ ($document->generated_at ?? $document->updated_at)?->format('M j, Y') }}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-[13px] text-[#5d6e7f]">{{ (($ready ? $document->reviewed_at : null) ?? $document->generated_at ?? $document->updated_at)?->format('M j, Y') }}</td>
                     <td class="px-4 py-3 text-right whitespace-nowrap">
                         @if($ready)
                         <a href="{{ route('documents.download', $document) }}" class="{{ $downloadBtn }}">Download</a>
