@@ -30,6 +30,45 @@ class ClientActivityLogTest extends TestCase
         return [$user, $order];
     }
 
+    /** @return array{0: User, 1: User, 2: User} a practice admin, a colleague at the same practice, and someone at another */
+    private function twoPractices(): array
+    {
+        $mk = fn (string $name, string $practiceId, bool $admin) => tap(User::factory()->create(['name' => $name, 'is_practice_admin' => $admin]),
+            fn (User $u) => Practice::factory()->create(['user_id' => $u->id, 'name' => "Practice {$practiceId}", 'source_system' => 'talkehr', 'external_practice_id' => $practiceId]));
+
+        return [$mk('Alice Admin', '100', true), $mk('Colin Colleague', '100', false), $mk('Olivia Other', '200', true)];
+    }
+
+    public function test_a_practice_admin_sees_the_whole_practice_and_others_see_only_their_own(): void
+    {
+        [$admin, $colleague, $other] = $this->twoPractices();
+        ActivityLog::record('auth.login', 'Alice signed in', user: $admin);
+        ActivityLog::record('auth.login', 'Colin signed in', user: $colleague);
+        ActivityLog::record('auth.login', 'Olivia signed in', user: $other);
+
+        Livewire::actingAs($admin)->test('account.activity-log')
+            ->assertSee('Alice signed in')->assertSee('Colin signed in')->assertDontSee('Olivia signed in')
+            ->assertSee('As practice administrator, you see activity for everyone at Practice 100.');
+
+        Livewire::actingAs($colleague)->test('account.activity-log')
+            ->assertSee('Colin signed in')->assertDontSee('Alice signed in')->assertDontSee('Olivia signed in')
+            ->assertSee('You see only your own activity.')->assertDontSee('As practice administrator');
+    }
+
+    public function test_the_exports_follow_the_same_visibility(): void
+    {
+        [$admin, $colleague, $other] = $this->twoPractices();
+        ActivityLog::record('auth.login', 'Colin signed in', user: $colleague);
+        ActivityLog::record('auth.login', 'Olivia signed in', user: $other);
+
+        $csv = $this->actingAs($admin)->get(route('account.activity.export', ['format' => 'csv']))->getContent();
+        $this->assertStringContainsString('Colin signed in', $csv);
+        $this->assertStringNotContainsString('Olivia signed in', $csv);
+
+        $csv = $this->actingAs($colleague)->get(route('account.activity.export', ['format' => 'csv']))->getContent();
+        $this->assertStringContainsString('Colin signed in', $csv);
+    }
+
     public function test_only_the_five_types_are_listed_with_who_did_them(): void
     {
         [$user, $order] = $this->client();

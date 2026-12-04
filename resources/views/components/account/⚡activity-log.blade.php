@@ -94,7 +94,7 @@ $tz = ClientActivity::timezoneLabel();
         <div class="flex-1 min-w-[18rem]">
             <h2 id="h-activity" class="text-lg font-semibold text-[#12304f]">Activity Log</h2>
             <p class="text-sm text-[#5d6e7f] mt-0.5">
-                Every sign-in, document action and review update on your account.@if(auth()->user()->is_practice_admin && $practiceName) As practice administrator, you see activity for everyone at {{ $practiceName }}.@endif
+                Every sign-in, document action and review update on your account.@if(auth()->user()->is_practice_admin && $practiceName) As practice administrator, you see activity for everyone at {{ $practiceName }}.@else You see only your own activity.@endif
             </p>
         </div>
         <div class="flex flex-wrap gap-2">
