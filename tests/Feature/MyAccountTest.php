@@ -219,6 +219,25 @@ class MyAccountTest extends TestCase
             ->assertSeeHtml('data-payment-type="Monthly"');
     }
 
+    public function test_a_partner_client_sees_an_estimated_next_billed_date(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 4)->startOfDay());
+        [$user, $order] = $this->partnerClient();
+        // Partner orders carry no billing date (the factory adds one).
+        $order->update(['paid_at' => '2026-10-31 10:00:00', 'next_bill_date' => null]);
+        $this->actingAs($user);
+
+        // Monthly from Oct 31: Nov 30, Dec 31 (counted from the start, so it doesn't drift to the 30th).
+        Livewire::test('account.overview')->assertSee('Dec 31, 2026')->assertSee('estimated');
+
+        $order->update(['billing_cycle' => 'annual']);
+        Livewire::test('account.overview')->assertSee('Oct 31, 2027');
+
+        // A real date from the partner wins.
+        $order->update(['next_bill_date' => '2027-01-15']);
+        Livewire::test('account.overview')->assertSee('Jan 15, 2027')->assertDontSee('estimated');
+    }
+
     // --- My Profile ---
 
     public function test_my_profile_splits_the_name_and_shows_the_user_type(): void

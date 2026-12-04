@@ -51,7 +51,7 @@ $toneClasses = [
 ][$tone];
 
 [$nextBilled, $nextBilledLine] = match ($state) {
-    'partner' => [$order->next_bill_date?->format('M j, Y') ?? '—', "Billed with your {$partner} Plan"],
+    'partner' => [($order->next_bill_date ?? $account->estimatedPartnerBillDate($order))->format('M j, Y'), "Billed with your {$partner} Plan".($order->next_bill_date ? '' : ' · estimated')],
     'trial' => [$order->trial_ends_at?->format('M j, Y') ?? '—', 'Free trial ends, then billed to your card'],
     'ending' => ['—', 'Plan ends '.$order->cancels_at->format('M j, Y')],
     'cancelled' => ['—', 'Subscription cancelled'],

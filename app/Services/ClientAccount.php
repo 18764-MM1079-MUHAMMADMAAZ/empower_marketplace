@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\BillingCycle;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Models\GeneratedDocument;
 use App\Models\Order;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -72,6 +74,22 @@ class ClientAccount
             ! $order->isPaid() => 'unpaid',
             default => 'active',
         };
+    }
+
+    /**
+     * Partner-billed users: the partner sends no billing date, so this counts forward from the day
+     * the plan started in whole billing cycles. shortcut: an estimate (the partner bills on its own
+     * day), replace it when the partner's login response carries a real date.
+     */
+    public function estimatedPartnerBillDate(Order $order): Carbon
+    {
+        $start = ($order->paid_at ?? $order->created_at)->copy()->startOfDay();
+        $unit = $order->billing_cycle === BillingCycle::Monthly ? 'addMonthsNoOverflow' : 'addYearsNoOverflow';
+
+        // Counted from the start each time, so Jan 31 -> Feb 28 -> Mar 31 doesn't drift.
+        for ($i = 1, $date = $start->copy()->{$unit}(1); $date->lte(today()); $date = $start->copy()->{$unit}(++$i));
+
+        return $date;
     }
 
     /** Documents across every order, in a stable order for the documents table. */
