@@ -614,14 +614,16 @@ new class extends Component
             // Billing standing can change on the partner's side, so refresh it each time we have it.
             if ($practice && $detailsAvailable && ($practice->external_practice_id === null || $practice->external_practice_id === $chosenId)) {
                 $address = collect([$result->practiceAddress, $result->practiceCity, $result->practiceState, $result->practiceZip])->filter()->implode(', ');
+                $before = $practice->partnerFieldValues();
 
                 $practice->update(array_filter([
                     'account_status' => $result->accountStatus,
                     'subscription_account_id' => $result->subscriptionAccountId,
                     'preferred_billing_option' => $result->preferredBillingOption,
-                    // A practice first created without details gets its address the first time
-                    // its own record is selected.
-                    'address' => blank($practice->address) && $address !== '' ? $address : null,
+                    // talkEHR owns these: its name and address replace ours, and changes are logged
+                    // and flag the manuals (Practice::booted). CareCloud only fills a blank address.
+                    'name' => $sourceSystem === 'talkehr' && filled($result->practiceName) ? $result->practiceName : null,
+                    'address' => $address !== '' && ($sourceSystem === 'talkehr' || blank($practice->address)) ? $address : null,
                     // Partner-owned practice details: refreshed each sign-in.
                     'phone' => $sourceSystem === 'talkehr'
                         ? $result->practicePhone
@@ -636,6 +638,8 @@ new class extends Component
                     'dba_name' => blank($practice->dba_name) ? $result->practiceDba : null,
                     'npi_number' => blank($practice->npi_number) ? $result->practiceGroupNpi : null,
                 ], fn ($value) => $value !== null));
+
+                $practice->recordPartnerChanges($before, $sourceSystem === 'cch' ? 'CareCloud' : 'talkEHR');
             }
         }
 

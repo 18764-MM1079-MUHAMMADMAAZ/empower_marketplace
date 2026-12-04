@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Enums\UserRole;
 use App\Mail\ResetPasswordMail;
+use App\Models\ActivityLog;
+use App\Models\GeneratedDocument;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Practice;
 use App\Models\User;
+use App\Services\ClientActivity;
 use App\Services\MtbcCardCipher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -249,9 +252,59 @@ class AuthTest extends TestCase
             ->assertOk()
             ->assertSee('Marie')
             ->assertSee('6563426454')
-            ->assertSee('223549493')
+            ->assertSee('22-3549493')
             ->assertDontSee('5555551011')
             ->assertSee('1234567893');
+    }
+
+    public function test_a_later_sign_in_updates_changed_details_flags_the_manuals_and_logs_old_and_new(): void
+    {
+        $identity = [
+            'external_user_id' => '544109', 'email' => 'jane@practice.com', 'first_name' => 'Jane', 'last_name' => 'Provider',
+            'practices' => [['id' => '1011163', 'name' => 'Riverside Family Medicine', 'user_name' => 'JANE']],
+            'selected_practice_id' => '1011163',
+            'practice' => [
+                'id' => '1011163', 'name' => 'Riverside Family Medicine', 'phone' => '5555551010', 'tax_id' => '223549493',
+                'address' => ['street' => '742 Evergreen Terrace', 'city' => 'Springfield', 'state' => 'IL', 'zip' => '62704'],
+                'admins' => [],
+            ],
+        ];
+        Http::fake([
+            config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => function () use (&$identity) {
+                return Http::response(['success' => true, 'data' => $identity]);
+            },
+        ]);
+        $signIn = fn () => Livewire::test('auth.login-form')
+            ->call('selectSsoProvider', 'talkehr')->set('ssoUsername', '1163testing')->set('ssoPassword', 'secret')->call('loginViaSso')->assertHasNoErrors();
+
+        $signIn();
+        $user = User::where('email', 'jane@practice.com')->first();
+        $user->practice->update(['is_profile_locked' => true]);
+        $document = GeneratedDocument::factory()->completed()->create([
+            'order_id' => Order::factory()->create(['user_id' => $user->id])->id,
+        ]);
+
+        // Same details again: nothing flagged, nothing logged.
+        auth()->logout();
+        $signIn();
+        $this->assertFalse($document->fresh()->is_stale);
+        $this->assertDatabaseMissing('activity_logs', ['event_type' => 'practice.partner_synced']);
+
+        $identity['practice']['name'] = 'Riverside Family Clinic';
+        $identity['practice']['tax_id'] = '999999999';
+        $identity['practice']['address']['street'] = '1 New Road';
+        auth()->logout();
+        $signIn();
+
+        $practice = $user->practice->fresh();
+        $this->assertSame(['Riverside Family Clinic', '999999999', '1 New Road, Springfield, IL, 62704'], [$practice->name, $practice->tax_id, $practice->address]);
+        $this->assertTrue($document->fresh()->is_stale);
+
+        $log = ActivityLog::where('event_type', 'practice.partner_synced')->sole();
+        $this->assertSame('account', ClientActivity::EVENTS[$log->event_type]);
+        $this->assertStringContainsString('Practice name: Riverside Family Medicine → Riverside Family Clinic', $log->description);
+        $this->assertStringContainsString('Tax ID (EIN): 223549493 → 999999999', $log->description);
+        $this->assertSame('223549493', $log->metadata['changes']['Tax ID (EIN)']['old']);
     }
 
     public function test_sso_login_signs_in_an_existing_user_matched_by_email(): void

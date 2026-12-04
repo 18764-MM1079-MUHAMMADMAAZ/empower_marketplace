@@ -95,6 +95,41 @@ class Practice extends Model
         return $this->hasMany(OshaLocation::class)->orderBy('sort_order');
     }
 
+    /** The details talkEHR / CareCloud own, as My Account's Practice Information shows them. */
+    public const PARTNER_FIELDS = [
+        'name' => 'Practice name', 'address' => 'Address', 'phone' => 'Phone', 'main_email' => 'Email',
+        'tax_id' => 'Tax ID (EIN)', 'fax' => 'Fax', 'practice_type' => 'Practice type', 'partner_plan' => 'Plan',
+    ];
+
+    /** @return array<string, mixed> the partner-owned details now, to compare after a sync */
+    public function partnerFieldValues(): array
+    {
+        return $this->only(array_keys(self::PARTNER_FIELDS));
+    }
+
+    /** Writes what a sync changed (old → new) to the Activity Log; nothing when nothing changed. */
+    public function recordPartnerChanges(array $before, string $partner): void
+    {
+        $changes = [];
+
+        foreach (self::PARTNER_FIELDS as $field => $label) {
+            if ($before[$field] !== $this->{$field}) {
+                $changes[$label] = ['old' => $before[$field], 'new' => $this->{$field}];
+            }
+        }
+
+        if ($changes === []) {
+            return;
+        }
+
+        ActivityLog::record(
+            'practice.partner_synced',
+            "{$partner} updated Practice Information: ".collect($changes)->map(fn ($c, $label) => "{$label}: ".($c['old'] ?: '—').' → '.($c['new'] ?: '—'))->implode('; '),
+            user: $this->user,
+            metadata: ['changes' => $changes],
+        );
+    }
+
     protected static function booted(): void
     {
         static::updated(function (Practice $practice) {
@@ -105,7 +140,7 @@ class Practice extends Model
             // Only details the generated documents actually contain. The provider count is left out:
             // no template uses it, and it changes without any edit (talkEHR refreshes it at every
             // sign-in, checkout saves it), which flagged unchanged documents as outdated.
-            if (! $practice->wasChanged(['name', 'logo_path', 'address', 'specialty'])) {
+            if (! $practice->wasChanged(['name', 'legal_practice_name', 'logo_path', 'address', 'specialty', 'tax_id', 'phone', 'main_phone'])) {
                 return;
             }
 

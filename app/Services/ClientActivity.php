@@ -84,6 +84,7 @@ class ClientActivity
         'order.card_updated' => 'account',
         'practice.updated' => 'account',
         'practice.hotline_updated' => 'account',
+        'practice.partner_synced' => 'account',
         'account.user_type_changed' => 'account',
     ];
 
