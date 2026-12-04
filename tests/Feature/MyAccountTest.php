@@ -18,6 +18,7 @@ use App\Models\PaymentLog;
 use App\Models\Practice;
 use App\Models\ReviewerQuestion;
 use App\Models\User;
+use App\Services\ClientActivity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -561,6 +562,41 @@ class MyAccountTest extends TestCase
         $this->assertTrue($practice->uses_ehcp_hotline);
         $this->assertNull($practice->compliance_hotline_number);
         $this->assertTrue($document->fresh()->is_stale);
+    }
+
+    public function test_only_a_practice_administrator_can_change_a_partner_practices_hotline(): void
+    {
+        [$user] = $this->partnerClient();
+        $this->actingAs($user);
+
+        // Not flagged as practice admin: read-only, and the actions refuse.
+        Livewire::test('account.hotline')
+            ->assertDontSeeHtml('data-hotline-edit')
+            ->assertDontSeeHtml('data-hotline-use-empower')
+            ->call('edit')->assertForbidden();
+
+        $user->update(['is_practice_admin' => true]);
+        Livewire::test('account.hotline')->assertSeeHtml('data-hotline-edit');
+    }
+
+    public function test_a_hotline_change_asks_for_confirmation_and_logs_old_and_new(): void
+    {
+        [$user] = $this->client(practiceAttributes: ['uses_ehcp_hotline' => true]);
+        $this->actingAs($user);
+
+        Livewire::test('account.hotline')
+            ->call('edit')
+            ->assertSeeHtml('wire:confirm="Documents that show the hotline number will be marked for regeneration')
+            ->set('draft', '5555550100')
+            ->call('save');
+
+        $log = ActivityLog::where('event_type', 'practice.hotline_updated')->sole();
+        $this->assertSame('account', ClientActivity::EVENTS[$log->event_type]);
+        $this->assertStringContainsString('Empower Compliance Hotline '.Practice::EMPOWER_HOTLINE_PHONE.' → (555) 555-0100', $log->description);
+        $this->assertSame(['old' => 'Empower Compliance Hotline '.Practice::EMPOWER_HOTLINE_PHONE, 'new' => '(555) 555-0100'], $log->metadata);
+
+        Livewire::test('account.hotline')->call('useEmpowerHotline');
+        $this->assertStringContainsString('(555) 555-0100 → Empower Compliance Hotline', ActivityLog::where('event_type', 'practice.hotline_updated')->latest('id')->first()->description);
     }
 
     // --- Sign-in & Security ---
