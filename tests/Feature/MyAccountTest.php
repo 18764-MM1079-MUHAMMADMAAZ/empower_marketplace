@@ -75,6 +75,33 @@ class MyAccountTest extends TestCase
         $this->get(route('account'))->assertRedirect(route('home'));
     }
 
+    public function test_signing_in_after_opening_my_account_returns_to_it(): void
+    {
+        $user = User::factory()->create(['password' => 'Secret-Pass-123!']);
+        Order::factory()->create(['user_id' => $user->id, 'payment_status' => PaymentStatus::Paid]);
+
+        $this->get(route('account'))->assertRedirect(route('home'));
+
+        Livewire::test('auth.login-form')
+            ->set('email', $user->email)
+            ->set('password', 'Secret-Pass-123!')
+            ->call('login')
+            ->assertRedirect(route('account'));
+    }
+
+    public function test_one_user_cannot_open_another_users_downloads_by_changing_the_id(): void
+    {
+        [, $order] = $this->client();
+        [$stranger] = $this->client();
+        $document = GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
+
+        $this->actingAs($stranger);
+        $this->get(route('documents.download', $document))->assertForbidden();
+        $this->get(route('intake-submissions.answers', $order->intakeSubmission))->assertForbidden();
+        $this->get(route('orders.receipt', $order))->assertForbidden();
+        $this->get(route('orders.order-form', $order))->assertForbidden();
+    }
+
     public function test_the_account_menu_has_my_account_upgrade_and_log_out(): void
     {
         [$user] = $this->client();

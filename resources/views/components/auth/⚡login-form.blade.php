@@ -130,6 +130,14 @@ new class extends Component
             return [$lmsInvite, false];
         }
 
+        // Opened My Account while signed out: come back to it (Laravel stored the page the guest
+        // asked for). Only My Account, so no other stored URL can steer the sign-in.
+        $intended = session()->pull('url.intended');
+
+        if (is_string($intended) && parse_url($intended, PHP_URL_PATH) === '/account' && str_starts_with($intended, url('/'))) {
+            return [$intended, false];
+        }
+
         if ($user->isAdmin()) {
             return [route('admin.dashboard'), false];
         }
