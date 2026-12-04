@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\ActivityLog;
+use App\Support\DisplayFormat;
 use Livewire\Component;
 
 /**
@@ -33,7 +34,7 @@ $fields = [
     'Personal details' => [['First name', $first], ['Middle name', $middle], ['Last name', $last], ['Title', $user->title]],
     'Professional details' => [[$partner ? "Role ({$partner})" : 'Role', $role], ['NPI', $user->npi]],
     // talkEHR has no personal phone for the user: its Phone is the practice's (their mapping).
-    'Contact' => [['Email', $user->email], ['Phone', $practice?->phone]],
+    'Contact' => [['Email', $user->email], ['Phone', DisplayFormat::phone($practice?->phone)]],
 ];
 @endphp
 

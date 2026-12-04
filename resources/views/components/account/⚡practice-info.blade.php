@@ -2,6 +2,7 @@
 
 use App\Models\ActivityLog;
 use App\Models\Practice;
+use App\Support\DisplayFormat;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
@@ -37,7 +38,9 @@ $otherLocations = collect($p->practice_locations ?? [])
     ->map(fn ($l) => trim((string) $l))
     ->filter()
     ->reject(fn ($l) => strcasecmp($l, trim((string) $p->address)) === 0)
-    ->implode('; ');
+    ->map(fn ($l) => DisplayFormat::address($l))
+    ->values()
+    ->all();
 $lastSynced = $partner
     ? ActivityLog::where('user_id', $user->id)->whereIn('event_type', ['sso.empower_sso_api_login', 'sso.login_completed'])->latest('id')->value('created_at')
     : null;
@@ -50,15 +53,15 @@ $groups = array_filter([
     ],
     'Identifiers' => array_values(array_filter([
         ['Group NPI', $p->npi_number],
-        ['Tax ID (EIN)', $p->tax_id],
+        ['Tax ID (EIN)', DisplayFormat::ein($p->tax_id)],
         $partner ? ["{$partner} practice ID", $p->external_practice_id] : null,
     ])),
     'Contact' => [
-        ['Main phone', $mainPhone],
+        ['Main phone', DisplayFormat::phone($mainPhone)],
         ['Main email', $p->main_email],
     ],
     'Locations' => [
-        ['Primary address', $p->address],
+        ['Primary address', DisplayFormat::address($p->address)],
         ['Other locations', $otherLocations],
     ],
     'Account' => array_values(array_filter([

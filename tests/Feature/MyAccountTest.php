@@ -400,7 +400,7 @@ class MyAccountTest extends TestCase
 
         Livewire::test('account.practice-info')
             ->assertSee('Synced from your talkEHR account')
-            ->assertSeeInOrder(['Practice details', 'Legal name', 'Riverside Family Medicine', 'Identifiers', 'talkEHR practice ID', '1011163', 'Contact', 'Main phone', '7676766767', 'Main email', 'office@riverside.test', 'Locations', 'Primary address', 'Account', 'Admin name', 'Jane Provider', 'talkEHR plan', 'TALK ULTIMATE'])
+            ->assertSeeInOrder(['Practice details', 'Legal name', 'Riverside Family Medicine', 'Identifiers', 'talkEHR practice ID', '1011163', 'Contact', 'Main phone', '+1 (767) 676-6767', 'Main email', 'office@riverside.test', 'Locations', 'Primary address', 'Account', 'Admin name', 'Jane Provider', 'talkEHR plan', 'TALK ULTIMATE'])
             ->assertSee('3 billable providers')
             ->assertDontSee('5555551010')
             ->assertDontSee('Specialty')
@@ -409,6 +409,33 @@ class MyAccountTest extends TestCase
             ->assertDontSee('(555) 010-2200')
             ->assertDontSee('Time zone')
             ->assertDontSee('Edit');
+    }
+
+    public function test_practice_information_shows_the_ein_address_and_other_locations_in_the_standard_format(): void
+    {
+        [$user] = $this->client();
+        $user->practice->update([
+            'tax_id' => '123456789',
+            'address' => '7 Clyde Road,, Somerset, NJ 08873,',
+            'practice_locations' => ['7 Clyde Road, Somerset, NJ 08873', '1 Main St,, Edison, NJ 08817', '9 Oak Ave, Metuchen, NJ 08840'],
+        ]);
+        $this->actingAs($user);
+
+        Livewire::test('account.practice-info')
+            ->assertSee('12-3456789')
+            ->assertSee('7 Clyde Road, Somerset, NJ 08873')
+            ->assertSeeHtmlInOrder(['<span class="block">1 Main St, Edison, NJ 08817</span>', '<span class="block">9 Oak Ave, Metuchen, NJ 08840</span>']);
+
+        $user->practice->update(['practice_locations' => []]);
+        Livewire::test('account.practice-info')->assertSeeHtml('Other locations');
+    }
+
+    public function test_the_hotline_number_shows_with_the_country_code(): void
+    {
+        [$user] = $this->client(practiceAttributes: ['uses_ehcp_hotline' => false, 'compliance_hotline_number' => '(555) 555-0100']);
+        $this->actingAs($user);
+
+        Livewire::test('account.hotline')->assertSee('+1 (555) 555-0100');
     }
 
     public function test_an_email_practice_has_no_partner_rows(): void

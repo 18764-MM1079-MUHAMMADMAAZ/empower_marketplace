@@ -167,7 +167,7 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
         </span>
         <div>
             <p class="text-xs text-[#5d6e7f]">{{ $usesEmpower ? 'Empower Compliance Hotline' : 'Hotline number' }}</p>
-            <p class="text-lg font-semibold break-all {{ $number ? 'text-[#0f2a44]' : 'text-[#5d6e7f]' }}">{{ $number ?: 'No number added' }}</p>
+            <p class="text-lg font-semibold break-all {{ $number ? 'text-[#0f2a44]' : 'text-[#5d6e7f]' }}">{{ \App\Support\DisplayFormat::phone($number) ?: 'No number added' }}</p>
         </div>
         @if($usesEmpower)
         <span class="rounded-full bg-[#e6f3fb] px-2.5 py-0.5 text-xs font-semibold text-[#0b5f86]">Included in your package</span>
