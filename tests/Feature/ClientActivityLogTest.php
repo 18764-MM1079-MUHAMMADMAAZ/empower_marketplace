@@ -69,6 +69,21 @@ class ClientActivityLogTest extends TestCase
         $this->assertStringContainsString('Colin signed in', $csv);
     }
 
+    public function test_signing_out_and_downloading_the_hotline_poster_are_logged_under_the_right_types(): void
+    {
+        [$user] = $this->client();
+
+        $this->actingAs($user)->get(route('account.hotline-poster'))->assertOk()->assertDownload('compliance-hotline-poster.pdf');
+        $this->post(route('logout'));
+
+        $poster = ActivityLog::where('event_type', 'document.hotline_poster_downloaded')->sole();
+        $logout = ActivityLog::where('event_type', 'auth.logout')->sole();
+        $this->assertSame([$user->id, $user->id], [$poster->user_id, $logout->user_id]);
+        $this->assertSame(['documents', 'signin'], [ClientActivity::EVENTS[$poster->event_type], ClientActivity::EVENTS[$logout->event_type]]);
+
+        Livewire::actingAs($user)->test('account.activity-log')->set('type', 'signin')->assertSee('Signed out')->assertSee('Wayne Best');
+    }
+
     public function test_only_the_five_types_are_listed_with_who_did_them(): void
     {
         [$user, $order] = $this->client();

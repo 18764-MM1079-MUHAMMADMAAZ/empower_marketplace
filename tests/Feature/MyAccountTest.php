@@ -357,8 +357,7 @@ class MyAccountTest extends TestCase
         Livewire::test('account.hotline')
             ->assertSeeHtml('data-hotline-poster')
             ->assertSee('Compliance Hotline Poster')
-            ->assertSeeHtml('href="'.asset('compliance%20hotline%20poster_empower.pdf').'"')
-            ->assertSeeHtml('download="compliance-hotline-poster.pdf"');
+            ->assertSeeHtml('href="'.route('account.hotline-poster').'"');
     }
 
     public function test_hotline_hides_the_poster_for_a_practice_with_its_own_number(): void

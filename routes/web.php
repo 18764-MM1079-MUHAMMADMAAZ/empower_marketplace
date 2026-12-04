@@ -14,6 +14,7 @@ use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\SignupReminderUnsubscribeController;
 use App\Http\Controllers\SsoController;
+use App\Models\ActivityLog;
 use App\Models\DiscountCode;
 use App\Models\IntakeSubmission;
 use App\Models\Lead;
@@ -147,6 +148,12 @@ Route::middleware('auth')->group(function () {
         ->name('password.edit');
     Route::get('/payments/{paymentLog}/receipt', [PaymentReceiptController::class, 'show'])
         ->name('payments.receipt');
+    // The Empower hotline poster: a download that is logged (it is a static file otherwise).
+    Route::get('/account/hotline-poster', function (Request $request) {
+        ActivityLog::record('document.hotline_poster_downloaded', 'Downloaded the Compliance Hotline Poster', user: $request->user());
+
+        return response()->download(public_path('compliance hotline poster_empower.pdf'), 'compliance-hotline-poster.pdf');
+    })->name('account.hotline-poster');
     // My Account › Activity Log › Export CSV / Export PDF (the list as currently filtered).
     Route::get('/account/activity/export/{format}', AccountActivityExportController::class)
         ->whereIn('format', ['csv', 'pdf'])

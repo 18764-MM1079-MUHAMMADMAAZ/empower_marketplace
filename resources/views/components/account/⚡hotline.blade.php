@@ -221,7 +221,7 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
             <p class="text-sm font-semibold text-[#173045]">Compliance Hotline Poster</p>
             <p class="text-xs text-[#5d6e7f]">Print and post where staff can see it.</p>
         </div>
-        <a href="{{ asset('compliance%20hotline%20poster_empower.pdf') }}" download="compliance-hotline-poster.pdf"
+        <a href="{{ route('account.hotline-poster') }}"
             class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-3.5 text-[13px] font-semibold text-[#173045] hover:bg-[#f4f7fb] transition-colors">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
             Download

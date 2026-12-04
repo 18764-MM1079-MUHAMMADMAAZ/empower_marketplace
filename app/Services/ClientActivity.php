@@ -39,6 +39,7 @@ class ClientActivity
     /** event_type => type. Anything not listed here stays admin-only. */
     public const EVENTS = [
         'auth.login' => 'signin',
+        'auth.logout' => 'signin',
         'sso.empower_sso_api_login' => 'signin',
         'sso.login_completed' => 'signin',
 
@@ -52,6 +53,7 @@ class ClientActivity
         'account.devices_signed_out' => 'security',
 
         'document.downloaded' => 'documents',
+        'document.hotline_poster_downloaded' => 'documents',
         'intake_answers.downloaded' => 'documents',
         'document.approved' => 'review',
         'documents.approved' => 'review',
