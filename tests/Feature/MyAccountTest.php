@@ -455,7 +455,7 @@ class MyAccountTest extends TestCase
     public function test_adding_a_hotline_number_formats_it_and_flags_the_documents(): void
     {
         [$user, $order, $practice] = $this->client();
-        $document = GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
+        $document = GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::ComplianceEthicsManual]);
         $this->actingAs($user);
 
         Livewire::test('account.hotline')
@@ -535,7 +535,7 @@ class MyAccountTest extends TestCase
     public function test_switching_from_the_empower_hotline_to_an_own_number_and_back(): void
     {
         [$user, $order, $practice] = $this->client(practiceAttributes: ['uses_ehcp_hotline' => true, 'compliance_hotline_number' => null]);
-        $document = GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
+        $document = GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::ComplianceEthicsManual]);
         $this->actingAs($user);
 
         $component = Livewire::test('account.hotline')
@@ -593,10 +593,34 @@ class MyAccountTest extends TestCase
         $log = ActivityLog::where('event_type', 'practice.hotline_updated')->sole();
         $this->assertSame('account', ClientActivity::EVENTS[$log->event_type]);
         $this->assertStringContainsString('Empower Compliance Hotline '.Practice::EMPOWER_HOTLINE_PHONE.' → (555) 555-0100', $log->description);
-        $this->assertSame(['old' => 'Empower Compliance Hotline '.Practice::EMPOWER_HOTLINE_PHONE, 'new' => '(555) 555-0100'], $log->metadata);
+        $this->assertSame(['Empower Compliance Hotline '.Practice::EMPOWER_HOTLINE_PHONE, '(555) 555-0100'], [$log->metadata['old'], $log->metadata['new']]);
 
         Livewire::test('account.hotline')->call('useEmpowerHotline');
         $this->assertStringContainsString('(555) 555-0100 → Empower Compliance Hotline', ActivityLog::where('event_type', 'practice.hotline_updated')->latest('id')->first()->description);
+    }
+
+    public function test_only_documents_that_print_the_hotline_are_flagged_and_the_same_number_flags_nothing(): void
+    {
+        [$user, $order] = $this->client(practiceAttributes: ['uses_ehcp_hotline' => false, 'compliance_hotline_number' => '(555) 555-0100']);
+        $prints = GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::EmergencyOperationsPlan]);
+        $other = GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::HipaaSecurityManual]);
+        $this->actingAs($user);
+
+        // The same number again: nothing flagged, nothing logged.
+        Livewire::test('account.hotline')->call('edit')->set('draft', '5555550100')->call('save');
+        $this->assertFalse($prints->fresh()->is_stale);
+        $this->assertDatabaseMissing('activity_logs', ['event_type' => 'practice.hotline_updated']);
+
+        Livewire::test('account.hotline')->call('edit')->set('draft', '5555550199')->call('save');
+        $this->assertTrue($prints->fresh()->is_stale);
+        $this->assertFalse($other->fresh()->is_stale, 'This manual does not print the hotline.');
+        $this->assertSame(['Emergency Operations Plan'], ActivityLog::where('event_type', 'practice.hotline_updated')->sole()->metadata['flagged_documents']);
+
+        // The compliance team sees which document was flagged and why.
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->withoutVite()->actingAs($admin)->get(route('admin.submissions.show', $order->intakeSubmission))
+            ->assertSeeHtml('data-stale-reason')
+            ->assertSee("The practice's compliance hotline changed");
     }
 
     // --- Sign-in & Security ---

@@ -1611,6 +1611,9 @@ new class extends Component
                                         <p class="text-xs text-empower-muted" data-not-generated>Not generated yet. Review the client's answers and uploads, then choose <strong class="font-semibold">Approve for generation</strong> from Actions.</p>
                                     @endif
                                 @endif
+                                @if($document->staleReasonLabel())
+                                    <p class="mt-1 text-xs font-semibold text-[#a53b3b]" data-stale-reason>Needs regeneration: {{ $document->staleReasonLabel() }}.</p>
+                                @endif
                                 @if(! $manualUploadOnly && $document->update_requested_at)
                                     <p class="mt-1 text-xs font-semibold text-[#9a6700]" data-update-requested>The client asked for an update {{ $document->update_requested_at->diffForHumans() }}. Choose Regenerate from Actions to create a new version.</p>
                                 @endif

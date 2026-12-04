@@ -128,6 +128,18 @@ class GeneratedDocument extends Model
         $this->update(['is_stale' => true, 'stale_reason' => $reason]);
     }
 
+    /** Why this document was flagged, for the compliance team. */
+    public function staleReasonLabel(): ?string
+    {
+        return $this->is_stale ? match ($this->stale_reason) {
+            'hotline_updated' => "The practice's compliance hotline changed",
+            'practice_profile_updated' => "The practice's details changed",
+            'osha_location_updated' => 'An OSHA location changed',
+            null => null,
+            default => ucfirst(str_replace('_', ' ', $this->stale_reason)),
+        } : null;
+    }
+
     /** Can the client ask for this document to be generated again from My Account? Only when it's
      *  out of date or the last attempt failed, and never while a generation is already running. */
     public function canBeRegeneratedByClient(): bool

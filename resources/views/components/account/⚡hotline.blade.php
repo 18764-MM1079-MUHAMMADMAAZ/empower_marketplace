@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\DocumentType;
 use App\Models\ActivityLog;
 use App\Models\GeneratedDocument;
 use App\Models\Practice;
@@ -125,11 +126,17 @@ new class extends Component
 
     private function flagDocuments(Practice $practice, string $activity, string $old, string $new): void
     {
-        GeneratedDocument::whereIn('order_id', $practice->user->orders()->pluck('id'))
+        // Only the manuals that print the hotline.
+        $documents = GeneratedDocument::whereIn('order_id', $practice->user->orders()->pluck('id'))
+            ->whereIn('document_type', collect(DocumentType::cases())->filter->printsHotline()->map->value)
             ->where('is_stale', false)
-            ->update(['is_stale' => true, 'stale_reason' => 'hotline_updated']);
+            ->get();
 
-        ActivityLog::record("practice.hotline_updated", $activity, user: auth()->user(), subject: $practice, metadata: ["old" => $old, "new" => $new]);
+        $documents->each->markStale('hotline_updated');
+
+        ActivityLog::record('practice.hotline_updated', $activity, user: auth()->user(), subject: $practice, metadata: [
+            'old' => $old, 'new' => $new, 'flagged_documents' => $documents->map(fn ($d) => $d->document_type->label())->all(),
+        ]);
     }
 
     private function finish(bool $changed): void

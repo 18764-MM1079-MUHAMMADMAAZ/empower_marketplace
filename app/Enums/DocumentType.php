@@ -42,6 +42,12 @@ enum DocumentType: string
     // isAiSynthesizedReport() and GenerateComplianceDocument::synthesizeTrainingPlanReport().
     case TrainingPlanLmsEnrollment = 'training_plan_lms_enrollment';
 
+    /** The manuals whose template prints the compliance hotline (checked in storage/app/templates). */
+    public function printsHotline(): bool
+    {
+        return $this === self::ComplianceEthicsManual || $this === self::EmergencyOperationsPlan;
+    }
+
     public function label(): string
     {
         return match ($this) {
