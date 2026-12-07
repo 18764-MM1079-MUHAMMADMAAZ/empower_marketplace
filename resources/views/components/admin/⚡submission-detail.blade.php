@@ -520,24 +520,18 @@ new class extends Component
         };
     }
 
-    /** Every generated document for this submission's order, paired with whether its
-     *  custom-upload slot should be shown (only when linked to a questionnaire the
-     *  client actually uploaded, or when it has no questionnaire link at all). */
+    /** Every generated document for this submission's order. */
     #[Computed]
     public function documentsForReview(): Collection
     {
         $submission = $this->submission;
-        $uploadedTypes = $submission->intakeUploads->map(fn ($u) => $u->upload_type)->all();
         $uploadsByType = $submission->intakeUploads->keyBy(fn (IntakeUpload $u) => $u->upload_type->value);
 
         return GeneratedDocument::where('order_id', $submission->order_id)
             ->with(['reviewedBy', 'intakeUpload', 'generationApprovedBy', 'oshaLocation'])
             ->orderBy('document_type')
             ->get()
-            ->map(function (GeneratedDocument $document) use ($uploadedTypes, $uploadsByType) {
-                $linkedType = $document->document_type->linkedQuestionnaireType();
-                $document->showsCustomUploadSlot = $linkedType === null || in_array($linkedType, $uploadedTypes, true);
-
+            ->map(function (GeneratedDocument $document) use ($uploadsByType) {
                 $sourceUpload = $this->sourceUploadFor($document, $uploadsByType);
                 $document->extractionFailed = $sourceUpload?->ai_extraction_status === AiExtractionStatus::Failed;
                 $document->sourceUploadId = $sourceUpload?->id;
@@ -1541,20 +1535,6 @@ new class extends Component
             </div>
             <p class="text-xs text-empower-muted mb-4">Every document this package includes, with its current status. The AI never generates a document on its own: review the client's answers and uploads, then use each document's <strong class="font-semibold text-empower-text">Actions</strong> menu to approve it for generation. Once it's generated, check it and click Approve to release it to the client. If generation fails or takes too long, upload a custom file instead and choose which version to deliver.</p>
 
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-empower-border bg-page px-4 py-3">
-                <p class="text-sm font-semibold text-empower-text">Compliance Hotline Poster</p>
-                <a href="{{ asset('compliance%20hotline%20poster_empower.pdf') }}" download="compliance-hotline-poster.pdf"
-                    class="inline-flex items-center gap-2 rounded-lg border border-empower-border bg-white px-3 py-2 text-xs font-bold text-navy hover:bg-page transition-colors">
-                    <svg class="h-4 w-4 text-red-600" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path d="M6 2h9l5 5v15H6V2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                        <path d="M15 2v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                        <path d="M8 16h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                        <path d="M8 18h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                    </svg>
-                    Download PDF
-                </a>
-            </div>
-
             {{-- A document being generated shows its own spinner on its card (below). This note is
                  only for the client's uploaded files, which aren't tied to one card. --}}
             @if($this->submission->intakeUploads->contains(fn ($u) => in_array($u->ai_extraction_status, [AiExtractionStatus::Pending, AiExtractionStatus::Processing], true)))
@@ -1717,17 +1697,13 @@ new class extends Component
                                     </div>
                                 @endif
 
-                                @if($document->showsCustomUploadSlot)
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <input wire:model="customDocumentFiles.{{ $document->id }}" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-                                            wire:loading.attr="disabled" wire:target="customDocumentFiles.{{ $document->id }}"
-                                            class="block text-xs text-[#5c778d] file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-bold file:bg-[#0e3a61] file:text-white hover:file:bg-[#0b2e4b] cursor-pointer">
-                                        <span wire:loading wire:target="customDocumentFiles.{{ $document->id }}" class="text-xs font-semibold text-empower-muted">Uploading…</span>
-                                    </div>
-                                    @error("customDocumentFiles.{$document->id}") <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                                @elseif(! $document->hasCustomDocument())
-                                    <p class="text-xs text-empower-muted">{{ $manualUploadOnly ? 'No manual file uploaded.' : 'No custom file uploaded.' }}</p>
-                                @endif
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <input wire:model="customDocumentFiles.{{ $document->id }}" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                                        wire:loading.attr="disabled" wire:target="customDocumentFiles.{{ $document->id }}"
+                                        class="block text-xs text-[#5c778d] file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-bold file:bg-[#0e3a61] file:text-white hover:file:bg-[#0b2e4b] cursor-pointer">
+                                    <span wire:loading wire:target="customDocumentFiles.{{ $document->id }}" class="text-xs font-semibold text-empower-muted">Uploading…</span>
+                                </div>
+                                @error("customDocumentFiles.{$document->id}") <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                             </div>
                         </div>
                     </div>

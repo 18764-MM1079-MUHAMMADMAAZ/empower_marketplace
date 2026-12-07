@@ -218,16 +218,14 @@ class AdminPanelTest extends TestCase
         ]);
     }
 
-    public function test_document_review_offers_the_compliance_hotline_poster_for_every_package(): void
+    public function test_document_review_does_not_offer_the_compliance_hotline_poster(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $submission = $this->makeSubmission();
 
         $this->withoutVite()->actingAs($admin)->get(route('admin.submissions.show', $submission))
             ->assertOk()
-            ->assertSee('Compliance Hotline Poster')
-            ->assertSee('href="'.asset('compliance%20hotline%20poster_empower.pdf').'"', false)
-            ->assertSee('download="compliance-hotline-poster.pdf"', false);
+            ->assertDontSee('Compliance Hotline Poster');
     }
 
     public function test_document_review_shows_waiting_message_once_a_document_is_approved_for_generation(): void
@@ -1310,34 +1308,19 @@ class AdminPanelTest extends TestCase
         Mail::assertNotSent(ClientDocumentsApprovedMail::class);
     }
 
-    public function test_custom_upload_slot_only_shows_for_a_questionnaire_the_client_actually_uploaded(): void
+    public function test_every_ai_document_offers_a_custom_file_upload_even_without_its_questionnaire(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
-        $submission = $this->makeSubmission(IntakeSubmissionStatus::Approved);
-        IntakeUpload::factory()->create([
-            'intake_submission_id' => $submission->id,
-            'upload_type' => IntakeUploadType::ComplianceEthicsQuestionnaire,
-        ]);
-
-        $uploadedDoc = GeneratedDocument::factory()->completed()->create([
+        $submission = $this->makeSubmission(IntakeSubmissionStatus::UnderReview);
+        $document = GeneratedDocument::factory()->create([
             'order_id' => $submission->order_id,
             'document_type' => DocumentType::ComplianceEthicsManual,
-        ]);
-        $notUploadedDoc = GeneratedDocument::factory()->completed()->create([
-            'order_id' => $submission->order_id,
-            'document_type' => DocumentType::HipaaBusinessAssociateManual,
-        ]);
-        $noQuestionnaireLinkDoc = GeneratedDocument::factory()->completed()->create([
-            'order_id' => $submission->order_id,
-            'document_type' => DocumentType::EmployeeHandbookBasic,
+            'status' => DocumentStatus::Pending->value,
         ]);
 
-        $component = Livewire::actingAs($admin)->test('admin.submission-detail', ['submission' => $submission]);
-        $documents = $component->instance()->documentsForReview();
-
-        $this->assertTrue($documents->firstWhere('id', $uploadedDoc->id)->showsCustomUploadSlot);
-        $this->assertFalse($documents->firstWhere('id', $notUploadedDoc->id)->showsCustomUploadSlot);
-        $this->assertTrue($documents->firstWhere('id', $noQuestionnaireLinkDoc->id)->showsCustomUploadSlot);
+        Livewire::actingAs($admin)
+            ->test('admin.submission-detail', ['submission' => $submission])
+            ->assertSeeHtml('wire:model="customDocumentFiles.'.$document->id.'"');
     }
 
     public function test_uploaded_forms_list_shows_the_extraction_error_message_when_failed(): void
