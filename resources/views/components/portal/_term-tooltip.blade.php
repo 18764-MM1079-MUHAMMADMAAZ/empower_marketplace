@@ -19,7 +19,7 @@
             this.left = term.left;
             this.open = true;
             this.$nextTick(() => {
-                const tip = document.getElementById(@js($id)).getBoundingClientRect();
+                const tip = this.$refs.tip.getBoundingClientRect();
                 this.left = Math.max(8, Math.min(term.left, window.innerWidth - tip.width - 8));
                 if (term.bottom + 6 + tip.height > window.innerHeight - 8 && term.top - tip.height - 6 >= 8) {
                     this.top = term.top - tip.height - 6;
@@ -37,7 +37,7 @@
         x-on:blur="open = false"
         x-on:click.stop.prevent="open ? (open = false) : show()"
         class="underline decoration-dotted decoration-[#9ba9b7] underline-offset-2 cursor-help">{{ $label }}</abbr><template x-teleport="body"><span
-        id="{{ $id }}" role="tooltip" x-cloak x-show="open" x-transition.opacity.duration.100ms
+        id="{{ $id }}" role="tooltip" x-ref="tip" x-cloak x-show="open" x-transition.opacity.duration.100ms
         x-bind:style="{ top: top + 'px', left: left + 'px' }"
         x-on:click.stop.prevent=""
         class="fixed z-[70] block w-max max-w-[min(20rem,calc(100vw-1rem))] whitespace-normal rounded-md border border-[#cfd8e3] bg-white px-2.5 py-1.5 text-left text-xs font-normal normal-case leading-snug tracking-normal text-[#12304f] shadow-lg">{{ $description }}</span></template></span>

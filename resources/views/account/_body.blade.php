@@ -95,10 +95,10 @@ $sectionIcons = [
             </div>
 
             @if($twoFactorOff)
-            <div role="status" data-alert-two-factor class="flex flex-wrap items-center gap-3 rounded-xl border border-[#f3d9a4] bg-[#fff8eb] px-4 py-3.5">
-                <svg class="h-5 w-5 shrink-0 text-[#7a4a00]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M12 8v4M12 16h.01" /></svg>
-                <p class="flex-1 min-w-[16rem] text-sm text-[#5c3a00]"><strong class="font-semibold">Two-step verification is off.</strong> Turn it on to protect your practice's compliance documents.</p>
-                <button type="button" x-on:click="go('security')" class="rounded-lg bg-[#2299dd] px-4 py-2 text-sm font-semibold text-white hover:bg-[#087fa9] transition-colors">Turn on</button>
+            <div role="status" data-alert-two-factor class="flex flex-wrap items-center gap-3 rounded-xl border border-[#f3d9a4] bg-[#fff8eb] px-4 py-2.5">
+                <svg class="h-[18px] w-[18px] shrink-0 text-[#7a4a00]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M12 8v4M12 16h.01" /></svg>
+                <p class="flex-1 min-w-[14rem] text-[13px] text-[#5c3a00]"><strong class="font-semibold">Two-step verification is off.</strong> Turn it on to protect your practice's compliance documents.</p>
+                <button type="button" x-on:click="go('security')" class="rounded-lg bg-[#2299dd] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-[#087fa9] transition-colors">Turn on</button>
             </div>
             @endif
 

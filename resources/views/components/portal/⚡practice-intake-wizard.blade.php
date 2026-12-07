@@ -1797,7 +1797,7 @@ new class extends Component
         return trim(view('components.portal._term-tooltip', [
             'label' => $label,
             'description' => $description,
-            'id' => 'term-tip-'.Str::lower(Str::random(8)),
+            'id' => 'term-tip-'.substr(md5($label.'|'.$description), 0, 10),
         ])->render());
     }
 
