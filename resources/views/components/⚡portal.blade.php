@@ -1412,49 +1412,6 @@ new class extends Component
     }
 
     /**
-     * "Request update" on an outdated document. The AI only runs when an admin approves it, so
-     * this flags the document for the compliance team (shown on the submission page) and tells
-     * them; they choose Regenerate there.
-     */
-    public function requestDocumentUpdate(int $documentId): void
-    {
-        abort_unless(auth()->check(), 403);
-
-        $document = GeneratedDocument::with(['order.intakeSubmission'])->findOrFail($documentId);
-
-        abort_unless($document->order_id === $this->dashboardOrderId, 403);
-
-        if ($document->update_requested_at !== null) {
-            return;
-        }
-
-        $document->update(['update_requested_at' => now(), 'update_requested_by' => auth()->id()]);
-
-        $label = $document->document_type->label();
-        ActivityLog::record(
-            'document.update_requested',
-            "The client asked for an updated {$label}.",
-            user: auth()->user(),
-            order: $document->order,
-            subject: $document,
-        );
-
-        $submission = $document->order->intakeSubmission;
-        Notification::send(
-            User::where('role', UserRole::Admin)->get(),
-            new ClientNotification(
-                'Document update requested',
-                auth()->user()->name." asked for an updated {$label}.",
-                $submission ? route('admin.submissions.show', $submission) : route('admin.documents'),
-            ),
-        );
-
-        $this->dispatch('toast', message: 'Update requested. Our compliance team will prepare a new version and let you know.', type: 'success');
-
-        unset($this->generatedDocuments, $this->expectedDocuments);
-    }
-
-    /**
      * Lets the client send one more document for AI review from the Dashboard once their
      * submission is already approved — their practice basics/team/answers don't need to change,
      * so this skips reopening the whole intake wizard. Mirrors the wizard's own upload handling:
@@ -2948,35 +2905,6 @@ new class extends Component
         $this->justSubmitted = false;
     }
 
-    /** Toggles one "What's next" dashboard checklist item — clicking its circle marks it done,
-     *  clicking again un-marks it, matching the checklist's own click-to-toggle behavior. */
-    public function toggleNextStep(string $key): void
-    {
-        $practice = $this->practice;
-
-        if (! $practice) {
-            return;
-        }
-
-        $steps = $practice->dashboard_next_steps ?? [];
-        $steps = in_array($key, $steps, true) ? array_values(array_diff($steps, [$key])) : [...$steps, $key];
-        $practice->update(['dashboard_next_steps' => $steps]);
-        unset($this->practice);
-    }
-
-    /** Marks one "What's next" item done — used by its action button (download/copy/etc.), which
-     *  only ever marks done, never un-marks (that's toggleNextStep()'s job via the checkbox). */
-    public function markNextStepDone(string $key): void
-    {
-        $practice = $this->practice;
-        $steps = $practice?->dashboard_next_steps ?? [];
-
-        if ($practice && ! in_array($key, $steps, true)) {
-            $practice->update(['dashboard_next_steps' => [...$steps, $key]]);
-            unset($this->practice);
-        }
-    }
-
     public function replyToReviewerQuestion(int $questionId): void
     {
         $reply = trim(strip_tags($this->reviewerReplyText[$questionId] ?? ''));
@@ -3047,7 +2975,7 @@ $progressPct = match (true) {
 };
 @endphp
 
-<div class="space-y-4 xl:space-y-0 xl:grid xl:grid-cols-[1fr_320px] xl:gap-6 xl:items-start">
+<div class="space-y-4 {{ $step === 5 ? 'mx-auto w-full max-w-[87.5rem]' : 'xl:space-y-0 xl:grid xl:grid-cols-[1fr_320px] xl:gap-6 xl:items-start' }}">
 
     {{-- ── Portal preview hero ── --}}
     @php
@@ -3068,6 +2996,7 @@ $progressPct = match (true) {
     the main content — same container, same margins, just a second track — and sticks in place
     as that (taller) main column scrolls. Below xl there isn't room for a second column, so it
     stays exactly as it's always been: a static banner at the top of the page. --}}
+    @if($step !== 5)
     <div class="rounded-[1.25rem] p-4 sm:p-4 xl:col-start-2 xl:row-start-1 xl:sticky xl:top-24"
         style="background: radial-gradient(circle at top right, rgba(118,200,192,0.2), transparent 32%), linear-gradient(145deg, #12304f 0%, #1c416a 100%);">
         <div class="flex flex-col lg:flex-row xl:flex-col lg:items-center xl:items-stretch gap-5">
@@ -3120,6 +3049,7 @@ $progressPct = match (true) {
         @endif
     </div>
 </div>
+@endif
 
 {{-- ── Main column (everything but the hero) — its own track in the xl grid above ── --}}
 <div class="xl:col-start-1 xl:row-start-1 min-w-0 space-y-4">
@@ -3283,20 +3213,12 @@ $progressPct = match (true) {
                             auth()->user()->practice?->billable_providers_count }} billable provider{{
                             auth()->user()->practice?->billable_providers_count === 1 ? '' : 's' }}</p>
                     </div>
-                    @if(auth()->user()->practice?->source_system)
-                    <a href="{{ route('orders.order-form', $order) }}" target="_blank" rel="noopener"
-                        class="inline-flex items-center gap-1.5 rounded-full bg-[#edf6ff] px-3 py-1 text-xs font-bold text-[#0b5ea8] hover:bg-[#e2f0ff] transition-colors">
-                        <span aria-hidden="true">↓</span> Order form
-                    </a>
-                    @else
                     <span
                         class="inline-flex items-center gap-1.5 rounded-full bg-[#e6f6ef] px-3 py-1 text-xs font-bold text-[#117a51]">
                         <span aria-hidden="true">&#10003;</span> Linked
                     </span>
-                    @endif
                 </div>
                 @endforeach
-                @include('components.portal._lms-order-cta', ['orders' => $this->batchOrders])
             </section>
             <aside class="flex flex-col justify-between bg-[#f2f8fd] border border-[#d4e5f1] rounded-[1.25rem] p-5">
                 <div>
@@ -4847,37 +4769,6 @@ $progressPct = match (true) {
             confirmCancel(orderId, message) { this.confirmCancelOrderId = orderId; this.confirmCancelMessage = message; },
         }">
     <div class="space-y-4">
-        <div class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
-            <p class="text-xs font-extrabold uppercase tracking-widest text-[#5d6e7f] mb-1">Step 5</p>
-            <h2 class="text-lg font-semibold text-[#12304f] mb-1">Dashboard</h2>
-            <p class="text-sm text-[#5d6e7f] mb-5">Your history, payments and generated documents for
-                {{ $this->practice?->name ?: 'your practice' }}.</p>
-
-            @php
-            $dashOrderForCards = $this->currentOrder;
-            $invoiceLabel = $dashOrderForCards?->billing_cycle === \App\Enums\BillingCycle::Annual ? 'Invoice / Year' :
-            'Invoice / Month';
-            $invoiceAmount = (float) ($dashOrderForCards?->original_price ?? 0);
-            @endphp
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div class="rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-4 py-3">
-                    <p class="text-[10px] font-extrabold uppercase tracking-wide text-[#8592a1] mb-1">Package</p>
-                    <p class="text-base font-bold text-[#173045]">{{ $dashOrderForCards?->package?->name ?? '—' }}</p>
-                </div>
-                <div class="rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-4 py-3">
-                    <p class="text-[10px] font-extrabold uppercase tracking-wide text-[#8592a1] mb-1">{{ $invoiceLabel
-                        }}</p>
-                    <p class="text-base font-bold text-[#173045]">${{ number_format($invoiceAmount, $invoiceAmount ==
-                        floor($invoiceAmount) ? 0 : 2) }}</p>
-                </div>
-                <div class="rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-4 py-3">
-                    <p class="text-[10px] font-extrabold uppercase tracking-wide text-[#8592a1] mb-1">Renews</p>
-                    <p class="text-base font-bold text-[#173045]">{{ $dashOrderForCards?->next_bill_date?->format('M j,
-                        Y') ?? '—' }}</p>
-                </div>
-            </div>
-        </div>
-
         @php $dashOrder = $this->currentOrder; @endphp
         @if($dashOrder && ! $dashOrder->blockedFromAiGeneration() && $dashOrder->payment_status ===
         PaymentStatus::Trialing)
@@ -5041,438 +4932,8 @@ $progressPct = match (true) {
         </div>
         @endif
 
-        {{-- What's next --}}
-        @if($dashOrder)
-        @php
-        $nextStepsIsPro = (bool) $dashOrder->package?->includesWorkflowQuestionnaire();
-        $nextStepsApprovedAt = $dashOrder->intakeSubmission?->reviewed_at ?? now();
-        $nextReviewDate = $nextStepsApprovedAt->copy()->addYear();
-        while ($nextReviewDate->isWeekend()) {
-        $nextReviewDate->addDay();
-        }
-
-        $nextSteps = [
-        ['key' => 'dl', 'title' => 'Download your documents', 'desc' => 'Save a copy of each manual for your records.',
-        'action' => 'Download all'],
-        ['key' => 'share', 'title' => 'Share the policies with your staff', 'desc' => 'We\'ve drafted a short email you
-        can paste and send to everyone.', 'action' => 'Copy email'],
-        ['key' => 'sign', 'title' => 'Collect staff sign-offs', 'desc' => 'Each staff member confirms they\'ve read and
-        understood the policies.', 'action' => 'Download sign-off form'],
-        ['key' => 'train', 'title' => 'Assign HIPAA and compliance training', 'desc' => $nextStepsIsPro ? 'Enroll every
-        staff member in the Empower training platform.' : 'Take every staff member through your reviewed training
-        materials.', 'action' => $nextStepsIsPro ? 'Open training' : 'Download training checklist'],
-        ['key' => 'review', 'title' => 'Schedule your annual policy review', 'desc' => "Put
-        {$nextReviewDate->format('D, M j')}, {$nextReviewDate->year} on your calendar to review and update your
-        program.", 'action' => 'Add to calendar'],
-        ];
-
-        $nextStepsDone = $this->practice?->dashboard_next_steps ?? [];
-        $nextStepsDoneCount = collect($nextSteps)->pluck('key')->filter(fn($k) => in_array($k, $nextStepsDone,
-        true))->count();
-        $nextStepsAllDone = $nextStepsDoneCount === count($nextSteps);
-
-        $nextStepsPracticeName = $this->practice?->name ?: 'our practice';
-        $nextStepsDocLabels = $this->expectedDocuments->pluck('type')->unique()->map(fn($t) => $t->label());
-        $nextStepsReadyUrls = $this->expectedDocuments
-        ->filter(fn($row) => $row['document']?->isReady())
-        ->map(fn($row) => route('documents.download', $row['document']))
-        ->values();
-
-        $nextStepsContactName = $this->practice?->compliance_officer_name ?: auth()->user()->name;
-        $nextStepsContactEmail = $this->practice?->compliance_officer_email ?: auth()->user()->email;
-        $nextStepsShareBy = now()->addDays(14);
-        $nextStepsShareEmail = "Subject: Our updated compliance and HIPAA policies\n\nHi
-        team,\n\n{$nextStepsPracticeName}
-        has updated its compliance program with Empower. Please read the attached documents:\n"
-        .$nextStepsDocLabels->map(fn($d) => "- {$d}")->implode("\n")
-        ."\n\nBy {$nextStepsShareBy->format('D, M j')}, please sign and return the acknowledgment form to confirm
-        you've read them.\n\nQuestions? Contact {$nextStepsContactName}".($nextStepsContactEmail ?
-        " ({$nextStepsContactEmail})" : '').".\n\nThank you,\n".auth()->user()->name;
-
-        $nextStepsSignOffDocs = $nextStepsDocLabels->reject(fn($d) => str_contains(strtolower($d), 'report'));
-        $nextStepsHasHotline = (bool) ($this->practice?->compliance_hotline_number ||
-        $this->practice?->uses_ehcp_hotline);
-        $nextStepsSignOffText = "POLICY ACKNOWLEDGMENT — {$nextStepsPracticeName}\n\nI confirm that I have received,
-        read and understood:\n"
-        .$nextStepsSignOffDocs->map(fn($d) => " [ ] {$d}")->implode("\n")
-        ."\n\nI agree to follow these policies and to report compliance concerns to
-        {$nextStepsContactName}".($nextStepsHasHotline ? ' or through the compliance hotline' : '').".\n\nName:
-        ______________________ Title: ______________________\n\nSignature: __________________ Date:
-        _______________\n";
-
-        $nextStepsTrainingText = "STAFF TRAINING CHECKLIST — {$nextStepsPracticeName}\n\nFor each staff member, record
-        the date they completed:\n [ ] HIPAA Privacy training\n [ ] HIPAA Security training\n [ ] Compliance & Ethics
-        program overview\n [ ] How to report a concern (hotline)\n\nRepeat at least once a year and when policies
-        change.\n";
-
-        $nextStepsIcsEnd = $nextReviewDate->copy()->addDay();
-        $nextStepsIcsText = implode("\r\n", [
-        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Empower//Compliance//EN', 'BEGIN:VEVENT',
-        'UID:'.(string) \Illuminate\Support\Str::ulid().'@empower',
-        'DTSTAMP:'.now()->format('Ymd\THis\Z'),
-        'DTSTART;VALUE=DATE:'.$nextReviewDate->format('Ymd'),
-        'DTEND;VALUE=DATE:'.$nextStepsIcsEnd->format('Ymd'),
-        'SUMMARY:Annual compliance policy review — '.$nextStepsPracticeName,
-        'DESCRIPTION:Review and update your Compliance & Ethics\, HIPAA Privacy and HIPAA Security documents with
-        Empower.',
-        'END:VEVENT', 'END:VCALENDAR',
-        ]);
-        @endphp
-        <div class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
-            <div class="flex justify-between items-start gap-3">
-                <div>
-                    <h3 class="text-base font-bold text-[#12304f] mb-0.5">What's next</h3>
-                    <p class="text-xs text-[#5d6e7f]">Put your new compliance program to work.</p>
-                </div>
-                <span
-                    class="inline-flex items-center rounded-full bg-[#e6f6ef] px-2.5 py-1 text-xs font-bold text-[#1f9d6b] whitespace-nowrap">{{
-                    $nextStepsDoneCount }} of {{ count($nextSteps) }} done</span>
-            </div>
-
-            <div class="h-1.5 rounded-full bg-[#e3eef6] mt-3 mb-1.5 overflow-hidden">
-                <div class="h-full rounded-full bg-[#1f9d6b] transition-all duration-500"
-                    style="width: {{ $nextStepsDoneCount / count($nextSteps) * 100 }}%"></div>
-            </div>
-
-            @if($nextStepsAllDone)
-            <p class="flex items-center gap-2 text-sm text-[#135f41] mt-2.5">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="text-[#1f9d6b] flex-shrink-0">
-                    <path d="M5 13l4 4 10-10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
-                        stroke-linejoin="round" />
-                </svg>
-                You're all set for this year. We'll remind you before your annual review.
-            </p>
-            @else
-            <ul class="divide-y divide-[#eef2f6]">
-                @foreach($nextSteps as $step)
-                @php $nextStepDone = in_array($step['key'], $nextStepsDone, true); @endphp
-                <li class="flex items-center gap-3 py-3">
-                    <button type="button" wire:click="toggleNextStep('{{ $step['key'] }}')"
-                        wire:target="toggleNextStep('{{ $step['key'] }}')"
-                        aria-pressed="{{ $nextStepDone ? 'true' : 'false' }}"
-                        aria-label="{{ $nextStepDone ? 'Mark as not done' : 'Mark as done' }}: {{ $step['title'] }}"
-                        class="h-6 w-6 flex-shrink-0 rounded-full border-2 flex items-center justify-center transition-colors
-                            {{ $nextStepDone ? 'bg-[#1f9d6b] border-[#1f9d6b] text-white' : 'border-[#cfdbe6] text-transparent hover:border-[#1f9d6b]' }}">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-                            <path d="M5 13l4 4 10-10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
-                                stroke-linejoin="round" />
-                        </svg>
-                    </button>
-                    <div class="flex-1 min-w-0">
-                        <span
-                            class="block text-sm font-bold {{ $nextStepDone ? 'text-[#5d6e7f] line-through decoration-[#9fb3c4]' : 'text-[#173045]' }}">{{
-                            $step['title'] }}</span>
-                        <span class="block text-xs text-[#5d6e7f] mt-0.5">{{ $step['desc'] }}</span>
-                    </div>
-
-                    @if($step['key'] === 'dl')
-                    <button type="button" x-data="{ urls: @js($nextStepsReadyUrls) }"
-                        x-on:click="urls.forEach(u => window.open(u, '_blank')); $wire.markNextStepDone('dl')"
-                        class="flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-xs font-bold text-[#173045] hover:bg-[#f4f7fb] transition-colors">Download
-                        all</button>
-                    @elseif($step['key'] === 'share')
-                    <button type="button"
-                        x-on:click="navigator.clipboard.writeText(@js($nextStepsShareEmail)); $dispatch('toast', { message: 'Email copied. Paste it into a new message to your staff.', type: 'success' }); $wire.markNextStepDone('share')"
-                        class="flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-xs font-bold text-[#173045] hover:bg-[#f4f7fb] transition-colors">Copy
-                        email</button>
-                    @elseif($step['key'] === 'sign')
-                    <button type="button"
-                        x-on:click="window.empowerDownloadText(@js(\Illuminate\Support\Str::slug($nextStepsPracticeName.' policy acknowledgment form').'.txt'), @js($nextStepsSignOffText)); $wire.markNextStepDone('sign')"
-                        class="flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-xs font-bold text-[#173045] hover:bg-[#f4f7fb] transition-colors">Download
-                        sign-off form</button>
-                    @elseif($step['key'] === 'train')
-                    <button type="button" @if($nextStepsIsPro)
-                        x-on:click="$dispatch('toast', { message: 'In the live portal this opens the Empower training platform.', type: 'success' }); $wire.markNextStepDone('train')"
-                        @else
-                        x-on:click="window.empowerDownloadText(@js(\Illuminate\Support\Str::slug($nextStepsPracticeName.' training checklist').'.txt'), @js($nextStepsTrainingText)); $wire.markNextStepDone('train')"
-                        @endif
-                        class="flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-xs font-bold text-[#173045] hover:bg-[#f4f7fb] transition-colors">{{
-                        $step['action'] }}</button>
-                    @elseif($step['key'] === 'review')
-                    <button type="button"
-                        x-on:click="window.empowerDownloadText('Annual_compliance_review.ics', @js($nextStepsIcsText), 'text/calendar'); $wire.markNextStepDone('review')"
-                        class="flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-xs font-bold text-[#173045] hover:bg-[#f4f7fb] transition-colors">Add
-                        to calendar</button>
-                    @endif
-                </li>
-                @endforeach
-            </ul>
-            @endif
-        </div>
-        @endif
-
-        {{-- Tabs --}}
-        <div
-            class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] overflow-hidden">
-            <div class="flex gap-1 border-b border-[#eef2f6] px-2">
-                @foreach(['documents' => 'Documents', 'payments' => 'Payments', 'profile' => 'Practice Profile',
-                'history' => 'History'] as $tabKey => $tabLabel)
-                <button wire:click="$set('dashboardTab', '{{ $tabKey }}')"
-                    wire:target="$set('dashboardTab', '{{ $tabKey }}')" wire:loading.attr="disabled"
-                    wire:target="$set('dashboardTab', '{{ $tabKey }}')"
-                    class="px-4 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors {{ $dashboardTab === $tabKey ? 'border-[#12304f] text-[#12304f]' : 'border-transparent text-[#5d6e7f] hover:text-[#12304f]' }}">
-                    <span wire:loading.remove wire:target="$set('dashboardTab', '{{ $tabKey }}')">{{ $tabLabel }}</span>
-                    <span wire:loading wire:target="$set('dashboardTab', '{{ $tabKey }}')">
-                        <x-spinner class="h-3.5 w-3.5" />
-                    </span>
-                </button>
-                @endforeach
-            </div>
-
-            <div class="p-5 space-y-5">
-                @if($dashboardTab === 'documents')
-                @if($this->userOrders->count() > 1)
-                <div class="flex flex-wrap gap-2">
-                    @foreach($this->userOrders as $order)
-                    <button type="button" wire:click="switchOrder({{ $order->id }})"
-                        wire:target="switchOrder({{ $order->id }})" wire:loading.attr="disabled"
-                        wire:target="switchOrder({{ $order->id }})"
-                        class="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors {{ $this->dashboardOrderId === $order->id ? 'bg-navy text-white' : 'bg-white border border-empower-border text-empower-muted hover:border-navy/40' }}">
-                        <span wire:loading.remove wire:target="switchOrder({{ $order->id }})">{{ $order->package?->name
-                            }}</span>
-                        <span wire:loading wire:target="switchOrder({{ $order->id }})">
-                            <x-spinner class="h-3 w-3" />
-                        </span>
-                    </button>
-                    @endforeach
-                </div>
-                @endif
-
-                <div>
-                    <div class="divide-y divide-[#eef2f6] border border-[#eef2f6] rounded-xl">
-                        @foreach($this->expectedDocuments as $row)
-                        @php
-                        $type = $row['type'];
-                        $location = $row['location'];
-                        $doc = $row['document'];
-                        $sourceUpload = $row['sourceUpload'] ?? null;
-                        $title = ($sourceUpload &&
-                        isset(self::POLISHED_UPLOAD_DOCUMENT_TITLES[$sourceUpload->document_category]))
-                        ? self::POLISHED_UPLOAD_DOCUMENT_TITLES[$sourceUpload->document_category]
-                        : $type->label().($location ? ' — '.$location->name : '').($sourceUpload ? ' —
-                        '.$sourceUpload->original_filename : '');
-                        [$badgeClass, $badgeLabel] = match(true) {
-                        // Uploaded by Empower's team rather than generated: never "Generating" or "Failed".
-                        ! $doc && $type->isManualUploadOnly() => ['bg-[#edf2f7] text-[#5d6e7f]', 'In Review'],
-                        ! $doc => ['bg-[#fff3cd] text-[#9a6700]', 'Generating'],
-                        (bool) $doc->is_stale => ['bg-[#fde2e2] text-[#a53b3b]', 'Outdated'],
-                        $doc->isReady() => ['bg-[#d7f3ea] text-[#117a51]', 'Current'],
-                        $doc->wasRevoked() => ['bg-[#fde8cc] text-[#9a5b0f]', 'Updated'],
-                        $type->isManualUploadOnly() => ['bg-[#edf2f7] text-[#5d6e7f]', 'In Review'],
-                        $doc->status === DocumentStatus::Failed => ['bg-[#fde2e2] text-[#a53b3b]', 'Failed'],
-                        $doc->status === DocumentStatus::Completed => ['bg-[#edf2f7] text-[#5d6e7f]', 'Pending Review'],
-                        default => ['bg-[#fff3cd] text-[#9a6700]', 'Generating'],
-                        };
-                        @endphp
-                        <div class="flex items-center gap-3 px-4 py-3">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                                class="text-[#1a7aad] flex-shrink-0">
-                                <path d="M6 2h9l5 5v15H6V2z" stroke="currentColor" stroke-width="1.6"
-                                    stroke-linejoin="round" />
-                                <path d="M15 2v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                            </svg>
-                            <div class="flex-1 min-w-0">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <p class="text-sm font-semibold text-[#173045] truncate">{{ $title }}</p>
-                                    <span
-                                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[0.6rem] font-extrabold uppercase tracking-wider {{ $badgeClass }}">{{
-                                        $badgeLabel }}</span>
-                                </div>
-                                @if($doc?->generated_at)
-                                <p class="text-xs text-[#5d6e7f]">
-                                    {{ $doc->is_stale ? 'Last generated' : 'Generated' }} {{
-                                    $doc->generated_at->format('M j, Y')
-                                    }}{{ $doc->is_stale ? ' — details changed since.' : ($doc->wasRevoked() ? ' — pulled
-                                    back for
-                                    changes, check back soon.' : '') }}
-                                </p>
-                                @else
-                                <p class="text-xs text-[#5d6e7f]">We'll notify you once this is ready.</p>
-                                @endif
-                            </div>
-                            <div class="flex gap-2 flex-shrink-0">
-                                @if($doc?->is_stale && $doc->update_requested_at)
-                                <span class="text-xs font-semibold rounded bg-[#fff3cd] text-[#9a6700] px-3 py-1.5" data-update-requested>
-                                    Update requested
-                                </span>
-                                @elseif($doc?->is_stale)
-                                {{-- The AI runs only when the compliance team approves it: this asks them to. --}}
-                                <button wire:click="requestDocumentUpdate({{ $doc->id }})"
-                                    wire:confirm="Ask our compliance team for an updated version of this document, with your latest details?"
-                                    wire:target="requestDocumentUpdate({{ $doc->id }})" wire:loading.attr="disabled"
-                                    class="text-xs font-bold rounded bg-[#12304f] text-white px-3 py-1.5 hover:bg-[#0a2037] transition-colors">
-                                    <span wire:loading.remove
-                                        wire:target="requestDocumentUpdate({{ $doc->id }})">Request update</span>
-                                    <span wire:loading.inline-flex wire:target="requestDocumentUpdate({{ $doc->id }})"
-                                        class="inline-flex items-center gap-1.5">
-                                        <x-spinner class="h-3.5 w-3.5" /> Sending…
-                                    </span>
-                                </button>
-                                @elseif($doc?->isReady() && $doc->delivery_source ===
-                                \App\Enums\DocumentDeliverySource::Custom)
-                                <a href="{{ route('documents.download', $doc) }}"
-                                    class="text-xs font-bold rounded border border-[#dbe4ee] text-[#173045] px-3 py-1.5 hover:bg-[#f4f7fb] transition-colors">
-                                    Download
-                                </a>
-                                @elseif($doc?->isReady() && $doc->pdf_storage_path)
-                                <a href="{{ route('documents.download', $doc) }}"
-                                    class="text-xs font-bold rounded border border-[#dbe4ee] text-[#173045] px-3 py-1.5 hover:bg-[#f4f7fb] transition-colors">
-                                    Download
-                                </a>
-                                @elseif($doc?->isReady() && $doc->docx_storage_path)
-                                <a href="{{ route('documents.download', $doc) }}?format=docx"
-                                    class="text-xs font-bold rounded border border-[#dbe4ee] text-[#173045] px-3 py-1.5 hover:bg-[#f4f7fb] transition-colors">
-                                    Download
-                                </a>
-                                @endif
-                            </div>
-                        </div>
-                        @endforeach
-
-                        @if($this->currentOrder?->intakeSubmission?->status === IntakeSubmissionStatus::Approved)
-                        <div class="flex items-center gap-3 px-4 py-3">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                                class="text-[#1a7aad] flex-shrink-0">
-                                <path d="M6 2h9l5 5v15H6V2z" stroke="currentColor" stroke-width="1.6"
-                                    stroke-linejoin="round" />
-                                <path d="M15 2v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                            </svg>
-                            <p class="flex-1 text-sm font-semibold text-[#173045]">Compliance Hotline Poster</p>
-                            <a href="{{ asset('compliance%20hotline%20poster_empower.pdf') }}"
-                                download="compliance-hotline-poster.pdf"
-                                class="inline-flex items-center gap-2 flex-shrink-0 rounded-lg border border-[#dbe4ee] bg-white px-3 py-1.5 text-xs font-bold text-[#173045] hover:bg-[#f4f7fb] transition-colors">
-                                <svg class="h-4 w-4 text-red-600" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <path d="M6 2h9l5 5v15H6V2Z" stroke="currentColor" stroke-width="1.6"
-                                        stroke-linejoin="round" />
-                                    <path d="M15 2v5h5" stroke="currentColor" stroke-width="1.6"
-                                        stroke-linejoin="round" />
-                                    <path d="M8 16h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                                    <path d="M8 18h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                                </svg>
-                                Download PDF
-                            </a>
-                        </div>
-                        @endif
-
-                        @if($this->primarySubmission)
-                        <div class="flex items-center gap-3 px-4 py-3">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                                class="text-[#8592a1] flex-shrink-0">
-                                <path d="M6 2h9l5 5v15H6V2z" stroke="currentColor" stroke-width="1.6"
-                                    stroke-linejoin="round" />
-                                <path d="M15 2v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                            </svg>
-                            <p class="flex-1 text-sm font-semibold text-[#173045]">Your intake answers</p>
-                            <a href="{{ route('intake-submissions.answers', $this->primarySubmission) }}"
-                                class="text-xs font-bold rounded border border-[#dbe4ee] text-[#173045] px-3 py-1.5 hover:bg-[#f4f7fb] transition-colors flex-shrink-0">Download</a>
-                        </div>
-                        @endif
-                    </div>
-
-                    <p class="text-xs text-[#5d6e7f] mt-2">For any queries, <a
-                            href="{{ route('contact', ['package' => $this->currentOrder?->package?->slug]) }}"
-                            wire:navigate class="font-semibold text-[#1a7aad] hover:underline">contact us</a>.</p>
-                </div>
-                @elseif($dashboardTab === 'payments')
-                <div>
-                    <div class="divide-y divide-[#eef2f6] border border-[#eef2f6] rounded-xl">
-                        @forelse($this->userOrders as $order)
-                        @php $amountPaid = (float) $order->amount_paid; @endphp
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <p class="text-sm font-semibold text-[#173045]">
-                                {{ $order->paid_at?->format('M j, Y') }} &middot; Initial payment{{
-                                $order->card_last_four ? " (card ending {$order->card_last_four})" : '' }}
-                            </p>
-                            <div class="flex items-center gap-2 flex-shrink-0">
-                                <span class="text-sm font-semibold text-[#173045]">${{ number_format($amountPaid,
-                                    $amountPaid == floor($amountPaid) ? 0 : 2) }}</span>
-                                <span
-                                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[0.6rem] font-extrabold uppercase tracking-wider bg-[#d7f3ea] text-[#117a51]">Paid</span>
-                                <a href="{{ route('orders.receipt', $order) }}" target="_blank"
-                                    class="text-xs font-bold text-[#1a7aad] hover:underline">View Receipt</a>
-                            </div>
-                        </div>
-                        @if($order->next_bill_date && $order->payment_status === PaymentStatus::Paid)
-                        @php $nextAmount = (float) ($order->original_price ?? $order->amount_paid); @endphp
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <p class="text-sm font-semibold text-[#173045]">
-                                {{ $order->next_bill_date->format('M j, Y') }} &middot; Next {{
-                                $order->billing_cycle?->period() ?? 'monthly' }} charge
-                            </p>
-                            <div class="flex items-center gap-2 flex-shrink-0">
-                                <span class="text-sm font-semibold text-[#173045]">${{ number_format($nextAmount,
-                                    $nextAmount == floor($nextAmount) ? 0 : 2) }}</span>
-                                <span
-                                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[0.6rem] font-extrabold uppercase tracking-wider bg-[#edf2f7] text-[#5d6e7f]">Scheduled</span>
-                            </div>
-                        </div>
-                        @endif
-                        @empty
-                        <p class="text-sm text-[#5d6e7f] italic px-4 py-3">No purchases yet.</p>
-                        @endforelse
-                    </div>
-
-                    <p class="text-xs text-[#5d6e7f] mt-3">Want another compliance package for this practice? <a
-                            href="{{ route('home') }}#pricing" class="font-semibold text-[#1a7aad] hover:underline">View
-                            all packages &rarr;</a></p>
-                </div>
-                @elseif($dashboardTab === 'profile')
-                <div>
-                    <div class="divide-y divide-[#eef2f6] border border-[#eef2f6] rounded-xl">
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <span class="text-sm text-[#5d6e7f]">Practice</span>
-                            <span class="text-sm font-semibold text-[#173045] text-right">{{ $this->practice?->name ?:
-                                '—' }}</span>
-                        </div>
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <span class="text-sm text-[#5d6e7f]">Specialty</span>
-                            <span class="text-sm font-semibold text-[#173045] text-right">{{ $this->practice?->specialty
-                                ?: '—' }}</span>
-                        </div>
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <span class="text-sm text-[#5d6e7f]">Billable providers</span>
-                            <span class="text-sm font-semibold text-[#173045] text-right">{{
-                                $this->practice?->billable_providers_count ?? '—' }}</span>
-                        </div>
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <span class="text-sm text-[#5d6e7f]">Address</span>
-                            <span class="text-sm font-semibold text-[#173045] text-right">{{ $this->practice?->address
-                                ?: '—' }}</span>
-                        </div>
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <span class="text-sm text-[#5d6e7f]">Account</span>
-                            <span class="text-sm font-semibold text-[#173045] text-right">{{ auth()->user()->name }}
-                                &middot; {{ auth()->user()->email }}</span>
-                        </div>
-                    </div>
-                    <div class="flex justify-end mt-4">
-                        <button wire:click="editProfile" wire:target="editProfile" wire:loading.attr="disabled"
-                            class="inline-flex items-center gap-1 rounded bg-[#12304f] px-5 py-2 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors">
-                            <span wire:loading.remove wire:target="editProfile">Edit intake answers</span>
-                            <span wire:loading.inline-flex wire:target="editProfile"
-                                class="inline-flex items-center gap-1.5">
-                                <x-spinner class="h-3.5 w-3.5" /> Loading…
-                            </span>
-                        </button>
-                    </div>
-                </div>
-                @else
-                <div>
-                    <div class="divide-y divide-[#eef2f6] border border-[#eef2f6] rounded-xl">
-                        @forelse($this->activityLog as $log)
-                        <div class="flex items-center justify-between gap-3 px-4 py-3">
-                            <p class="text-sm font-semibold text-[#173045]">{{ $log->description }}</p>
-                            <p class="text-xs text-[#5d6e7f] flex-shrink-0">{{ $log->created_at->format('M j, g:ia') }}
-                            </p>
-                        </div>
-                        @empty
-                        <p class="text-sm text-[#5d6e7f] italic px-4 py-3">No activity yet.</p>
-                        @endforelse
-                    </div>
-                </div>
-                @endif
-            </div>
-        </div>
+        {{-- My Account is the dashboard: the same sections and side menu, documents and plan included. --}}
+        @include('account._body', ['embedded' => true])
 
         {{-- No "Back to Review": once approved the intake steps are closed. --}}
     </div>

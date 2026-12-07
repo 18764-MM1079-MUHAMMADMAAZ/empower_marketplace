@@ -65,10 +65,10 @@ class LmsOrderConfirmationButtonTest extends TestCase
             ->assertSee('Upgrade to Professional, Advanced or Complete to unlock training.');
     }
 
-    public function test_a_talkehr_order_form_confirmation_shows_the_button_too(): void
+    public function test_a_talkehr_subscription_confirmation_has_no_go_to_lms_button(): void
     {
         $this->paidStep1('complete', ['payment_status' => PaymentStatus::ExternallyBilled, 'amount_paid' => 0], ['source_system' => 'talkehr'])
             ->assertSee('Your subscription is connected')
-            ->assertSeeHtml('data-order-lms="open"');
+            ->assertDontSeeHtml('data-order-lms');
     }
 }

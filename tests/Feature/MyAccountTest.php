@@ -9,6 +9,7 @@ use App\Enums\IntakeSubmissionStatus;
 use App\Enums\PackageTier;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
+use App\Jobs\GenerateComplianceDocument;
 use App\Models\ActivityLog;
 use App\Models\GeneratedDocument;
 use App\Models\IntakeSubmission;
@@ -20,6 +21,7 @@ use App\Models\ReviewerQuestion;
 use App\Models\User;
 use App\Services\ClientActivity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -100,6 +102,139 @@ class MyAccountTest extends TestCase
         $this->get(route('intake-submissions.answers', $order->intakeSubmission))->assertForbidden();
         $this->get(route('orders.receipt', $order))->assertForbidden();
         $this->get(route('orders.order-form', $order))->assertForbidden();
+    }
+
+    public function test_partner_plan_shows_an_order_form_download_but_card_clients_do_not(): void
+    {
+        [$user, $order] = $this->partnerClient();
+        $this->actingAs($user)->withoutVite()->get(route('account'))
+            ->assertSee('data-order-form', false)
+            ->assertSee(route('orders.order-form', $order), false)
+            ->assertSee('data-invoice-amount', false)
+            ->assertSee('/ month invoice');
+
+        [$cardUser] = $this->client();
+        $this->actingAs($cardUser)->withoutVite()->get(route('account'))
+            ->assertDontSee('data-order-form', false);
+    }
+
+    // --- What's next ---
+
+    public function test_whats_next_shows_after_the_overview_with_zero_of_five_done(): void
+    {
+        [$user] = $this->client();
+
+        $this->actingAs($user)->withoutVite()->get(route('account'))
+            ->assertSeeInOrder(['id="overview"', 'id="next-steps"', 'id="profile"'], false)
+            ->assertSee('0 of 5 done')
+            ->assertSee('Download your documents')
+            ->assertSee('Schedule your annual policy review');
+    }
+
+    public function test_toggling_a_next_step_marks_it_done_and_back(): void
+    {
+        [$user, , $practice] = $this->client();
+
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->call('toggleNextStep', 'sign')
+            ->assertSee('1 of 5 done');
+        $this->assertSame(['sign'], $practice->fresh()->dashboard_next_steps);
+
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->call('toggleNextStep', 'sign')
+            ->assertSee('0 of 5 done');
+        $this->assertSame([], $practice->fresh()->dashboard_next_steps);
+    }
+
+    public function test_mark_next_step_done_is_idempotent(): void
+    {
+        [$user, , $practice] = $this->client([], ['dashboard_next_steps' => ['dl']]);
+
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->call('markNextStepDone', 'dl')
+            ->assertSee('1 of 5 done');
+
+        $this->assertSame(['dl'], $practice->fresh()->dashboard_next_steps);
+    }
+
+    public function test_whats_next_collapses_once_every_step_is_marked(): void
+    {
+        [$user] = $this->client([], ['dashboard_next_steps' => ['dl', 'share', 'sign', 'train', 'review']]);
+
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->assertSee('5 of 5 done')
+            ->assertSee("You're all set for this year.", false)
+            ->assertDontSee('Download sign-off form');
+    }
+
+    public function test_the_dashboard_no_longer_has_whats_next(): void
+    {
+        [$user, $order] = $this->client();
+
+        Livewire::actingAs($user)->test('portal')->set('dashboardOrderId', $order->id)->set('step', 5)
+            ->assertDontSee("What's next", false);
+    }
+
+    public function test_plan_has_a_payments_button_before_the_order_form_that_lists_the_payments(): void
+    {
+        [$user, $order] = $this->partnerClient();
+        $order->update(['paid_at' => now(), 'amount_paid' => 15]);
+
+        $this->actingAs($user)->withoutVite()->get(route('account'))
+            ->assertSeeInOrder(['data-payments-log', 'data-order-form'], false)
+            ->assertSee('data-payments-modal', false)
+            ->assertSee('Initial payment')
+            ->assertSee(route('orders.receipt', $order), false);
+    }
+
+    // --- Documents: request an update ---
+
+    public function test_an_outdated_document_can_be_sent_back_for_an_update_without_running_the_ai(): void
+    {
+        Bus::fake();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        [$user, $order] = $this->client();
+        $document = GeneratedDocument::factory()->completed()->stale()->create(['order_id' => $order->id]);
+
+        Livewire::actingAs($user)->test('account.documents')
+            ->assertSee('Outdated')
+            ->assertSeeHtml('data-request-update')
+            ->call('requestDocumentUpdate', $document->id)
+            ->assertDispatched('toast')
+            ->assertSeeHtml('data-update-requested');
+
+        Bus::assertNotDispatched(GenerateComplianceDocument::class);
+        $this->assertSame($user->id, $document->fresh()->update_requested_by);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'document.update_requested']);
+        $this->assertSame('Document update requested', $admin->notifications()->first()?->data['title']);
+    }
+
+    public function test_one_client_cannot_request_an_update_for_anothers_document(): void
+    {
+        [$user] = $this->client();
+        [, $otherOrder] = $this->client();
+        $other = GeneratedDocument::factory()->completed()->stale()->create(['order_id' => $otherOrder->id]);
+
+        Livewire::actingAs($user)->test('account.documents')
+            ->call('requestDocumentUpdate', $other->id)
+            ->assertForbidden();
+
+        $this->assertNull($other->fresh()->update_requested_at);
+    }
+
+    // --- Dashboard = My Account ---
+
+    public function test_the_dashboard_shows_my_account_with_its_side_menu_and_no_old_tabs(): void
+    {
+        [$user, $order] = $this->client();
+
+        Livewire::actingAs($user)->test('portal')->set('dashboardOrderId', $order->id)->set('step', 5)
+            ->assertSeeHtml('data-account-nav="overview"')
+            ->assertSeeHtml('wire:name="account.next-steps"')
+            ->assertSeeHtml('wire:name="account.plan"')
+            ->assertSeeHtml('wire:name="account.documents"')
+            ->assertDontSee('Practice Profile')
+            ->assertDontSeeHtml('data-back-to-portal');
     }
 
     public function test_the_account_menu_has_my_account_upgrade_and_log_out(): void

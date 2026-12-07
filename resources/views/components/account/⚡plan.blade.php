@@ -2,6 +2,7 @@
 
 use App\Enums\AdminEmail;
 use App\Enums\BillingCycle;
+use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
 use App\Mail\PlanChangeRequestMail;
 use App\Models\ActivityLog;
@@ -179,14 +180,20 @@ $button = 'inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font
 $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0f2a44] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0]';
 @endphp
 
-<section id="plan" data-account-section aria-labelledby="h-plan"
+<section id="plan" data-account-section aria-labelledby="h-plan" x-data="{ payments: false }" x-on:keydown.escape.window="payments = false"
     class="scroll-mt-32 lg:scroll-mt-24 bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5 sm:p-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
             <h2 id="h-plan" class="text-lg font-semibold text-[#12304f]">Plan: {{ $title ?: '—' }}</h2>
-            @if($providers > 0)
+            @if($providers > 0 || $orders->isNotEmpty())
             <div class="mt-2.5 flex flex-wrap gap-2">
+                @if($providers > 0)
                 <span class="rounded-full bg-[#eef2f6] px-2.5 py-0.5 text-xs font-semibold text-[#334155]">{{ $providers }} billable {{ Str::plural('provider', $providers) }}</span>
+                @endif
+                @foreach($orders as $invoiceOrder)
+                @php $invoice = (float) ($invoiceOrder->original_price ?? 0); @endphp
+                <span class="rounded-full bg-[#eaf4fb] px-2.5 py-0.5 text-xs font-semibold text-[#0b5ea8]" data-invoice-amount>${{ number_format($invoice, $invoice == floor($invoice) ? 0 : 2) }} / {{ $invoiceOrder->billing_cycle === BillingCycle::Annual ? 'year' : 'month' }} invoice</span>
+                @endforeach
             </div>
             @endif
         </div>
@@ -194,7 +201,13 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
             @if($this->canRequest && ! $requesting)
             <button type="button" wire:click="startRequest" data-request-plan-change class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Request a change</button>
             @endif
-            <a href="{{ route('home') }}#pricing" data-compare-packages class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Compare packages</a>
+            <button type="button" x-on:click="payments = true" data-payments-log class="{{ $button }} border-[#12304f] bg-[#12304f] text-white hover:bg-[#0c233b]">Payments</button>
+            @if($partnerBilled && $account->user->practice?->source_system)
+            @foreach($orders as $planOrder)
+            <a href="{{ route('orders.order-form', $planOrder) }}" target="_blank" rel="noopener" data-order-form class="{{ $button }} gap-1.5 border-[#bfe6ef] bg-[#effafc] text-[#0e7490] hover:bg-[#dff3f8]">↓ Order form</a>
+            @endforeach
+            @endif
+            <a href="{{ route('home') }}#pricing" data-compare-packages class="{{ $button }} border-[#bdd6ee] bg-[#eef5fc] text-[#1a6fb5] hover:bg-[#e0edf9]">Compare packages</a>
         </div>
     </div>
 
@@ -249,4 +262,42 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
         Payments for this plan are charged to your card on file. Receipts, card details and cancellation are on your portal dashboard.
         @endif
     </p>
+    {{-- Payments log (moved from the dashboard's Payments tab) --}}
+    <div x-show="payments" x-cloak x-transition.opacity.duration.150ms data-payments-modal
+        class="fixed inset-0 z-[1000] flex items-center justify-center bg-navy-dark/50 p-4" x-on:click.self="payments = false">
+        <div role="dialog" aria-modal="true" aria-labelledby="payments-title" class="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-[0_24px_60px_rgba(10,32,55,0.28)]">
+            <div class="mb-4 flex items-start justify-between gap-3">
+                <h3 id="payments-title" class="text-base font-bold text-[#12304f]">Payments</h3>
+                <button type="button" x-on:click="payments = false" aria-label="Close" class="rounded-lg p-1 text-[#5d6e7f] hover:bg-[#f4f7fb]">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                </button>
+            </div>
+            <div class="divide-y divide-[#eef2f6] rounded-xl border border-[#eef2f6]">
+                @forelse($account->orders()->filter(fn ($o) => $o->paid_at) as $payOrder)
+                @php $amountPaid = (float) $payOrder->amount_paid; @endphp
+                <div class="flex items-center justify-between gap-3 px-4 py-3">
+                    <p class="text-sm font-semibold text-[#173045]">{{ $payOrder->paid_at->format('M j, Y') }} &middot; Initial payment{{ $payOrder->card_last_four ? " (card ending {$payOrder->card_last_four})" : '' }}</p>
+                    <div class="flex shrink-0 items-center gap-2">
+                        <span class="text-sm font-semibold text-[#173045]">${{ number_format($amountPaid, $amountPaid == floor($amountPaid) ? 0 : 2) }}</span>
+                        <span class="inline-flex items-center rounded-full bg-[#d7f3ea] px-2 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider text-[#117a51]">Paid</span>
+                        <a href="{{ route('orders.receipt', $payOrder) }}" target="_blank" rel="noopener" class="text-xs font-bold text-[#1a7aad] hover:underline">View Receipt</a>
+                    </div>
+                </div>
+                @if($payOrder->next_bill_date && $payOrder->payment_status === PaymentStatus::Paid)
+                @php $nextAmount = (float) ($payOrder->original_price ?? $payOrder->amount_paid); @endphp
+                <div class="flex items-center justify-between gap-3 px-4 py-3">
+                    <p class="text-sm font-semibold text-[#173045]">{{ $payOrder->next_bill_date->format('M j, Y') }} &middot; Next {{ $payOrder->billing_cycle?->period() ?? 'monthly' }} charge</p>
+                    <div class="flex shrink-0 items-center gap-2">
+                        <span class="text-sm font-semibold text-[#173045]">${{ number_format($nextAmount, $nextAmount == floor($nextAmount) ? 0 : 2) }}</span>
+                        <span class="inline-flex items-center rounded-full bg-[#edf2f7] px-2 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider text-[#5d6e7f]">Scheduled</span>
+                    </div>
+                </div>
+                @endif
+                @empty
+                <p class="px-4 py-3 text-sm italic text-[#5d6e7f]">No purchases yet.</p>
+                @endforelse
+            </div>
+            <p class="mt-3 text-xs text-[#5d6e7f]">Want another compliance package for this practice? <a href="{{ route('home') }}#pricing" class="font-semibold text-[#1a7aad] hover:underline">View all packages &rarr;</a></p>
+        </div>
+    </div>
 </section>

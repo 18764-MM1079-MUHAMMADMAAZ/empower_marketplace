@@ -673,7 +673,7 @@ class PortalTest extends TestCase
 
         $this->withoutVite()->actingAs($user)->get('/portal?package=essential')
             ->assertOk()
-            ->assertSee('Your history, payments and generated documents');
+            ->assertSee('Welcome back');
     }
 
     public function test_pay_requires_package_and_card_fields(): void
@@ -2064,22 +2064,6 @@ class PortalTest extends TestCase
         Bus::assertNotDispatched(GenerateComplianceDocument::class);
     }
 
-    public function test_a_client_can_never_start_ai_generation_themselves(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = Order::factory()->trialCancelled()->create(['user_id' => $user->id]);
-        $document = GeneratedDocument::factory()->completed()->stale()->create(['order_id' => $order->id]);
-        Bus::fake();
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('dashboardOrderId', $order->id)
-            ->call('requestDocumentUpdate', $document->id);
-
-        Bus::assertNotDispatched(GenerateComplianceDocument::class);
-    }
-
     // ── Step 2: Practice Profile ────────────────────────────────────────────
 
     public function test_back_button_returns_to_step_1(): void
@@ -2693,51 +2677,6 @@ class PortalTest extends TestCase
         return $order;
     }
 
-    public function test_compliance_hotline_poster_is_available_in_the_dashboard_after_submission_approval(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Compliance Hotline Poster')
-            ->assertSee('href="'.asset('compliance%20hotline%20poster_empower.pdf').'"', false)
-            ->assertSee('download="compliance-hotline-poster.pdf"', false);
-
-        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::UnderReview]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertDontSee('Compliance Hotline Poster');
-    }
-
-    public function test_completed_but_unapproved_document_shows_pending_review_with_no_download_link(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = $this->makeApprovedOrder($user);
-        IntakeUpload::factory()->create([
-            'intake_submission_id' => $order->intakeSubmission->id,
-            'upload_type' => IntakeUploadType::ComplianceEthicsQuestionnaire,
-        ]);
-        $document = GeneratedDocument::factory()->completed()->create([
-            'order_id' => $order->id,
-            'document_type' => DocumentType::ComplianceEthicsManual,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Pending')
-            ->assertDontSee('Download PDF')
-            ->assertDontSee('Ready');
-
-        $this->assertFalse($document->isReady());
-    }
-
     public function test_approved_document_shows_ready_with_a_working_download_link(): void
     {
         $user = User::factory()->create();
@@ -2760,34 +2699,6 @@ class PortalTest extends TestCase
             ->assertDontSee('Pending Review');
     }
 
-    public function test_a_revoked_document_shows_an_updated_badge_instead_of_ready_or_pending_review(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = $this->makeApprovedOrder($user);
-        IntakeUpload::factory()->create([
-            'intake_submission_id' => $order->intakeSubmission->id,
-            'upload_type' => IntakeUploadType::ComplianceEthicsQuestionnaire,
-        ]);
-        $document = GeneratedDocument::factory()->completed()->create([
-            'order_id' => $order->id,
-            'document_type' => DocumentType::ComplianceEthicsManual,
-            'reviewed_at' => null,
-            'reviewed_by' => null,
-            'revoked_at' => now(),
-        ]);
-
-        $this->assertTrue($document->wasRevoked());
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Updated')
-            ->assertDontSee('Ready')
-            ->assertDontSee('Download PDF')
-            ->assertDontSee('Pending Review');
-    }
-
     public function test_dashboard_shows_no_expected_documents_when_nothing_was_uploaded(): void
     {
         $user = User::factory()->create();
@@ -2799,80 +2710,6 @@ class PortalTest extends TestCase
             ->set('step', 5)
             ->assertDontSee('Compliance & Ethics Manual')
             ->assertDontSee('HIPAA Business Associate Manual');
-    }
-
-    public function test_dashboard_shows_only_the_manual_matching_the_uploaded_questionnaire(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = $this->makeApprovedOrder($user);
-
-        IntakeUpload::factory()->create([
-            'intake_submission_id' => $order->intakeSubmission->id,
-            'upload_type' => IntakeUploadType::ComplianceEthicsQuestionnaire,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Compliance & Ethics Manual')
-            ->assertDontSee('HIPAA Business Associate Manual');
-    }
-
-    public function test_dashboard_labels_a_polished_employee_manual_upload_distinctly(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = $this->makeApprovedOrder($user);
-
-        $upload = IntakeUpload::factory()->create([
-            'intake_submission_id' => $order->intakeSubmission->id,
-            'upload_type' => IntakeUploadType::ClientDocumentForReview,
-            'document_category' => 'employee_manual',
-            'original_filename' => 'staff-handbook.pdf',
-        ]);
-        GeneratedDocument::factory()->completed()->approved()->create([
-            'order_id' => $order->id,
-            'document_type' => DocumentType::PolishedClientDocument,
-            'intake_upload_id' => $upload->id,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Employee manual (reviewed)')
-            ->assertDontSee('Reviewed & Polished Document')
-            ->assertDontSee('staff-handbook.pdf');
-    }
-
-    public function test_dashboard_labels_essentials_reviewed_uploads_distinctly(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = $this->makeApprovedOrder($user);
-
-        foreach (['compliance_ethics', 'hipaa_privacy', 'hipaa_security', 'training_materials'] as $category) {
-            $upload = IntakeUpload::factory()->create([
-                'intake_submission_id' => $order->intakeSubmission->id,
-                'upload_type' => IntakeUploadType::ClientDocumentForReview,
-                'document_category' => $category,
-                'original_filename' => "{$category}.pdf",
-            ]);
-            GeneratedDocument::factory()->completed()->approved()->create([
-                'order_id' => $order->id,
-                'document_type' => DocumentType::PolishedClientDocument,
-                'intake_upload_id' => $upload->id,
-            ]);
-        }
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Compliance & Ethics Program (reviewed)')
-            ->assertSee('HIPAA Privacy Policies (reviewed)')
-            ->assertSee('HIPAA Security Policies (reviewed)')
-            ->assertSee('Training Review Memo')
-            ->assertDontSee('Reviewed & Polished Document');
     }
 
     public function test_dashboard_shows_the_exclusions_screening_report_for_every_tier(): void
@@ -2907,75 +2744,6 @@ class PortalTest extends TestCase
      *  directly from typed answers — no "questionnaire upload" ever exists to drive the legacy
      *  per-upload-type matching above, so expectedDocuments() must also list the package's
      *  included_document_types directly. */
-    public function test_dashboard_shows_tier_driven_manuals_with_no_matching_questionnaire_upload(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $package = Package::factory()->create([
-            'slug' => 'professional',
-            'annual_price' => 1299,
-            'is_active' => true,
-            'included_document_types' => [
-                DocumentType::ComplianceEthicsManual->value,
-                DocumentType::HipaaPrivacyPolicy->value,
-                DocumentType::HipaaSecurityManual->value,
-            ],
-        ]);
-        $order = Order::factory()->create([
-            'user_id' => $user->id,
-            'package_id' => $package->id,
-            'payment_status' => PaymentStatus::SimulatedPaid,
-            'status' => OrderStatus::Approved,
-        ]);
-        IntakeSubmission::factory()->approved()->create(['order_id' => $order->id]);
-        GeneratedDocument::factory()->completed()->approved()->create([
-            'order_id' => $order->id,
-            'document_type' => DocumentType::ComplianceEthicsManual,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Compliance & Ethics Manual')
-            ->assertSee('HIPAA Privacy Policy')
-            ->assertSee('HIPAA Security Manual')
-            ->assertSee('Current');
-    }
-
-    public function test_dashboard_shows_practice_info_bar_and_defaults_to_documents_tab(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id, 'name' => 'Sunrise Family Medicine']);
-        $order = $this->makeApprovedOrder($user);
-
-        IntakeUpload::factory()->create([
-            'intake_submission_id' => $order->intakeSubmission->id,
-            'upload_type' => IntakeUploadType::ComplianceEthicsQuestionnaire,
-        ]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Sunrise Family Medicine')
-            ->assertSee('Compliance & Ethics Manual')
-            ->assertSee('Generating')
-            ->set('dashboardTab', 'profile')
-            ->assertSee('Edit intake answers');
-    }
-
-    public function test_documents_tab_shows_a_contact_us_link(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('For any queries')
-            ->assertSee(route('contact'), false);
-    }
-
     public function test_client_can_upload_an_additional_document_for_ai_review(): void
     {
         Bus::fake();
@@ -3044,21 +2812,6 @@ class PortalTest extends TestCase
         Bus::assertNotDispatched(ProcessIntakeUpload::class);
     }
 
-    public function test_dashboard_can_switch_between_tabs(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->set('dashboardTab', 'payments')
-            ->assertSee('Initial payment')
-            ->set('dashboardTab', 'history')
-            ->assertSee('No activity yet.');
-    }
-
     public function test_update_practice_info_button_enters_edit_mode_and_returns_to_dashboard(): void
     {
         $user = User::factory()->create();
@@ -3079,71 +2832,6 @@ class PortalTest extends TestCase
         $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'address' => 'new address']);
     }
 
-    public function test_requesting_an_update_flags_the_document_for_the_admins_without_running_the_ai(): void
-    {
-        Bus::fake();
-        $admin = User::factory()->create(['role' => UserRole::Admin]);
-
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $order = $this->makeApprovedOrder($user);
-        $document = GeneratedDocument::factory()->completed()->stale()->create(['order_id' => $order->id]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->call('requestDocumentUpdate', $document->id)
-            ->assertDispatched('toast');
-
-        Bus::assertNotDispatched(GenerateComplianceDocument::class);
-        $this->assertNotNull($document->fresh()->update_requested_at);
-        $this->assertSame($user->id, $document->fresh()->update_requested_by);
-        $this->assertDatabaseHas('activity_logs', ['event_type' => 'document.update_requested']);
-        $this->assertSame('Document update requested', $admin->notifications()->first()?->data['title']);
-    }
-
-    public function test_cannot_request_an_update_for_another_users_document(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $this->makeApprovedOrder($user);
-
-        $otherPackage = Package::factory()->create(['slug' => 'professional']);
-        $otherOrder = Order::factory()->create(['package_id' => $otherPackage->id]);
-        $otherDocument = GeneratedDocument::factory()->completed()->create(['order_id' => $otherOrder->id]);
-
-        $this->withoutExceptionHandling();
-        $this->expectException(HttpException::class);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->call('requestDocumentUpdate', $otherDocument->id);
-    }
-
-    public function test_dashboard_can_switch_between_multiple_purchased_orders_documents(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $orderA = $this->makeApprovedOrder($user);
-
-        $professional = Package::factory()->create(['slug' => 'professional', 'name' => 'Professional Compliance', 'annual_price' => 1299, 'is_active' => true]);
-        $orderB = Order::factory()->create([
-            'user_id' => $user->id,
-            'package_id' => $professional->id,
-            'payment_status' => PaymentStatus::SimulatedPaid,
-            'status' => OrderStatus::Approved,
-        ]);
-        IntakeSubmission::factory()->approved()->create(['order_id' => $orderB->id]);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('Professional Compliance')
-            ->call('switchOrder', $orderB->id)
-            ->assertSet('dashboardOrderId', $orderB->id);
-    }
-
     public function test_cannot_switch_to_another_users_order(): void
     {
         $user = User::factory()->create();
@@ -3160,85 +2848,6 @@ class PortalTest extends TestCase
             ->test('portal')
             ->set('step', 5)
             ->call('switchOrder', $otherOrder->id);
-    }
-
-    // ── Step 5: "What's next" checklist ────────────────────────────────────
-
-    public function test_whats_next_shows_on_the_dashboard_with_zero_of_five_done(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee("What's next", false)
-            ->assertSee('0 of 5 done')
-            ->assertSee('Download your documents')
-            ->assertSee('Schedule your annual policy review');
-    }
-
-    public function test_toggling_a_next_step_marks_it_done_and_persists_to_the_practice(): void
-    {
-        $user = User::factory()->create();
-        $practice = Practice::factory()->locked()->create(['user_id' => $user->id]);
-        $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->call('toggleNextStep', 'sign')
-            ->assertSee('1 of 5 done');
-
-        $this->assertSame(['sign'], $practice->fresh()->dashboard_next_steps);
-    }
-
-    public function test_toggling_an_already_done_next_step_marks_it_not_done(): void
-    {
-        $user = User::factory()->create();
-        $practice = Practice::factory()->locked()->create(['user_id' => $user->id, 'dashboard_next_steps' => ['sign']]);
-        $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->call('toggleNextStep', 'sign')
-            ->assertSee('0 of 5 done');
-
-        $this->assertSame([], $practice->fresh()->dashboard_next_steps);
-    }
-
-    public function test_mark_next_step_done_is_idempotent(): void
-    {
-        $user = User::factory()->create();
-        $practice = Practice::factory()->locked()->create(['user_id' => $user->id, 'dashboard_next_steps' => ['dl']]);
-        $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->call('markNextStepDone', 'dl')
-            ->assertSee('1 of 5 done');
-
-        $this->assertSame(['dl'], $practice->fresh()->dashboard_next_steps);
-    }
-
-    public function test_whats_next_collapses_to_an_all_done_message_once_every_step_is_marked(): void
-    {
-        $user = User::factory()->create();
-        Practice::factory()->locked()->create([
-            'user_id' => $user->id,
-            'dashboard_next_steps' => ['dl', 'share', 'sign', 'train', 'review'],
-        ]);
-        $this->makeApprovedOrder($user);
-
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 5)
-            ->assertSee('5 of 5 done')
-            ->assertSee("You're all set for this year.", false)
-            ->assertDontSee('Download sign-off form');
     }
 
     // ── Step navigation ─────────────────────────────────────────────────────

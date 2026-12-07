@@ -1,7 +1,13 @@
 <?php
 
 use App\Enums\IntakeSubmissionStatus;
+use App\Enums\UserRole;
+use App\Models\ActivityLog;
+use App\Models\GeneratedDocument;
+use App\Models\User;
+use App\Notifications\ClientNotification;
 use App\Services\ClientAccount;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -14,6 +20,47 @@ new class extends Component
     public function account(): ClientAccount
     {
         return ClientAccount::for(auth()->user());
+    }
+
+    /**
+     * The AI never runs on a client's say-so: for a document that went out of date after their
+     * details changed, this flags it for the compliance team (shown on the submission page) and
+     * tells them; they choose Regenerate there.
+     */
+    public function requestDocumentUpdate(int $documentId): void
+    {
+        $document = GeneratedDocument::with('order.intakeSubmission')->findOrFail($documentId);
+
+        abort_unless($this->account->orders()->contains('id', $document->order_id), 403);
+
+        if ($document->update_requested_at !== null) {
+            return;
+        }
+
+        $document->update(['update_requested_at' => now(), 'update_requested_by' => auth()->id()]);
+
+        $label = $document->document_type->label();
+        ActivityLog::record(
+            'document.update_requested',
+            "The client asked for an updated {$label}.",
+            user: auth()->user(),
+            order: $document->order,
+            subject: $document,
+        );
+
+        $submission = $document->order->intakeSubmission;
+        Notification::send(
+            User::where('role', UserRole::Admin)->get(),
+            new ClientNotification(
+                'Document update requested',
+                auth()->user()->name." asked for an updated {$label}.",
+                $submission ? route('admin.submissions.show', $submission) : route('admin.documents'),
+            ),
+        );
+
+        $this->dispatch('toast', message: 'Update requested. Our compliance team will prepare a new version and let you know.', type: 'success');
+
+        unset($this->account);
     }
 
     #[On('account-updated')]
@@ -122,11 +169,23 @@ $downloadBtn = 'inline-flex h-8 items-center rounded-lg border border-[#cbd5e1] 
                         </div>
                     </td>
                     <td class="px-4 py-3">
+                        @if($document->is_stale)
+                        <span class="rounded-full bg-[#fde2e2] px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-[#a53b3b]">Outdated</span>
+                        @else
                         <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap {{ $ready ? 'bg-[#e7f5ee] text-[#146c43]' : ($sentBack ? 'bg-[#fde8e8] text-[#9b1c1c]' : 'bg-[#fdf0d8] text-[#7a4a00]') }}">{{ $ready ? 'Approved' : ($sentBack ? 'Changes requested' : 'In Review') }}</span>
+                        @endif
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap text-[13px] text-[#5d6e7f]">{{ (($ready ? $document->reviewed_at : null) ?? $document->generated_at ?? $document->updated_at)?->format('M j, Y') }}</td>
                     <td class="px-4 py-3 text-right whitespace-nowrap">
-                        @if($ready)
+                        @if($document->is_stale && $document->update_requested_at)
+                        <span class="rounded bg-[#fff3cd] px-3 py-1.5 text-xs font-semibold text-[#9a6700]" data-update-requested>Update requested</span>
+                        @elseif($document->is_stale)
+                        {{-- The AI runs only when the compliance team approves it: this asks them to. --}}
+                        <button type="button" wire:click="requestDocumentUpdate({{ $document->id }})" data-request-update
+                            wire:confirm="Ask our compliance team for an updated version of this document, with your latest details?"
+                            wire:target="requestDocumentUpdate({{ $document->id }})" wire:loading.attr="disabled"
+                            class="rounded-lg bg-[#12304f] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0a2037] transition-colors">Request update</button>
+                        @elseif($ready)
                         <a href="{{ route('documents.download', $document) }}" class="{{ $downloadBtn }}">Download</a>
                         @else
                         <span class="text-xs text-[#5d6e7f]">Not ready yet</span>
