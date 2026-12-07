@@ -180,7 +180,7 @@ $button = 'inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font
 $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0f2a44] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0]';
 @endphp
 
-<section id="plan" data-account-section aria-labelledby="h-plan" x-data="{ payments: false }" x-on:keydown.escape.window="payments = false"
+<section id="plan" data-account-section aria-labelledby="h-plan" x-data="{ payments: false, forms: false }" x-on:keydown.escape.window="payments = false; forms = false"
     class="scroll-mt-32 lg:scroll-mt-24 bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5 sm:p-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -203,9 +203,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
             @endif
             <button type="button" x-on:click="payments = true" data-payments-log class="{{ $button }} border-[#12304f] bg-[#12304f] text-white hover:bg-[#0c233b]">Payments</button>
             @if($partnerBilled && $account->user->practice?->source_system)
-            @foreach($orders as $planOrder)
-            <a href="{{ route('orders.order-form', $planOrder) }}" target="_blank" rel="noopener" data-order-form class="{{ $button }} gap-1.5 border-[#bfe6ef] bg-[#effafc] text-[#0e7490] hover:bg-[#dff3f8]">↓ Order form</a>
-            @endforeach
+            <button type="button" x-on:click="forms = true" data-order-form class="{{ $button }} gap-1.5 border-[#bfe6ef] bg-[#effafc] text-[#0e7490] hover:bg-[#dff3f8]">Order form</button>
             @endif
             <a href="{{ route('home') }}#pricing" data-compare-packages class="{{ $button }} border-[#bdd6ee] bg-[#eef5fc] text-[#1a6fb5] hover:bg-[#e0edf9]">Compare packages</a>
         </div>
@@ -262,6 +260,36 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
         Payments for this plan are charged to your card on file. Receipts, card details and cancellation are on your portal dashboard.
         @endif
     </p>
+    {{-- Order forms: one entry per package --}}
+    @if($partnerBilled && $account->user->practice?->source_system)
+    <div x-show="forms" x-cloak x-transition.opacity.duration.150ms data-order-forms-modal
+        class="fixed inset-0 z-[1000] flex items-center justify-center bg-navy-dark/50 p-4" x-on:click.self="forms = false">
+        <div role="dialog" aria-modal="true" aria-labelledby="order-forms-title" class="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-[0_24px_60px_rgba(10,32,55,0.28)]">
+            <div class="mb-4 flex items-start justify-between gap-3">
+                <h3 id="order-forms-title" class="text-base font-bold text-[#12304f]">Order forms</h3>
+                <button type="button" x-on:click="forms = false" aria-label="Close" class="rounded-lg p-1 text-[#5d6e7f] hover:bg-[#f4f7fb]">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                </button>
+            </div>
+            <div class="divide-y divide-[#eef2f6] rounded-xl border border-[#eef2f6]">
+                @foreach($orders as $planOrder)
+                @php
+                    $formPackage = $planOrder->package ? str($planOrder->package->name)->replaceLast(' Compliance', '')->value() : 'Package';
+                    $formAmount = (float) ($planOrder->original_price ?? 0);
+                    $formDate = $planOrder->paid_at ?? $planOrder->created_at;
+                @endphp
+                <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-order-form-row>
+                    <div>
+                        <p class="text-sm font-semibold text-[#173045]">{{ $formPackage }}</p>
+                        <p class="mt-0.5 text-xs text-[#5d6e7f]">${{ number_format($formAmount, $formAmount == floor($formAmount) ? 0 : 2) }} / {{ $planOrder->billing_cycle === BillingCycle::Annual ? 'year' : 'month' }}@if($formDate) &middot; {{ $formDate->format('M j, Y') }}@endif</p>
+                    </div>
+                    <a href="{{ route('orders.order-form', $planOrder) }}" target="_blank" rel="noopener" data-order-form-download class="{{ $button }} gap-1.5 border-[#bfe6ef] bg-[#effafc] text-[#0e7490] hover:bg-[#dff3f8]">↓ Download order form</a>
+                </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
+    @endif
     {{-- Payments log (moved from the dashboard's Payments tab) --}}
     <div x-show="payments" x-cloak x-transition.opacity.duration.150ms data-payments-modal
         class="fixed inset-0 z-[1000] flex items-center justify-center bg-navy-dark/50 p-4" x-on:click.self="payments = false">
