@@ -18,24 +18,13 @@ class DatabaseSeeder extends Seeder
         $this->call(CompliancePolicySeeder::class);
         $this->call(IntakeSectionSeeder::class);
 
-        // Admin user for local development
-        User::factory()->create([
-            'name' => 'Admin',
-            'email' => 'muhammadkashif8@carecloud.com',
-            'role' => UserRole::Admin,
-        ]);
-
-        User::factory()->create([
-            'name' => 'Casey',
-            'email' => 'cwessel@carecloud.com',
-            'role' => UserRole::Admin,
-        ]);
-
-        // Team admins: they sign in with this temporary password and must choose their own on
+        // Admins: they sign in with this temporary password and must choose their own on
         // first login (RequirePasswordChange).
         $temporaryPassword = 'Empower@2026!';
 
         foreach ([
+            'Admin' => 'muhammadkashif8@carecloud.com',
+            'Casey' => 'cwessel@carecloud.com',
             'Mitchell Brie' => 'mbrie@empowerhcp.com',
             'Abdullah Jahangir' => 'abdullahjahangir@carecloud.com',
             'Adnan Ali' => 'adnanali2@carecloud.com',
