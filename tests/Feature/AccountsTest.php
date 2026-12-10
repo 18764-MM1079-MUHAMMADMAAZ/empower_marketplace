@@ -146,4 +146,16 @@ class AccountsTest extends TestCase
         $this->artisan('accounts:backfill')->assertSuccessful();
         $this->assertSame(2, Account::count());
     }
+
+    public function test_a_partner_practice_id_can_be_a_uuid(): void
+    {
+        $id = 'b38d0400-0463-43ea-8fd3-b72286375840';
+        $p = $this->practiceFor(User::factory()->create(), ['source_system' => 'cch', 'external_practice_id' => $id, 'name' => 'Willoughby Hearing- MVO-McMinnville']);
+        Practice::query()->update(['account_id' => null]);
+        Account::query()->delete();
+
+        $this->artisan('accounts:backfill')->assertSuccessful();
+
+        $this->assertSame($id, $p->fresh()->account->pid);
+    }
 }
