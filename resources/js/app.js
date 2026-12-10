@@ -188,7 +188,10 @@ window.cloverCardFields = function (config) {
                 }
 
                 if (!result?.token) {
-                    this.cardFieldsError = 'Your card could not be checked. Please try again.';
+                    // Clover answered but gave no token: keep what it said for the console, and show its message if it sent one.
+                    console.error('Clover createToken returned no token', result);
+                    const detail = [result?.message, result?.error?.message, typeof result?.error === 'string' ? result.error : null].find((m) => typeof m === 'string' && m);
+                    this.cardFieldsError = 'Your card could not be checked' + (detail ? ': ' + detail : '. Please try again.');
 
                     return null;
                 }
@@ -205,7 +208,9 @@ window.cloverCardFields = function (config) {
                 };
             } catch (error) {
                 console.error(error);
-                this.cardFieldsError = 'Your card could not be checked. Please try again.';
+                this.cardFieldsError = /did not respond/.test(error?.message || '')
+                    ? 'The secure card service did not respond. Please try again in a moment.'
+                    : 'Your card could not be checked. Please try again.';
 
                 return null;
             }
@@ -252,7 +257,9 @@ document.addEventListener('alpine:init', () => {
                 this.suggestions = [];
             }
             this.loading = false;
-            this.open = this.suggestions.length > 0;
+            // Only while the address box still has focus: a lookup that finishes after the user moved on
+            // must not pop the list open over the fields below (it would cover the Pay button).
+            this.open = this.suggestions.length > 0 && document.activeElement?.dataset?.acField === fields.address1;
             this.highlightedIndex = -1;
         },
 
@@ -330,7 +337,7 @@ document.addEventListener('alpine:init', () => {
 
         flash(fieldName) {
             this.$nextTick(() => {
-                const el = this.$root.querySelector('[data-ac-field="' + fieldName + '"]');
+                const el = (this.$root ?? document).querySelector('[data-ac-field="' + fieldName + '"]');
                 if (el) {
                     el.animate(
                         [{ backgroundColor: '#eaf6ff' }, { backgroundColor: '' }],

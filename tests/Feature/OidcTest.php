@@ -182,6 +182,17 @@ class OidcTest extends TestCase
             ->assertRedirect(route('home').'#pricing');
     }
 
+    /** Checkout creates the account and the order in one request: the fresh user must already count as active. */
+    public function test_a_user_created_at_checkout_has_lms_access_in_the_same_request(): void
+    {
+        $user = User::create(['name' => 'New Client', 'email' => 'fresh@example.com', 'password' => 'secret-pass-1', 'role' => UserRole::Client]);
+        Practice::create(['user_id' => $user->id, 'name' => '']);
+        $package = Package::where('slug', 'professional')->first() ?? Package::factory()->create(['slug' => 'professional', 'is_active' => true]);
+        Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => PaymentStatus::Paid, 'status' => OrderStatus::Paid]);
+
+        $this->assertTrue($user->hasLmsAccess());
+    }
+
     /** A new Marketplace sign-up that never completed payment has no order: every LMS entry point is closed. */
     public function test_a_signed_up_client_with_no_payment_cannot_reach_the_lms(): void
     {

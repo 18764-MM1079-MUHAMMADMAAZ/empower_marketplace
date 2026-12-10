@@ -32,6 +32,10 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, TwoFactorAuthenticatable;
 
+    /** Matches the column default, so a user created in this request (checkout signs them in
+     *  straight away) is active before the row is read back: hasLmsAccess() needs it. */
+    protected $attributes = ['is_active' => true];
+
     /**
      * @return array<string, string>
      */

@@ -16,11 +16,13 @@ $box = $compact
     ? 'clover-field h-[38px] w-full rounded-lg border bg-white'
     : 'clover-field h-[44px] w-full rounded-xl border bg-[#f8fbfd]';
 $label = $compact ? 'block text-xs font-semibold text-[#31465b] mb-1' : 'block text-sm font-semibold text-[#31465b] mb-1.5';
-// No Clover ZIP field: the billing address already asks for the ZIP (and the API gets it from there).
+// Clover's SDK will not return a token (createToken() never resolves) unless its postal code field
+// is on the page, so the card ZIP is asked for here as well as in the billing address.
 $all = [
-    'number' => ['CARD_NUMBER', 'Card number', 'col-span-2'],
+    'number' => ['CARD_NUMBER', 'Card number', 'col-span-3'],
     'date' => ['CARD_DATE', 'Expiry', 'col-span-1'],
     'cvv' => ['CARD_CVV', 'CVC', 'col-span-1'],
+    'zip' => ['CARD_POSTAL_CODE', 'Card ZIP', 'col-span-1'],
 ];
 $fields = match ($part) {
     'number' => array_intersect_key($all, ['number' => true]),
@@ -30,7 +32,7 @@ $fields = match ($part) {
 @endphp
 {{-- wire:ignore: Livewire re-renders must never remove Clover's iframes. --}}
 <div wire:ignore data-clover-card-fields="{{ $prefix }}-{{ $part }}">
-    <div @class(['grid gap-3', 'grid-cols-2' => $part !== 'number'])>
+    <div @class(['grid gap-3', 'grid-cols-3' => $part !== 'number'])>
         @foreach($fields as $key => [$type, $text, $span])
         <div @class(['min-w-0', $span => $part !== 'number'])>
             <label class="{{ $label }}">{{ $text }} <span class="text-red-500">*</span></label>
