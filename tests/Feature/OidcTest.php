@@ -182,6 +182,23 @@ class OidcTest extends TestCase
             ->assertRedirect(route('home').'#pricing');
     }
 
+    /** A new Marketplace sign-up that never completed payment has no order: every LMS entry point is closed. */
+    public function test_a_signed_up_client_with_no_payment_cannot_reach_the_lms(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+
+        $this->assertFalse($user->hasLmsAccess());
+
+        $this->actingAs($user)->withoutVite()->get(route('account'))
+            ->assertSee('data-lms-button-locked', false)
+            ->assertDontSee('href="'.route('lms.launch').'"', false);
+        $this->get(route('lms.launch'))->assertRedirect(route('home').'#pricing');
+        $this->get($this->authorizeUrl())->assertRedirect(route('home').'#pricing');
+        $this->assertStringContainsString('error=login_required', $this->get($this->authorizeUrl(['prompt' => 'none']))->headers->get('Location'));
+        Livewire::test('lms.onboarding')->assertRedirect(route('home').'#pricing');
+    }
+
     /** Someone opens the LMS directly: it asks silently (prompt=none) whether they're signed in here. */
     public function test_silent_sign_in_signs_a_marketplace_user_straight_in(): void
     {
