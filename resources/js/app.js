@@ -163,7 +163,12 @@ window.cloverCardFields = function (config) {
             }
 
             try {
-                const result = await this.clover.createToken();
+                // If Clover never answers (blocked script, wrong sandbox key, dropped connection) the
+                // Pay button would otherwise look dead, so give up after a while and say so.
+                const result = await Promise.race([
+                    this.clover.createToken(),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('Clover did not respond.')), 20000)),
+                ]);
 
                 if (result?.errors && Object.keys(result.errors).length) {
                     this.cardErrors = result.errors;
