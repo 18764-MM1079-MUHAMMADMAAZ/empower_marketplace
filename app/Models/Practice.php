@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AccountResolver;
 use Database\Factories\PracticeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,7 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'it_mode', 'it_contact_name', 'it_contact_phone', 'it_contact_email',
     'committee_none', 'board_mode', 'dashboard_next_steps',
     'source_system', 'external_practice_id', 'phone', 'subscription_account_id', 'preferred_billing_option', 'account_status',
-    'practice_type', 'npi_number', 'tax_id', 'fax', 'partner_plan',
+    'practice_type', 'npi_number', 'tax_id', 'fax', 'partner_plan', 'account_id',
 ])]
 class Practice extends Model
 {
@@ -90,6 +91,12 @@ class Practice extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** The Accounts & Users account this practice row belongs to (set by AccountResolver). */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(Account::class);
+    }
+
     public function oshaLocations(): HasMany
     {
         return $this->hasMany(OshaLocation::class)->orderBy('sort_order');
@@ -132,6 +139,13 @@ class Practice extends Model
 
     protected static function booted(): void
     {
+        // Every practice row belongs to an account; saving one (new, or its partner id changed) files it.
+        static::saved(function (Practice $practice) {
+            if ($practice->wasRecentlyCreated || $practice->account_id === null || $practice->wasChanged(['source_system', 'external_practice_id', 'name', 'legal_practice_name'])) {
+                app(AccountResolver::class)->sync($practice);
+            }
+        });
+
         static::updated(function (Practice $practice) {
             if (! $practice->getOriginal('is_profile_locked')) {
                 return;
@@ -150,5 +164,12 @@ class Practice extends Model
                 ->where('is_stale', false)
                 ->update(['is_stale' => true, 'stale_reason' => 'practice_profile_updated']);
         });
+    }
+
+    /** Compliance team roles filled in (four officers plus the IT vendor), out of 5. */
+    public function complianceTeamCount(): int
+    {
+        return collect(['compliance_officer', 'hipaa_privacy_officer', 'hipaa_security_officer', 'release_of_info_officer'])
+            ->filter(fn ($k) => filled($this->{$k.'_name'}))->count() + (filled($this->it_vendor_name) ? 1 : 0);
     }
 }

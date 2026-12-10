@@ -2,12 +2,15 @@
 
 namespace App\Mail;
 
+use App\Listeners\LogIntakeEmail;
+use App\Models\IntakeEmail;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Queue\SerializesModels;
 
 class WelcomeCredentialsMail extends Mailable implements ShouldQueue
@@ -23,6 +26,12 @@ class WelcomeCredentialsMail extends Mailable implements ShouldQueue
         return new Envelope(
             subject: 'Welcome to '.config('app.name').' — Your Login Details',
         );
+    }
+
+    /** Marks this as an intake invitation so it shows in the account's email history. */
+    public function headers(): Headers
+    {
+        return new Headers(text: [LogIntakeEmail::HEADER => IntakeEmail::INVITATION]);
     }
 
     public function content(): Content

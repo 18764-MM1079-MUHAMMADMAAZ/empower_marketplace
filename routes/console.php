@@ -8,6 +8,11 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+Schedule::command('plans:apply-scheduled')
+    ->dailyAt('05:30')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 Schedule::command('subscriptions:process-billing')
     ->dailyAt('06:00')
     ->withoutOverlapping()
@@ -32,5 +37,11 @@ Schedule::command('lms:follow-up-admin-invites')
 // LMS practice onboarding (v6 BR-12): suspend or reactivate anything an event missed.
 Schedule::command('lms:check-access')
     ->dailyAt('02:30')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Accounts & Users: reminders to practices whose intake is stalled (off unless INTAKE_REMINDERS_ENABLED=true).
+Schedule::command('intake:send-reminders')
+    ->dailyAt('09:30')
     ->withoutOverlapping()
     ->onOneServer();

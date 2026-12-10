@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\LmsSignin;
 use App\Models\User;
 use App\Services\LmsBrowserSession;
 use App\Services\LmsOnboarding;
@@ -30,6 +31,10 @@ class OidcController extends Controller
     public function launch(Request $request): RedirectResponse|View
     {
         if (! $request->user()->hasLmsAccess()) {
+            if ($request->user()->lms_blocked_at !== null) {
+                LmsSignin::record($request->user(), LmsSignin::FROM_MARKETPLACE, false, $request);
+            }
+
             return redirect()->to(route('home').'#pricing')
                 ->with('toast', $request->user()->lmsLockedMessage().'.')
                 ->with('toast_type', 'error');
@@ -49,6 +54,9 @@ class OidcController extends Controller
 
             return view('auth.lms-logout', ['logoutUrl' => $logoutUrl, 'next' => config('oidc.moodle.launch_url'), 'message' => 'Opening the Empower LMS…']);
         }
+
+        // authorize() logs the sign-in itself; this tells it the person came from the Marketplace button.
+        session(['lms_opened_from' => LmsSignin::FROM_MARKETPLACE]);
 
         return redirect()->away(config('oidc.moodle.launch_url'));
     }
@@ -125,6 +133,10 @@ class OidcController extends Controller
                 return $this->errorRedirect('login_required', $state);
             }
 
+            if ($user->lms_blocked_at !== null) {
+                LmsSignin::record($user, session('lms_opened_from', LmsSignin::FROM_LMS), false, $request);
+            }
+
             return redirect()->to(route('home').'#pricing')
                 ->with('toast', $request->user()->lmsLockedMessage().'.')
                 ->with('toast_type', 'error');
@@ -149,6 +161,7 @@ class OidcController extends Controller
         ], (int) config('oidc.code_ttl'));
 
         ActivityLog::record('lms.sso_login', 'Signed in to the Empower LMS via Marketplace single sign-on.', user: $user);
+        LmsSignin::record($user, session()->pull('lms_opened_from', LmsSignin::FROM_LMS), true, $request);
 
         // session_state: the LMS keeps it as this session's ID, which its logout page needs.
         $sid = app(LmsBrowserSession::class)->start($user);

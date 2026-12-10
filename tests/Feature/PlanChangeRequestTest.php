@@ -7,13 +7,16 @@ use App\Enums\BillingCycle;
 use App\Enums\PackageTier;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
+use App\Mail\PackageChangeRequestMail;
 use App\Mail\PlanChangeRequestMail;
 use App\Models\ActivityLog;
 use App\Models\Order;
 use App\Models\Package;
+use App\Models\PlanChangeRequest;
 use App\Models\Practice;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -166,5 +169,32 @@ class PlanChangeRequestTest extends TestCase
 
         Livewire::actingAs($user)->test('account.activity-log')
             ->assertSee('Billable providers changed to 5 by the Empower team');
+    }
+
+    public function test_a_client_can_ask_for_another_package_and_it_reaches_the_admin_lists(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        [$user, $order] = $this->client();
+        $advanced = Package::factory()->create(['slug' => PackageTier::Advanced->value, 'name' => 'Advanced Compliance', 'annual_price' => 2400, 'monthly_price' => 240, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->assertSeeHtml('data-requested-package')
+            ->set('requestedPackage', 'not-a-package')->call('sendRequest')->assertHasErrors('requestedPackage')
+            ->set('requestedPackage', (string) $advanced->id)->call('sendRequest')->assertHasNoErrors();
+
+        $request = PlanChangeRequest::firstOrFail();
+        $this->assertSame([$user->account->id, $order->package_id, $advanced->id, 'pending', $user->id], [$request->account_id, $request->from_package_id, $request->to_package_id, $request->status, $request->requested_by]);
+        Mail::assertSent(PlanChangeRequestMail::class, fn ($m) => $m->hasTo($admin->email) && $m->change['package'] === 'Advanced Compliance');
+        Mail::assertNotSent(PackageChangeRequestMail::class);
+        $this->assertSame(1, DB::table('notifications')->where('notifiable_id', $admin->id)->count());
+    }
+
+    public function test_keeping_the_package_creates_no_package_request(): void
+    {
+        [$user] = $this->client();
+
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')->set('requestedProviders', 5)->call('sendRequest')->assertHasNoErrors();
+
+        $this->assertSame(0, PlanChangeRequest::count());
     }
 }

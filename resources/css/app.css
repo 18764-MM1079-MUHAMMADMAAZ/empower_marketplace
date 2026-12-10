@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import "./accounts-users.css";
 
 @source '../../storage/framework/views/*.php';
 

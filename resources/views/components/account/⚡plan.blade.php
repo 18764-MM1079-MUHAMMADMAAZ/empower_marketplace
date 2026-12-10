@@ -34,6 +34,9 @@ new class extends Component
 
     public string $note = '';
 
+    /** A different package asked for (package id), or '' to keep the current one. */
+    public string $requestedPackage = '';
+
     #[Computed]
     public function account(): ClientAccount
     {
@@ -68,6 +71,14 @@ new class extends Component
             ->first();
     }
 
+    /** Other packages the client can ask for, cheapest first (a package with no list price ranks last). */
+    #[Computed]
+    public function otherPackages()
+    {
+        return \App\Models\Package::where('is_active', true)->where('id', '!=', $this->order?->package_id)->get()
+            ->sortBy(fn (\App\Models\Package $p) => [(float) $p->annual_price > 0 ? (float) $p->annual_price : INF, $p->sort_order])->values();
+    }
+
     private function currentProviders(): int
     {
         return max(1, (int) ($this->account->user->practice?->billable_providers_count ?? 1));
@@ -84,6 +95,7 @@ new class extends Component
 
         $this->requestedProviders = $this->currentProviders();
         $this->requestedCycle = $this->currentCycle();
+        $this->requestedPackage = '';
         $this->note = '';
         $this->resetErrorBag();
         $this->requesting = true;
@@ -104,9 +116,11 @@ new class extends Component
         $this->validate([
             'requestedProviders' => 'required|integer|min:1|max:9999',
             'requestedCycle' => 'required|in:'.implode(',', $cycles),
+            'requestedPackage' => ['nullable', \Illuminate\Validation\Rule::in($this->otherPackages->pluck('id')->map(fn ($id) => (string) $id)->all())],
             'note' => 'nullable|string|max:1000',
         ], [
             'requestedCycle.in' => "Monthly billing isn't available for your package.",
+            'requestedPackage.in' => 'Pick one of the packages in the list.',
         ], ['requestedProviders' => 'billable providers']);
 
         $change = [
@@ -115,10 +129,11 @@ new class extends Component
             'current_cycle' => $this->currentCycle(),
             'cycle' => $this->requestedCycle,
             'note' => trim($this->note) ?: null,
+            'package' => $this->requestedPackage !== '' ? $this->otherPackages->firstWhere('id', (int) $this->requestedPackage)?->name : null,
         ];
 
-        if ($change['providers'] === $change['current_providers'] && $change['cycle'] === $change['current_cycle'] && $change['note'] === null) {
-            $this->addError('requestedProviders', 'Change the provider count or billing period, or add a note.');
+        if ($change['providers'] === $change['current_providers'] && $change['cycle'] === $change['current_cycle'] && $change['note'] === null && $change['package'] === null) {
+            $this->addError('requestedProviders', 'Change the package, provider count or billing period, or add a note.');
 
             return;
         }
@@ -135,10 +150,22 @@ new class extends Component
 
         $user = auth()->user();
         $summary = collect([
+            $change['package'] ? ($this->order->package?->name ?? 'Current plan')." → {$change['package']}" : null,
             $change['providers'] !== $change['current_providers'] ? "{$change['current_providers']} → {$change['providers']} billable providers" : null,
             $change['cycle'] !== $change['current_cycle'] ? 'billed '.($change['cycle'] === 'monthly' ? 'monthly' : 'annually') : null,
             $change['note'] ? 'note added' : null,
         ])->filter()->implode(', ');
+
+        // A package change also becomes a request on the account, so it shows on the admin's Accounts list and dashboard.
+        if ($change['package'] !== null && ($account = $user->account)) {
+            try {
+                app(\App\Services\PlanChangeRequests::class)->request($account, $this->order->package, (int) $this->requestedPackage, $this->requestedCycle, 'next', 'Practice request', $change['note'], $user, notify: false);
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->addError('requestedPackage', $e->errors()['pkg'][0] ?? 'This package change cannot be requested right now.');
+
+                return;
+            }
+        }
 
         ActivityLog::record('plan.change_requested', "Requested a plan change: {$summary}", user: $user, order: $this->order, metadata: $change);
 
@@ -214,6 +241,12 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
         <h3 class="text-sm font-semibold text-[#173045]">Request a change</h3>
         <p class="mt-0.5 text-[13px] text-[#5d6e7f]">Tell us what you'd like. The Empower team updates your plan and lets you know. Nothing is charged now; your next renewal reflects the change.</p>
         <div class="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-2xl">
+            <label class="sm:col-span-2 flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Package
+                <select wire:model="requestedPackage" class="{{ $field }}" data-requested-package>
+                    <option value="">Keep my current package</option>
+                    @foreach($this->otherPackages as $pkg)<option value="{{ $pkg->id }}">{{ $pkg->name }}</option>@endforeach
+                </select>
+            </label>
             <label class="flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Billable providers
                 <input type="number" min="1" max="9999" wire:model="requestedProviders" class="{{ $field }}" data-requested-providers>
             </label>
@@ -229,6 +262,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
         </div>
         @error('requestedProviders') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
         @error('requestedCycle') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
+        @error('requestedPackage') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
         @error('note') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
         <div class="mt-3.5 flex flex-wrap gap-2">
             <button type="submit" wire:loading.attr="disabled" wire:target="sendRequest" class="{{ $button }} border-[#2299dd] bg-[#2299dd] text-white hover:bg-[#087fa9]">Send request</button>

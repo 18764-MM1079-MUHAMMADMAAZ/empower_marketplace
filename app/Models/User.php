@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\AccountStatus;
 use App\Enums\AdminEmail;
 use App\Enums\LmsRole;
 use App\Enums\OrderStatus;
@@ -19,13 +20,14 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
-#[Fillable(['name', 'middle_name', 'npi', 'title', 'email', 'password', 'must_change_password', 'role', 'user_type', 'is_active', 'moodle_user_id', 'lms_suspended_at', 'external_id', 'is_practice_admin'])]
+#[Fillable(['name', 'first_name', 'last_name', 'phone', 'middle_name', 'npi', 'title', 'email', 'password', 'must_change_password', 'role', 'user_type', 'is_active', 'moodle_user_id', 'lms_suspended_at', 'lms_blocked_at', 'external_id', 'is_practice_admin'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable
 {
@@ -50,6 +52,8 @@ class User extends Authenticatable
             'notification_preferences' => 'array',
             'two_factor_confirmed_at' => 'datetime',
             'lms_suspended_at' => 'datetime',
+            'lms_blocked_at' => 'datetime',
+            'last_login_at' => 'datetime',
             'must_change_password' => 'boolean',
         ];
     }
@@ -59,6 +63,20 @@ class User extends Authenticatable
      *  deactivated or deleted buyer can also end their practice's subscription (v6 PF-02). */
     protected static function booted(): void
     {
+        // `name` is the display name and first / last name are its parts: whichever side was just
+        // edited, the other follows.
+        static::saving(function (User $user) {
+            $partsChanged = $user->isDirty(['first_name', 'last_name']);
+
+            if ($partsChanged && ! $user->isDirty('name')) {
+                $user->name = trim("{$user->first_name} {$user->last_name}") ?: $user->name;
+            } elseif ($user->isDirty('name') && ! $partsChanged) {
+                $parts = preg_split('/\s+/', trim((string) $user->name), 2);
+                $user->first_name = mb_substr($parts[0] ?? '', 0, 100);
+                $user->last_name = mb_substr($parts[1] ?? '', 0, 100);
+            }
+        });
+
         static::updated(function (User $user) {
             if ($user->wasChanged('is_active') && $user->touchesLms()) {
                 SyncLmsAccess::dispatch($user)->afterCommit();
@@ -142,7 +160,7 @@ class User extends Authenticatable
      *  Empower LMS — gates the "Go to LMS" button and the OpenID Connect sign-in to Moodle. */
     public function hasLmsAccess(): bool
     {
-        if ($this->isAdmin() || ! $this->is_active) {
+        if ($this->isAdmin() || ! $this->is_active || $this->lms_blocked_at !== null || $this->accountBlockMessage() !== null) {
             return false;
         }
 
@@ -191,6 +209,10 @@ class User extends Authenticatable
      *  without a live package to buy one. Both link to the packages. */
     public function lmsLockedMessage(): string
     {
+        if ($this->lms_blocked_at !== null) {
+            return 'Your LMS access is turned off. Contact the Empower team';
+        }
+
         return $this->liveOrders()->isNotEmpty()
             ? 'Upgrade to Professional, Advanced or Complete to unlock training'
             : 'Buy a package to unlock training';
@@ -217,6 +239,38 @@ class User extends Authenticatable
     public function practice(): HasOne
     {
         return $this->hasOne(Practice::class);
+    }
+
+    /** Why this user can't sign in: deactivated themselves, or their practice's account is suspended
+     *  or inactive. Null when they can. Empower admins belong to no account. */
+    public function signInBlockMessage(): ?string
+    {
+        return $this->is_active ? $this->accountBlockMessage() : 'This account has been deactivated.';
+    }
+
+    /** The message for a suspended or inactive practice account, or null when the account is fine. */
+    public function accountBlockMessage(): ?string
+    {
+        if ($this->isAdmin()) {
+            return null;
+        }
+
+        return match ($this->account?->status) {
+            AccountStatus::Suspended => "Your practice's account is suspended. Please contact Empower support at support@empowerhci.com.",
+            AccountStatus::Inactive => "Your practice's account is inactive. Please contact Empower support at support@empowerhci.com.",
+            default => null,
+        };
+    }
+
+    /** The Accounts & Users account this user works in (through their practice row). */
+    public function account(): HasOneThrough
+    {
+        return $this->hasOneThrough(Account::class, Practice::class, 'user_id', 'id', 'id', 'account_id');
+    }
+
+    public function lmsSignins(): HasMany
+    {
+        return $this->hasMany(LmsSignin::class)->latest('occurred_at')->latest('id');
     }
 
     /** The Empower LMS practices this user has joined, one per practice (v6 onboarding). */

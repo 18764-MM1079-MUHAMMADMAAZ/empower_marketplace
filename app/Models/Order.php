@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\Storage;
     'discount_code_id', 'discount_code', 'discount_percentage', 'original_price', 'discount_amount',
     'trial_ends_at', 'trial_confirmed_at', 'trial_reminder_sent_at', 'clover_card_token', 'clover_customer_id',
     'card_expiry_month', 'card_expiry_year', 'card_last_four', 'card_brand', 'card_holder_name', 'mtbc_reference_number',
-    'scheduled_billing_cycle', 'cancels_at',
+    'scheduled_billing_cycle', 'scheduled_package_id', 'cancels_at',
     'next_bill_date', 'renewal_attempts', 'last_renewal_attempt_at', 'last_renewal_error',
     'finance_processed_at',
 ])]
@@ -114,6 +114,12 @@ class Order extends Model
     public function package(): BelongsTo
     {
         return $this->belongsTo(Package::class);
+    }
+
+    /** The package an admin scheduled for the next billed date, if any. */
+    public function scheduledPackage(): BelongsTo
+    {
+        return $this->belongsTo(Package::class, 'scheduled_package_id');
     }
 
     public function discountCode(): BelongsTo

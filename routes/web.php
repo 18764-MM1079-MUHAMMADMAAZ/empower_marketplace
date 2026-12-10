@@ -14,6 +14,7 @@ use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\SignupReminderUnsubscribeController;
 use App\Http\Controllers\SsoController;
+use App\Models\Account;
 use App\Models\ActivityLog;
 use App\Models\DiscountCode;
 use App\Models\IntakeSubmission;
@@ -191,9 +192,14 @@ Route::middleware(['admin'])->prefix('admin')->name('admin.')->group(function ()
     Route::get('/questionnaires/create', fn () => view('admin.questionnaires-form'))->name('questionnaires.create');
     Route::get('/questionnaires/{questionnaire}/edit', fn (Questionnaire $questionnaire) => view('admin.questionnaires-form', compact('questionnaire')))
         ->name('questionnaires.edit');
+    // Accounts & Users section (sidebar group): dashboard, accounts, intake reminders, users.
+    Route::get('/accounts/dashboard', fn () => view('admin.accounts-dashboard'))->name('accounts.dashboard');
+    Route::get('/accounts', fn () => view('admin.accounts'))->name('accounts');
+    Route::get('/accounts/{account}', fn (Account $account) => view('admin.account', compact('account')))->whereNumber('account')->name('accounts.show');
+    Route::get('/intake-reminders', fn () => view('admin.intake-reminders'))->name('intake-reminders');
     Route::get('/users', fn () => view('admin.users'))->name('users');
     Route::get('/users/create', fn () => view('admin.users-form'))->name('users.create');
-    Route::get('/users/{user}/edit', fn (User $user) => view('admin.users-form', compact('user')))
+    Route::get('/users/{user}/edit', fn (User $user) => view('admin.user-edit', compact('user')))
         ->name('users.edit');
     Route::get('/orders', fn () => view('admin.orders'))->name('orders');
     Route::get('/orders/{order}/edit', fn (Order $order) => view('admin.orders-form', compact('order')))

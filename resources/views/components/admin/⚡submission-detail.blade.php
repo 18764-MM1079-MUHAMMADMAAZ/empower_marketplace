@@ -19,6 +19,7 @@ use App\Models\Order;
 use App\Models\Practice;
 use App\Notifications\ClientNotification;
 use App\Services\DocumentGenerationApprover;
+use App\Services\IntakeReview;
 use App\Services\IntakeReviewStarter;
 use App\Services\LmsOnboarding;
 use Illuminate\Support\Collection;
@@ -703,47 +704,13 @@ new class extends Component
      */
     public function sendBackForResubmission(): void
     {
-        $submission = $this->submission;
-
-        $submission->update([
-            'status' => IntakeSubmissionStatus::Draft,
-            'reviewer_notes' => null,
-            'reviewed_by' => null,
-            'reviewed_at' => null,
-            'submitted_at' => null,
-            'certified_by_name' => null,
-            'certified_by_title' => null,
-            'certified_signature' => null,
-            'certified_at' => null,
-        ]);
-
-        ActivityLog::record(
-            'submission.sent_back_for_resubmission',
-            "Submission for order #{$submission->order_id} sent back to the client for resubmission.",
-            user: auth()->user(),
-            order: $submission->order,
-            subject: $submission,
-        );
-
-        // Tell the client, or the intake just silently reappears as a draft in their portal.
-        $client = $submission->order->user;
-        $client->notify(new ClientNotification('Please resubmit your intake', 'Your intake was sent back to you. Your answers and uploads are saved; please review, certify and submit it again.', route('portal')));
-
-        $toast = 'Sent back for resubmission. The client has been emailed.';
-
-        try {
-            Mail::to($client->email)->send(new ClientSubmissionStatusMail($submission->fresh(['order.package'])));
-        } catch (\Throwable $e) {
-            report($e);
-            $toast = 'Sent back for resubmission, but the email to the client failed to send.';
-        }
+        $toast = app(IntakeReview::class)->sendBackToDraft($this->submission, auth()->user()) ?? 'Sent back for resubmission. The client has been emailed.';
 
         // Back to Draft means it no longer belongs in the admin queue (submission-list excludes
-        // Draft submissions) — leave for the list rather than sit on a now-stale detail view.
+        // Draft submissions), so leave for the list rather than sit on a now-stale detail view.
         session()->flash('toast', $toast);
         $this->redirect(route('admin.submissions'), navigate: true);
     }
-
     /** @param  array<int, int>  $uploadIds */
     private function deleteGeneratedDocumentsForUploads(array $uploadIds): void
     {
@@ -936,61 +903,9 @@ new class extends Component
 
     public function approve(): void
     {
-        $submission = $this->submission;
+        $this->notice = app(IntakeReview::class)->approve($this->submission, auth()->user());
 
-        $submission->update([
-            'status' => IntakeSubmissionStatus::Approved,
-            'reviewer_notes' => null,
-            'reviewed_by' => auth()->id(),
-            'reviewed_at' => now(),
-        ]);
-
-        $submission->order->update(['status' => OrderStatus::Approved]);
-
-        ActivityLog::record(
-            'submission.approved',
-            "Submission for order #{$submission->order_id} approved.",
-            user: auth()->user(),
-            order: $submission->order,
-            subject: $submission,
-        );
-
-        // Approving the submission is the only approval action now — finalize every document
-        // that already has a file ready to go (AI-generated or custom) in the same step, rather
-        // than requiring a separate per-document approval. Doesn't email on its own — the
-        // client is notified once, below, for the submission as a whole.
-        $readyDocuments = GeneratedDocument::where('order_id', $submission->order_id)
-            ->get()
-            ->filter(fn (GeneratedDocument $document) => $document->canBeApproved());
-
-        $this->finalizeDocumentApprovals($submission->order, $readyDocuments);
-
-        $submission->order->user->notify(new ClientNotification('Your submission was approved', 'Your intake has been reviewed and approved.', route('portal')));
-
-        try {
-            Mail::to($submission->order->user->email)->send(new ClientSubmissionStatusMail($submission));
-        } catch (\Throwable $e) {
-            report($e);
-            $this->notice = 'Submission approved, but the client notification email failed to send.';
-        }
-
-        // One consolidated "your documents are ready" email listing every ready document for
-        // this order, in case any were already approved and delivered before this submission-level
-        // approval (e.g. a prior approve/reopen/approve cycle).
-        $allReadyDocuments = GeneratedDocument::where('order_id', $submission->order_id)
-            ->get()
-            ->filter(fn (GeneratedDocument $document) => $document->isReady());
-
-        if ($allReadyDocuments->isNotEmpty()) {
-            try {
-                Mail::to($submission->order->user->email)->send(new ClientDocumentsApprovedMail($submission->order, $allReadyDocuments));
-            } catch (\Throwable $e) {
-                report($e);
-                $this->notice = trim(($this->notice ? $this->notice.' ' : '').'Submission approved, but the documents-ready email failed to send.');
-            }
-        }
-
-        unset($this->submission);
+        unset($this->submission, $this->documentsForReview);
 
         $this->dispatch('toast', message: $this->notice ?? 'Submission approved and the client notified.', type: $this->notice ? 'error' : 'success');
     }
@@ -1150,33 +1065,7 @@ new class extends Component
             'reviewerNotes.required' => 'Please explain what needs to be fixed before rejecting.',
         ]);
 
-        $submission = $this->submission;
-
-        $submission->update([
-            'status' => IntakeSubmissionStatus::Rejected,
-            'reviewer_notes' => $this->reviewerNotes,
-            'reviewed_by' => auth()->id(),
-            'reviewed_at' => now(),
-        ]);
-
-        ActivityLog::record(
-            'submission.rejected',
-            "Submission for order #{$submission->order_id} rejected.",
-            user: auth()->user(),
-            order: $submission->order,
-            subject: $submission,
-            metadata: ['reviewer_notes' => $this->reviewerNotes],
-        );
-
-        $submission->order->user->notify(new ClientNotification('Changes requested on your submission', 'Your reviewer sent your intake back with notes. Please review and resubmit.', route('portal')));
-
-        try {
-            Mail::to($submission->order->user->email)->send(new ClientSubmissionStatusMail($submission));
-        } catch (\Throwable $e) {
-            report($e);
-            $this->notice = 'Submission rejected, but the client notification email failed to send.';
-        }
-
+        $this->notice = app(IntakeReview::class)->sendBack($this->submission, $this->reviewerNotes, auth()->user());
         unset($this->submission);
 
         $this->dispatch('toast', message: $this->notice ?? 'Submission rejected and the client notified.', type: $this->notice ? 'error' : 'success');

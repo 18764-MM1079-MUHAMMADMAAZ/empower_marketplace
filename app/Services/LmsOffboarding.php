@@ -85,7 +85,7 @@ class LmsOffboarding
         }
 
         foreach ($memberships as $membership) {
-            $active = $user->is_active && ! $user->isAdmin() && ! $membership->lmsPractice->isSuspended();
+            $active = $user->is_active && $user->lms_blocked_at === null && ! $user->isAdmin() && ! $membership->lmsPractice->isSuspended();
 
             if ($active === ($membership->suspended_at === null)) {
                 continue;

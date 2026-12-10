@@ -1,3 +1,3 @@
 <x-layouts.app title="Users" :inline-heading="true">
-    <livewire:admin.user-list />
+    <livewire:admin.users-directory />
 </x-layouts.app>

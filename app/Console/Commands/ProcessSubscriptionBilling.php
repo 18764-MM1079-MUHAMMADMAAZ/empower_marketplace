@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\AccountStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Mail\ClientTrialEndingReminderMail;
@@ -127,6 +128,8 @@ class ProcessSubscriptionBilling extends Command
             ->where('status', '!=', OrderStatus::Cancelled)
             // Never renew a subscription the client has cancelled, whatever its end date.
             ->whereNull('cancels_at')
+            // Nor for a practice whose account Empower set to inactive.
+            ->whereDoesntHave('user.practice.account', fn ($account) => $account->where('status', AccountStatus::Inactive))
             ->whereNotNull('next_bill_date')
             ->whereDate('next_bill_date', '<=', now())
             ->where('renewal_attempts', '<', count(self::RETRY_OFFSETS_DAYS))

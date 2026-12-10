@@ -126,14 +126,13 @@ class LmsAdminRoleChangeTest extends TestCase
     {
         $membership = $this->learner();
         $membership->update(['role' => LmsRole::Admin, 'manager_type' => LmsRole::MANAGER_COMPANY]);
+        $none = User::factory()->create(['name' => 'No LMS Yet']);
 
-        $html = Livewire::actingAs($this->admin)->test('admin.user-list')->html();
-
-        $this->assertStringContainsString('LMS role', $html);
-        $cells = collect(explode('data-lms-role', $html))->skip(1)
-            ->map(fn ($cell) => preg_replace('/\s+/', ' ', strip_tags('<x '.strstr($cell, '</td>', true))));
-        $this->assertTrue($cells->contains(fn ($text) => str_contains($text, 'Admin') && str_contains($text, 'practice admin')), $cells->implode(' | '));
-        $this->assertTrue($cells->contains(fn ($text) => trim($text) === '—'), 'Users without the LMS show a dash.');
+        Livewire::actingAs($this->admin)->test('admin.users-directory')
+            ->assertSee('LMS: Admin · practice admin')
+            ->assertSee('LMS: Not set up')
+            ->set('lms', 'admin')->assertSee($membership->user->name)->assertDontSee($none->name)
+            ->set('lms', 'off')->assertSee($none->name)->assertDontSee($membership->user->name);
     }
 
     public function test_the_practice_team_page_has_no_go_to_lms_button(): void

@@ -198,8 +198,8 @@ new class extends Component
         /** @var User $user */
         $user = Auth::getLastAttempted();
 
-        if (! $user->is_active) {
-            $this->failWith('email', 'This account has been deactivated.');
+        if (($blocked = $user->signInBlockMessage()) !== null) {
+            $this->failWith('email', $blocked);
 
             return;
         }
@@ -651,8 +651,8 @@ new class extends Component
             }
         }
 
-        if (! $user->is_active) {
-            $this->failWith('ssoPassword', 'This account has been deactivated.');
+        if (($blocked = $user->signInBlockMessage()) !== null) {
+            $this->failWith('ssoPassword', $blocked);
 
             return;
         }

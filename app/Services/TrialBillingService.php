@@ -117,6 +117,8 @@ class TrialBillingService
      */
     public function applyScheduledChanges(Order $order): void
     {
+        app(AccountPlanChange::class)->applyScheduledPackage($order);
+
         if ($order->scheduled_billing_cycle) {
             $from = $order->billing_cycle ?? BillingCycle::Annual;
             $order->update(['billing_cycle' => $order->scheduled_billing_cycle, 'scheduled_billing_cycle' => null]);

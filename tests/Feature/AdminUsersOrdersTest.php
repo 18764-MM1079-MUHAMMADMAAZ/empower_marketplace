@@ -74,7 +74,7 @@ class AdminUsersOrdersTest extends TestCase
         User::factory()->create(['name' => 'Someone Else']);
 
         Livewire::actingAs($admin)
-            ->test('admin.user-list')
+            ->test('admin.users-directory')
             ->set('search', 'Findable')
             ->assertSee('Findable Client')
             ->assertDontSee('Someone Else');
@@ -202,8 +202,8 @@ class AdminUsersOrdersTest extends TestCase
         $user = User::factory()->create();
 
         Livewire::actingAs($admin)
-            ->test('admin.user-list')
-            ->call('delete', $user->id);
+            ->test('admin.users-directory')
+            ->call('deleteUser', $user->id);
 
         $this->assertDatabaseMissing('users', ['id' => $user->id]);
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'user.deleted']);
@@ -214,37 +214,34 @@ class AdminUsersOrdersTest extends TestCase
         $admin = User::factory()->create(['role' => UserRole::Admin]);
 
         Livewire::actingAs($admin)
-            ->test('admin.user-list')
-            ->call('delete', $admin->id)
-            ->assertHasErrors('delete');
+            ->test('admin.users-directory')
+            ->call('deleteUser', $admin->id)
+            ->assertDispatched('toast');
 
         $this->assertDatabaseHas('users', ['id' => $admin->id]);
     }
 
-    public function test_users_list_does_not_show_a_delete_link_for_the_current_admin(): void
+    public function test_the_users_list_has_no_delete_button_for_the_current_admin(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin, 'name' => 'Current Admin']);
         $otherUser = User::factory()->create();
 
         Livewire::actingAs($admin)
-            ->test('admin.user-list')
-            // The admin's own row has no delete button, so its click handler never renders...
-            ->assertDontSeeHtml('confirmId = '.$admin->id.';')
-            // ...while another user's row does.
-            ->assertSeeHtml('confirmId = '.$otherUser->id.';');
+            ->test('admin.users-directory')
+            ->assertDontSeeHtml('del = { id: '.$admin->id.',')
+            ->assertSeeHtml('del = { id: '.$otherUser->id.',');
     }
 
-    public function test_users_list_shows_end_trial_only_for_trialing_users(): void
+    public function test_the_user_drawer_shows_end_trial_only_for_trialing_users(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $trialingUser = User::factory()->create();
-        $order = Order::factory()->trialing()->create(['user_id' => $trialingUser->id]);
+        Order::factory()->trialing()->create(['user_id' => $trialingUser->id]);
         $otherUser = User::factory()->create();
 
-        Livewire::actingAs($admin)
-            ->test('admin.user-list')
-            ->assertSeeHtml('confirmEndTrialOrderId = '.$order->id.';')
-            ->assertSee('Trialing');
+        Livewire::actingAs($admin)->test('admin.users-directory')
+            ->call('open', $trialingUser->id)->assertSee('End trial')
+            ->call('open', $otherUser->id)->assertDontSee('End trial');
     }
 
     public function test_admin_ending_a_trial_charges_the_card_and_converts_it_to_paid(): void
@@ -267,10 +264,10 @@ class AdminUsersOrdersTest extends TestCase
         $order = Order::factory()->trialing()->create(['user_id' => $client->id, 'package_id' => $package->id, 'original_price' => 999]);
 
         Livewire::actingAs($admin)
-            ->test('admin.user-list')
+            ->test('admin.users-directory')
+            ->call('open', $client->id)
             ->call('endTrial', $order->id)
-            ->assertHasNoErrors()
-            ->assertSee('Charge succeeded');
+            ->assertDispatched('toast', message: 'Trial converted to paid.', type: 'success');
 
         $order->refresh();
         $this->assertSame(PaymentStatus::Paid, $order->payment_status);
@@ -295,9 +292,10 @@ class AdminUsersOrdersTest extends TestCase
         $order = Order::factory()->trialing()->create(['user_id' => $client->id]);
 
         Livewire::actingAs($admin)
-            ->test('admin.user-list')
+            ->test('admin.users-directory')
+            ->call('open', $client->id)
             ->call('endTrial', $order->id)
-            ->assertHasErrors(['endTrial']);
+            ->assertDispatched('toast', message: 'Card declined', type: 'error');
 
         $order->refresh();
         $this->assertSame(PaymentStatus::Trialing, $order->payment_status);

@@ -3,10 +3,13 @@
 namespace App\Mail;
 
 use App\Enums\IntakeSubmissionStatus;
+use App\Listeners\LogIntakeEmail;
+use App\Models\IntakeEmail;
 use App\Models\IntakeSubmission;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Queue\SerializesModels;
 
 class ClientSubmissionStatusMail extends Mailable
@@ -25,6 +28,14 @@ class ClientSubmissionStatusMail extends Mailable
         };
 
         return new Envelope(subject: $subject);
+    }
+
+    /** A sent-back result is part of the account's intake email history (approvals are not chased). */
+    public function headers(): Headers
+    {
+        return new Headers(text: $this->submission->status === IntakeSubmissionStatus::Approved
+            ? []
+            : [LogIntakeEmail::HEADER => IntakeEmail::SENT_BACK]);
     }
 
     public function content(): Content

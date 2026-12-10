@@ -95,12 +95,11 @@ export const TOURS = {
     ],
     'admin.users': [
         sidebar,
-        step('filter', 'Filter by role', 'Show only clients or only admins.'),
-        search('a user by name or email'),
+        step('filter', 'Filter by role', 'Show only admins, clients or Empower staff. More filters (account, intake status, LMS access, login) and grouping sit beside it.'),
+        search('a user by name, email or account'),
         exportStep('the users'),
         step('new', 'Add a user', 'Create a client or admin account.'),
-        table('All accounts. Use the pencil to edit a user\'s details or role, or the bin to delete them.'),
-        step('row-packages', 'Practice & packages', 'The packages each client currently has, grouped by practice. Trials and plans due to end are labelled; talkEHR and CareCloud clients can have several practices.', 'top'),
+        table('Every user with their account, role and LMS role. Click a row to open the side drawer, tick rows for bulk actions, use the pencil to edit, or the bin to delete.'),
     ],
     'admin.payment-logs': [
         sidebar,

@@ -37,7 +37,7 @@ class AdminExportsTest extends TestCase
         User::factory()->create(['name' => 'Exportable User']);
 
         Livewire::actingAs($admin)
-            ->test('admin.user-list')
+            ->test('admin.users-directory')
             ->call('export')
             ->assertFileDownloaded();
     }
