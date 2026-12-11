@@ -3280,13 +3280,31 @@ $progressPct = match (true) {
                             <p class="text-xs font-semibold uppercase tracking-wide text-empower-muted">Selected package
                             </p>
                             <p class="text-lg font-semibold text-[#173045]">{{ $this->selectedPackage->name }}</p>
-                            <p class="text-sm text-empower-muted">{{ $this->currentBillingCycle()->period() }}
-                                subscription</p>
+                            <p class="text-sm text-empower-muted">{{ $partnerCycle->label() }} subscription</p>
                         </div>
                         <a href="{{ route('home') }}#pricing"
                             class="text-sm font-semibold text-[#1a7aad] hover:underline">Change package</a>
                     </div>
                 </div>
+
+                @if(! $this->selectedPackage->isCustomQuote())
+                <div class="mb-5">
+                    <p class="block text-sm font-semibold text-[#173045] mb-1" id="partner-billing-cycle-label">Billing frequency</p>
+                    @if($this->selectedPackage->hasMonthlyPricing())
+                    <div role="radiogroup" aria-labelledby="partner-billing-cycle-label" class="inline-flex rounded-xl border border-empower-border bg-[#f8fbfd] p-1">
+                        @foreach([BillingCycle::Monthly, BillingCycle::Annual] as $option)
+                        <label wire:key="partner-cycle-{{ $option->value }}"
+                            class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold transition-colors {{ $partnerCycle === $option ? 'bg-[#12304f] text-white shadow-sm' : 'text-[#173045] hover:bg-white' }}">
+                            <input type="radio" wire:model.live="billingCycle" value="{{ $option->value }}" class="sr-only">
+                            {{ $option->label() }}
+                        </label>
+                        @endforeach
+                    </div>
+                    @else
+                    <p class="text-sm text-empower-muted">This package is billed annually.</p>
+                    @endif
+                </div>
+                @endif
 
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div class="flex-1">

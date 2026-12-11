@@ -361,6 +361,44 @@ class PortalTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_a_partner_client_can_choose_monthly_or_annual_billing(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'billable_providers_count' => 1]);
+        $package = Package::factory()->create(['slug' => 'essential', 'monthly_price' => 99, 'annual_price' => 999, 'is_active' => true]);
+
+        Livewire::actingAs($user)
+            ->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->set('billableProviders', 2)
+            ->assertSee('Billing frequency')
+            ->assertSee('9.00 per provider / year')
+            ->set('billingCycle', 'monthly')
+            ->assertSee('.00 per provider / month')
+            ->assertSee('8.00')
+            ->call('continuePartnerCheckout')
+            ->assertHasNoErrors();
+
+        $order = Order::where('user_id', $user->id)->firstOrFail();
+        $this->assertSame(BillingCycle::Monthly, $order->billing_cycle);
+        $this->assertEquals(198, (float) $order->original_price);
+    }
+
+    public function test_a_partner_package_without_monthly_pricing_says_it_is_billed_annually(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'billable_providers_count' => 1]);
+        $package = Package::factory()->create(['slug' => 'essential', 'monthly_price' => null, 'annual_price' => 999, 'is_active' => true]);
+
+        Livewire::actingAs($user)
+            ->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->assertSee('This package is billed annually.')
+            ->assertDontSee('Monthly');
+    }
+
     public function test_partner_client_cannot_invoke_card_payment_directly(): void
     {
         $user = User::factory()->create();
