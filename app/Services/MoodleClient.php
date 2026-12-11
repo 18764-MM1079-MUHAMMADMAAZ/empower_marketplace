@@ -28,7 +28,7 @@ class MoodleClient
         ] + $params)->throw()->json() ?? [];
 
         if (isset($response['exception'])) {
-            throw new RuntimeException("Moodle {$function} failed: ".($response['errorcode'] ?? 'error').' — '.($response['message'] ?? ''));
+            throw new RuntimeException("Moodle {$function} failed: ".($response['errorcode'] ?? 'error').' — '.($response['message'] ?? '').(filled($response['debuginfo'] ?? null) ? ' ('.$response['debuginfo'].')' : ''));
         }
 
         // Some IOMAD functions (assign_courses, edit_companies) answer with a bare true/false.
@@ -283,15 +283,21 @@ class MoodleClient
      */
     public function createUser(User $user): int
     {
-        $created = $this->call('core_user_create_users', ['users' => [[
+        $fields = [
             'username' => $user->lmsUsername(),
             'auth' => config('services.moodle.auth'),
-            'password' => Str::password(32),
             'idnumber' => (string) $user->id,
             ...$this->profileFields($user),
             // Moodle rejects a new user whose language pack isn't installed (staging has no en_us).
             ...(filled(config('services.moodle.user_lang')) ? ['lang' => config('services.moodle.user_lang')] : []),
-        ]]]);
+        ];
+
+        try {
+            $created = $this->call('core_user_create_users', ['users' => [['password' => Str::password(32)] + $fields]]);
+        } catch (RuntimeException $e) {
+            // Moodle's own message names no field; say what was sent (never the password).
+            throw new RuntimeException($e->getMessage().' [sent '.json_encode($fields).']', previous: $e);
+        }
 
         return $created[0]['id'];
     }
