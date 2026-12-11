@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\LmsPractice;
 use App\Models\User;
 use App\Services\MoodleClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -137,6 +138,51 @@ class MoodleAccountLookupTest extends TestCase
             && $request['users'][0]['id'] === 1463
             && $request['users'][0]['idnumber'] === (string) $user->id);
         $this->assertSame(1463, $user->fresh()->moodle_user_id);
+    }
+
+    public function test_a_new_company_id_that_belongs_to_another_practice_stops_with_a_readable_message(): void
+    {
+        $taken = LmsPractice::create(['source' => 'marketplace', 'external_practice_id' => '53', 'company_code' => 'MP-53', 'name' => 'CareCloud Test', 'moodle_company_id' => 28]);
+        $cdr = LmsPractice::create(['source' => 'cch', 'external_practice_id' => 'u-1', 'company_code' => 'CC-u-1', 'name' => 'CDR Health']);
+        Http::fake([
+            '*' => fn ($request) => Http::response(match ($request['wsfunction']) {
+                'block_iomad_company_admin_get_companies' => ['companies' => []],
+                'block_iomad_company_admin_create_companies' => [['id' => 28]],
+                default => [],
+            }),
+        ]);
+
+        try {
+            (new MoodleClient)->ensureCompany($cdr);
+            $this->fail('Expected setup to stop.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('company #28 for CDR Health (CC-u-1) is already linked to CareCloud Test (MP-53)', $e->getMessage());
+        }
+
+        $this->assertNull($cdr->fresh()->moodle_company_id);
+    }
+
+    public function test_the_company_that_really_carries_the_code_wins_over_the_create_reply(): void
+    {
+        LmsPractice::create(['source' => 'marketplace', 'external_practice_id' => '53', 'company_code' => 'MP-53', 'name' => 'CareCloud Test', 'moodle_company_id' => 28]);
+        $cdr = LmsPractice::create(['source' => 'cch', 'external_practice_id' => 'u-1', 'company_code' => 'CC-u-1', 'name' => 'CDR Health']);
+        $created = false;
+        Http::fake([
+            '*' => function ($request) use (&$created) {
+                if ($request['wsfunction'] === 'block_iomad_company_admin_create_companies') {
+                    $created = true;
+
+                    return Http::response([['id' => 28]]);
+                }
+
+                return Http::response($request['wsfunction'] === 'block_iomad_company_admin_get_companies' && $created
+                    ? ['companies' => [['id' => 31, 'code' => 'CC-u-1']]]
+                    : ['companies' => []]);
+            },
+        ]);
+
+        $this->assertSame(31, (new MoodleClient)->ensureCompany($cdr));
+        $this->assertSame(31, $cdr->fresh()->moodle_company_id);
     }
 
     public function test_when_moodle_hides_the_id_number_the_saved_id_is_still_used(): void

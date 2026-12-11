@@ -114,8 +114,21 @@ class MoodleClient
             return $practice->moodle_company_id;
         }
 
-        $companyId = (int) ($this->findCompanyByCode($practice->company_code)['id'] ?? 0)
-            ?: $this->createCompany($practice->name, $practice->company_code);
+        $companyId = (int) ($this->findCompanyByCode($practice->company_code)['id'] ?? 0);
+
+        if ($companyId === 0) {
+            $companyId = $this->createCompany($practice->name, $practice->company_code);
+
+            // Trust the company that really carries this code over the id in the create reply.
+            $companyId = (int) ($this->findCompanyByCode($practice->company_code)['id'] ?? $companyId);
+        }
+
+        // One Moodle company per practice: never point two practices at the same one.
+        $owner = LmsPractice::where('moodle_company_id', $companyId)->whereKeyNot($practice->id)->first();
+
+        if ($owner) {
+            throw new RuntimeException("Moodle company #{$companyId} for {$practice->name} ({$practice->company_code}) is already linked to {$owner->name} ({$owner->company_code}). Check company #{$companyId} in Moodle (IOMAD › Companies) before re-running setup.");
+        }
 
         $practice->update(['moodle_company_id' => $companyId]);
 
