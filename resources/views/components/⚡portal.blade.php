@@ -3224,9 +3224,8 @@ $progressPct = match (true) {
                 <div>
                     <p class="text-xs font-extrabold uppercase tracking-widest text-[#1a7aad] mb-1">Next step</p>
                     <h3 class="text-lg font-semibold text-navy mb-2">Start your practice intake</h3>
-                    <p class="text-sm text-empower-muted">Your billing stays with {{
-                        auth()->user()->practice?->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }}. Continue to add
-                        the details needed for your compliance documents.</p>
+                    <p class="text-sm text-empower-muted">Continue to add the details needed for your compliance
+                        documents.</p>
                 </div>
                 <button wire:click="goToStep(2)" wire:target="goToStep(2)" wire:loading.attr="disabled"
                     class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors disabled:opacity-50">
