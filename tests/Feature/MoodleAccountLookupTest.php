@@ -112,16 +112,31 @@ class MoodleAccountLookupTest extends TestCase
     public function test_an_email_match_that_belongs_to_another_marketplace_user_is_never_taken_over(): void
     {
         $user = User::factory()->create(['email' => 'shared@practice.com']);
-        $this->moodleHas(['email' => [['id' => 70, 'idnumber' => '777']]]);
+        $other = User::factory()->create();
+        $this->moodleHas(['email' => [['id' => 70, 'idnumber' => (string) $other->id]]]);
 
         try {
             $this->runJoin($this->membershipFor($user));
             $this->fail('Expected provisioning to stop.');
         } catch (RuntimeException $e) {
-            $this->assertStringContainsString('belongs to Marketplace user 777', $e->getMessage());
+            $this->assertStringContainsString('belongs to Marketplace user '.$other->id, $e->getMessage());
         }
 
         Http::assertNotSent(fn ($request) => in_array($request['wsfunction'], ['core_user_create_users', 'core_user_update_users'], true));
+    }
+
+    public function test_an_email_match_whose_id_number_names_a_user_that_does_not_exist_here_is_relinked(): void
+    {
+        $user = User::factory()->create(['email' => 'same.person@practice.com']);
+        $this->moodleHas(['email' => [['id' => 1463, 'idnumber' => '60']]]);
+
+        $this->runJoin($this->membershipFor($user));
+
+        Http::assertNotSent(fn ($request) => $request['wsfunction'] === 'core_user_create_users');
+        Http::assertSent(fn ($request) => $request['wsfunction'] === 'core_user_update_users'
+            && $request['users'][0]['id'] === 1463
+            && $request['users'][0]['idnumber'] === (string) $user->id);
+        $this->assertSame(1463, $user->fresh()->moodle_user_id);
     }
 
     public function test_when_moodle_hides_the_id_number_the_saved_id_is_still_used(): void

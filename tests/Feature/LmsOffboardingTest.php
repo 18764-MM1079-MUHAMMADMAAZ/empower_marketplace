@@ -298,14 +298,15 @@ class LmsOffboardingTest extends TestCase
         $this->assertSame(LmsRole::Np, $membership->role);
     }
 
-    public function test_an_account_claimed_by_a_missing_user_who_was_never_deleted_here_is_not_taken_over(): void
+    public function test_an_account_claimed_by_a_missing_user_is_taken_over_when_the_email_is_the_same(): void
     {
         Queue::fake();
         $this->createMoodleUser(['idnumber' => '777', 'username' => 'someone', 'email' => 'jordan.reyes@testing.com']);
         $jordan = $this->staff('Jordan Reyes');
 
-        $this->assertNull($this->join($jordan)->joined_at, 'Setup stops for a person to check, as before.');
-        $this->assertSame('777', $this->moodleUsers[5000]['idnumber']);
+        $this->assertNotNull($this->join($jordan)->joined_at, 'Same email, and no such Marketplace user here: same person.');
+        $this->assertSame((string) $jordan->id, $this->moodleUsers[5000]['idnumber']);
+        $this->assertSame(5000, $jordan->fresh()->moodle_user_id);
     }
 
     public function test_a_user_in_two_practices_keeps_their_account_while_one_is_still_on(): void

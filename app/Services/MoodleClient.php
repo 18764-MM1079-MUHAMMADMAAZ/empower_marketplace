@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Enums\LmsRole;
-use App\Models\LmsMembership;
 use App\Models\LmsPractice;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
@@ -234,13 +233,13 @@ class MoodleClient
 
             $claimedBy = (string) ($found['idnumber'] ?? '');
 
-            // v6 BR-11: a user deleted on Marketplace and re-added gets their old account back. Only
-            // when that Marketplace user is gone and was this same person: the LMS record kept
-            // when they were deleted has this email.
+            // The ID number names a Marketplace user that does not exist here (deleted and re-added,
+            // or made by another Marketplace environment sharing this Moodle) and the email is this
+            // user's own: same person, so take the account over. The update that follows writes this
+            // user's ID number onto it (v6 BR-11, widened).
             if ($claimedBy !== '' && $claimedBy !== $ownId && $field === 'email' && ctype_digit($claimedBy)
-                && ! User::whereKey((int) $claimedBy)->exists()
-                && LmsMembership::whereRaw('lower(former_email) = ?', [$value])->exists()) {
-                return ['id' => (int) $found['id'], 'warning' => "Moodle user #{$found['id']} belonged to deleted Marketplace user {$claimedBy}; linked to {$ownId} (re-added)."];
+                && ! User::whereKey((int) $claimedBy)->exists()) {
+                return ['id' => (int) $found['id'], 'warning' => "Moodle user #{$found['id']} had ID number {$claimedBy} (no such Marketplace user here); linked to {$ownId} by email."];
             }
 
             if ($claimedBy !== '' && $claimedBy !== $ownId) {
