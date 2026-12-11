@@ -82,6 +82,9 @@ class MoodleClient
      * characters and short names over 25, so both are cut to fit; the short name comes from the
      * code, which IOMAD already keeps unique. A clashing name is retried once with the code added.
      */
+    /** What the last createCompany() was told, for the error when its id looks wrong. */
+    private string $lastCreateNote = '';
+
     public function createCompany(string $name, string $code, ?string $city = null): int
     {
         $shortname = substr(strtolower(trim(preg_replace('/[^A-Za-z0-9]+/', '_', $code), '_')), 0, 25);
@@ -94,12 +97,17 @@ class MoodleClient
             'country' => 'US',
         ]]]);
 
+        $this->lastCreateNote = '';
+
         try {
             $created = $attempt($name);
         } catch (RuntimeException $e) {
+            $this->lastCreateNote = 'first create attempt refused: '.$e->getMessage().'; ';
             $suffix = ' ('.$code.')';
             $created = $attempt(mb_substr($name, 0, 50 - mb_strlen($suffix)).$suffix);
         }
+
+        $this->lastCreateNote .= 'create reply: '.json_encode($created);
 
         return (int) ($created[0]['id'] ?? throw new RuntimeException("IOMAD did not return an id for company {$code}."));
     }
@@ -115,19 +123,22 @@ class MoodleClient
         }
 
         $companyId = (int) ($this->findCompanyByCode($practice->company_code)['id'] ?? 0);
+        $how = 'Moodle already has a company with this code';
 
         if ($companyId === 0) {
             $companyId = $this->createCompany($practice->name, $practice->company_code);
 
             // Trust the company that really carries this code over the id in the create reply.
-            $companyId = (int) ($this->findCompanyByCode($practice->company_code)['id'] ?? $companyId);
+            $found = $this->findCompanyByCode($practice->company_code);
+            $how = $this->lastCreateNote.'; looked up by code afterwards: '.($found ? 'found #'.$found['id'] : 'none');
+            $companyId = (int) ($found['id'] ?? $companyId);
         }
 
         // One Moodle company per practice: never point two practices at the same one.
         $owner = LmsPractice::where('moodle_company_id', $companyId)->whereKeyNot($practice->id)->first();
 
         if ($owner) {
-            throw new RuntimeException("Moodle company #{$companyId} for {$practice->name} ({$practice->company_code}) is already linked to {$owner->name} ({$owner->company_code}). Check company #{$companyId} in Moodle (IOMAD › Companies) before re-running setup.");
+            throw new RuntimeException("Moodle company #{$companyId} for {$practice->name} ({$practice->company_code}) is already linked to {$owner->name} ({$owner->company_code}). Check company #{$companyId} in Moodle (IOMAD › Companies) before re-running setup. [{$how}]");
         }
 
         $practice->update(['moodle_company_id' => $companyId]);
