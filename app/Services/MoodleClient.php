@@ -350,10 +350,19 @@ class MoodleClient
     /** @return array<int, array<string, mixed>> */
     private function usersBy(string $field, string $value): array
     {
-        return array_values(array_filter(
-            $this->call('core_user_get_users_by_field', ['field' => $field, 'values' => [$value]]),
-            fn ($user) => is_array($user) && isset($user['id']),
-        ));
+        try {
+            $users = $this->call('core_user_get_users_by_field', ['field' => $field, 'values' => [$value]]);
+        } catch (RuntimeException $e) {
+            // Asked for a Moodle user id that was deleted in Moodle, it answers "Invalid user"
+            // instead of an empty list: the same as "no such user".
+            if ($field === 'id' && str_contains($e->getMessage(), 'invaliduser')) {
+                return [];
+            }
+
+            throw $e;
+        }
+
+        return array_values(array_filter($users, fn ($user) => is_array($user) && isset($user['id'])));
     }
 
     /**

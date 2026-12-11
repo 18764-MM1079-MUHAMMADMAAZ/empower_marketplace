@@ -1965,6 +1965,7 @@ new class extends Component
                 : [$existingOrder->id];
             $this->dashboardOrderId = $existingOrder->id;
             unset($this->batchOrders, $this->completedMilestone, $this->selectedPackage, $this->userOrders);
+            $this->dispatch('lms-access-changed');
 
             return;
         }
@@ -2007,6 +2008,7 @@ new class extends Component
         unset($this->batchOrders, $this->completedMilestone, $this->selectedPackage, $this->userOrders);
 
         $this->dispatch('toast', message: 'Your subscription is linked. You can continue to practice intake.', type: 'success');
+        $this->dispatch('lms-access-changed');
     }
 
     public function pay(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', bool $termsAccepted = false, ?array $cloverCard = null): void
@@ -2282,6 +2284,7 @@ new class extends Component
         }
 
         $this->announceLms($placedOrders, newAccount: $newAccount);
+        $this->dispatch('lms-access-changed');
 
         $discountCode?->increment('used_count');
         $this->appliedDiscountCodeId = null;
@@ -2492,6 +2495,7 @@ new class extends Component
         app(FinanceOrderForms::class)->sendNewOrder($order);
 
         $this->announceLms([$order->setRelation('package', $package)], newAccount: $newAccount);
+        $this->dispatch('lms-access-changed');
 
         $discountCode->increment('used_count');
         $this->appliedDiscountCodeId = null;

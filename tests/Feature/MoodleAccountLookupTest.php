@@ -73,6 +73,21 @@ class MoodleAccountLookupTest extends TestCase
         $this->assertStringContainsString('no longer exists', $found['warning']);
     }
 
+    public function test_a_saved_id_moodle_answers_invalid_user_for_counts_as_deleted(): void
+    {
+        $user = User::factory()->create(['moodle_user_id' => 900]);
+        Http::fake(fn ($request) => Http::response(match (true) {
+            $request['wsfunction'] === 'core_user_get_users_by_field' && $request['field'] === 'id' => ['exception' => 'moodle_exception', 'errorcode' => 'invaliduser', 'message' => 'Invalid user'],
+            $request['wsfunction'] === 'core_user_get_users_by_field' && $request['field'] === 'idnumber' => [['id' => 42, 'idnumber' => (string) $user->id]],
+            default => [],
+        }));
+
+        $found = (new MoodleClient)->findLinkedUser($user);
+
+        $this->assertSame(42, $found['id']);
+        $this->assertStringContainsString('no longer exists', $found['warning']);
+    }
+
     public function test_without_a_saved_id_the_id_number_is_checked_first(): void
     {
         $user = User::factory()->create();

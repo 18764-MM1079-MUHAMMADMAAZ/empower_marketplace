@@ -399,6 +399,30 @@ class PortalTest extends TestCase
             ->assertDontSee('Monthly');
     }
 
+    public function test_linking_a_partner_subscription_refreshes_the_header_lms_button_without_a_reload(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'billable_providers_count' => 1]);
+        $package = Package::factory()->create(['slug' => 'advanced', 'monthly_price' => 99, 'annual_price' => 999, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('header-lms-button')
+            ->assertSee('data-lms-button-locked', false)
+            ->assertDontSee('data-lms-button ', false);
+
+        Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->set('billableProviders', 2)
+            ->call('continuePartnerCheckout')
+            ->assertDispatched('lms-access-changed');
+
+        Livewire::actingAs($user)->test('header-lms-button')
+            ->call('refreshAccess')
+            ->assertSee('data-lms-button', false)
+            ->assertDontSee('data-lms-button-locked', false);
+    }
+
     public function test_partner_client_cannot_invoke_card_payment_directly(): void
     {
         $user = User::factory()->create();
