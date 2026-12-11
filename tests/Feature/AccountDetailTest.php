@@ -41,6 +41,26 @@ class AccountDetailTest extends TestCase
             ->set('actf', 'email')->assertSee('Invitation')->assertDontSee('Payment failed');
     }
 
+    public function test_a_practice_with_other_locations_saved_as_a_list_shows_them_without_error(): void
+    {
+        $practice = Practice::factory()->create(['practice_locations' => ['12 Main St, Austin TX', '9 Elm Rd, Dallas TX']]);
+        $account = $practice->account;
+
+        Livewire::actingAs($this->admin())->test('admin.account-detail', ['account' => $account])
+            ->assertOk()->assertSee('12 Main St, Austin TX; 9 Elm Rd, Dallas TX');
+
+        // The edit form shows one location per line, and saving it back keeps the list shape.
+        Livewire::actingAs($this->admin())->test('admin.account-form')
+            ->call('edit', $account->id)
+            ->assertSet('locs', "12 Main St, Austin TX\n9 Elm Rd, Dallas TX");
+
+        $this->assertSame(['a', 'b'], Practice::parseLocations("a\r\n\n  b  "));
+        $this->assertNull(Practice::parseLocations("  \n"));
+        // A value saved as plain text by an older save is still read.
+        $practice->forceFill(['practice_locations' => "One\nTwo"])->save();
+        $this->assertSame(['One', 'Two'], $practice->fresh()->locationsList());
+    }
+
     public function test_a_suspended_account_shows_the_banner(): void
     {
         $account = Practice::factory()->create()->account;

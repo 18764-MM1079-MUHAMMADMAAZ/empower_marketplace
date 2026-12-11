@@ -166,6 +166,30 @@ class Practice extends Model
         });
     }
 
+    /**
+     * The other locations as clean lines. Stored as a list by the intake wizard; older rows saved
+     * by the account form hold one text block, so both shapes are read.
+     *
+     * @return array<int, string>
+     */
+    public function locationsList(): array
+    {
+        $value = $this->practice_locations;
+        $lines = is_array($value) ? $value : preg_split('/?
+/', (string) $value);
+
+        return collect($lines)->filter(fn ($line) => is_scalar($line))->map(fn ($line) => trim((string) $line))->filter()->values()->all();
+    }
+
+    /** One location per line of text, as typed in the account form, to the stored list (null when empty). */
+    public static function parseLocations(?string $text): ?array
+    {
+        $lines = collect(preg_split('/?
+/', (string) $text))->map(fn ($line) => trim($line))->filter()->values()->all();
+
+        return $lines ?: null;
+    }
+
     /** Compliance team roles filled in (four officers plus the IT vendor), out of 5. */
     public function complianceTeamCount(): int
     {

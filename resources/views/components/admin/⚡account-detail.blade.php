@@ -906,7 +906,7 @@ new class extends Component
                 <h3>Practice details</h3><dl class="pig c2">{!! $item('Legal name', $p?->legal_practice_name ?: $p?->name ?: $a->name) !!}{!! $item('DBA', $p?->dba_name) !!}{!! $item('Practice type', $p?->practice_type) !!}{!! $item('Number of providers', $plural($providers, 'billable provider')) !!}</dl>
                 <h3>Identifiers</h3><dl class="pig c3">{!! $item('Group NPI', $p?->npi_number) !!}{!! $item('Tax ID (EIN)', $p?->tax_id) !!}{!! $item(($ext ?? 'Marketplace').' practice ID', $a->pid) !!}</dl>
                 <h3>Contact</h3><dl class="pig c2">{!! $item('Main phone', $p?->main_phone ?: $p?->phone) !!}{!! $item('Main email', $p?->main_email) !!}</dl>
-                <h3>Locations</h3><dl class="pig c2">{!! $item('Primary address', $p?->address) !!}{!! $item('Other locations', $p?->practice_locations) !!}</dl>
+                <h3>Locations</h3><dl class="pig c2">{!! $item('Primary address', $p?->address) !!}{!! $item('Other locations', implode('; ', $p?->locationsList() ?? [])) !!}</dl>
                 <h3>Account</h3><dl class="pig c2">{!! $item('Admin name', $users->firstWhere('is_practice_admin', true)?->name) !!}{!! $item(($ext ?? 'External').' plan', $p?->partner_plan) !!}</dl>
             </div>
         </section>

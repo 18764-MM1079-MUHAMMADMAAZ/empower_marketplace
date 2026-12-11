@@ -201,7 +201,7 @@ new class extends Component
                 $schedule ? 'Every '.$every($schedule->every).' for the first '.$schedule->window.' days, then '.($schedule->after ? 'every '.$every($schedule->after) : 'no more reminders') : 'None',
                 ($p?->complianceTeamCount() ?? 0).'/5',
                 $p?->compliance_hotline_number, $p?->npi_number, $p?->tax_id, $p?->partner_plan,
-                $p?->main_phone ?: $p?->phone, $p?->main_email, $p?->address, $p?->practice_locations,
+                $p?->main_phone ?: $p?->phone, $p?->main_email, $p?->address, implode('; ', $p?->locationsList() ?? []),
                 $a->status->label(), $a->created_at?->format('Y-m-d'),
             ];
         });

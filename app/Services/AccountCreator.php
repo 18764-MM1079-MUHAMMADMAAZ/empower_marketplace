@@ -54,7 +54,7 @@ class AccountCreator
                 'main_phone' => $d['phone'] ?: null,
                 'main_email' => $d['email'] ?: null,
                 'address' => $d['addr'] ?: null,
-                'practice_locations' => $d['locs'] ?: null,
+                'practice_locations' => Practice::parseLocations($d['locs']),
                 'partner_plan' => $d['extPlan'] ?: null,
                 'source_system' => $partner ? $d['domain'] : null,
                 'external_practice_id' => $partner ? $d['pid'] : null,
@@ -97,10 +97,14 @@ class AccountCreator
             'legal_practice_name' => $d['name'], 'dba_name' => $d['dba'] ?: null, 'practice_type' => $d['ptype'] ?: null, 'specialty' => $d['spec'] ?: null,
             'billable_providers_count' => (int) $d['prov'], 'npi_number' => $d['npi'] ?: null, 'tax_id' => $this->formatEin((string) $d['ein']),
             'main_phone' => $d['phone'] ?: null, 'main_email' => $d['email'] ?: null, 'address' => $d['addr'] ?: null,
-            'practice_locations' => $d['locs'] ?: null, 'partner_plan' => $d['extPlan'] ?: null,
+            'practice_locations' => Practice::parseLocations($d['locs']), 'partner_plan' => $d['extPlan'] ?: null,
         ];
 
-        $changed = collect($new)->filter(fn ($v, $k) => (string) ($before[$k] ?? '') !== (string) $v)->keys();
+        $text = fn ($v) => is_array($v) ? implode('
+', $v) : (string) $v;
+        $before['practice_locations'] = implode('
+', $practice?->locationsList() ?? []);
+        $changed = collect($new)->filter(fn ($v, $k) => $text($before[$k] ?? '') !== $text($v))->keys();
 
         if ($practice) {
             // The name on the practice rows follows the legal name, which also names the account.

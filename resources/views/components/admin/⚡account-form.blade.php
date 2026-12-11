@@ -89,7 +89,8 @@ new class extends Component
         $this->phone = (string) ($p?->main_phone ?: $p?->phone);
         $this->email = (string) $p?->main_email;
         $this->addr = (string) $p?->address;
-        $this->locs = (string) $p?->practice_locations;
+        $this->locs = implode("
+", $p?->locationsList() ?? []);
         $this->extPlan = (string) $p?->partner_plan;
         $this->open = true;
     }
