@@ -136,7 +136,7 @@ new class extends Component
     $scopeLabel = $domain === 'all' ? 'all domains' : ($domains[$domain][0] ?? $domain);
     $tiles = [
         ['approved', 'Approved', 'var(--c-lk)'], ['review_pending', 'Review pending', 'var(--c-sb)'], ['rejected', 'Rejected', 'var(--c-rj)'],
-        ['sent_back', 'Sent back for resubmission', 'var(--c-od)'], ['incomplete', 'Incomplete', 'var(--c-dr)'], ['not_started', 'Not started', 'var(--c-ns)'],
+        ['sent_back', 'Sent back for resubmission', 'var(--c-od)'], ['incomplete', 'Incomplete', 'var(--c-dr)'],
     ];
     $steps = \App\Services\AccountIntake::STEPS;
     $badge = function ($row) use ($steps) {
@@ -200,8 +200,12 @@ new class extends Component
             <div class="kl">Practice Intake Submissions</div>
             <div class="kint">
                 @foreach ($tiles as [$st, $label, $colour])
-                    @php $n = $count($A, AccountIntakeStatus::from($st)); @endphp
-                    <a class="kit" href="{{ $accountsUrl(['status' => $statusMap[$st][0]]) }}" aria-label="{{ $label }}: {{ $plural($n, 'account') }}" title="{{ $label }}"><span><i style="background:{{ $colour }}"></i>{{ $label }}</span><b>{{ $n }}</b></a>
+                    {{-- Incomplete covers every practice that has not finished its intake: not started and started. --}}
+                    @php
+                        $n = $count($A, AccountIntakeStatus::from($st)) + ($st === 'incomplete' ? $count($A, AccountIntakeStatus::NotStarted) : 0);
+                        $tileFilter = $st === 'incomplete' ? $statusMap['incomplete'][0].','.$statusMap['not_started'][0] : $statusMap[$st][0];
+                    @endphp
+                    <a class="kit" href="{{ $accountsUrl(['status' => $tileFilter]) }}" aria-label="{{ $label }}: {{ $plural($n, 'account') }}" title="{{ $label }}"><span><i style="background:{{ $colour }}"></i>{{ $label }}</span><b>{{ $n }}</b></a>
                 @endforeach
             </div>
         </div>

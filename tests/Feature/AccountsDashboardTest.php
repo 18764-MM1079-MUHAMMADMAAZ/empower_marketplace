@@ -70,6 +70,22 @@ class AccountsDashboardTest extends TestCase
             ->assertSet('domain', 'all');
     }
 
+    public function test_the_submission_tiles_have_no_not_started_tile_and_incomplete_counts_those_practices(): void
+    {
+        // Three accounts with no intake yet: all of them are "Incomplete" on the tiles.
+        $this->account('marketplace');
+        $this->account('talkehr');
+        $this->account('cch');
+
+        $html = Livewire::actingAs($this->admin())->test('admin.accounts-dashboard')->html();
+        preg_match('/<div class="kint">(.*?)<\/div>\s*<\/div>/s', $html, $m);
+        $tiles = $m[1] ?? '';
+
+        $this->assertStringContainsString('aria-label="Incomplete: 3 accounts"', $tiles);
+        $this->assertStringNotContainsString('Not started', $tiles);
+        $this->assertStringContainsString('status=draft%2Cns', $tiles);
+    }
+
     public function test_the_dashboard_page_is_admin_only(): void
     {
         $this->actingAs($this->admin())->get(route('admin.accounts.dashboard'))->assertOk()->assertSee('Intake status by domain');
