@@ -278,6 +278,10 @@ new class extends Component
         $fromPartner = in_array($practice?->source_system, ['cch', 'talkehr'], true);
         $this->mainPhone = $practice?->main_phone ?: ($fromPartner ? ($practice->phone ?? '') : '');
         $this->mainEmail = $practice?->main_email ?: (auth()->user()?->email ?? '');
+        // What the partner sent is shown as it came, read-only (see Practice::isPartnerLocked).
+        if ($practice?->isPartnerLocked('phone')) {
+            $this->mainPhone = (string) $practice->phone;
+        }
         $this->practiceLocations = ($practice?->practice_locations ?: null) ?? [$practice?->address ?: $this->billingAddressLine];
 
         $this->complianceOfficerName = $practice?->compliance_officer_name ?? '';
@@ -1545,8 +1549,9 @@ new class extends Component
         $practice = $this->practice ?? Practice::create(['user_id' => auth()->id(), 'name' => $this->practiceName]);
 
         $practice->update([
-            'name' => $practice->is_profile_locked ? $practice->name : ($this->practiceName ?: $practice->name),
-            'specialty' => $this->specialty ?: null,
+            'name' => $practice->is_profile_locked || $practice->isPartnerLocked('name') ? $practice->name : ($this->practiceName ?: $practice->name),
+            // The partner's specialty can only be changed at the partner.
+            'specialty' => $practice->isPartnerLocked('specialty') ? $practice->specialty : ($this->specialty ?: null),
         ]);
 
         // The name lock takes effect the moment a real (non-skipped, non-saved-for-later) name is
@@ -1711,6 +1716,20 @@ new class extends Component
     public function continueFromPractice(bool $skipValidation = false, bool $stayOnScreen = false): void
     {
         $this->justSaved = false;
+
+        // Whatever the partner supplied cannot be changed here, even by a tampered request.
+        if ($partnerPractice = $this->practice) {
+            if ($partnerPractice->isPartnerLocked('dba_name')) {
+                $this->dbaName = (string) $partnerPractice->dba_name;
+            }
+            if ($partnerPractice->isPartnerLocked('phone')) {
+                $this->mainPhone = (string) $partnerPractice->phone;
+            }
+            if ($partnerPractice->isPartnerLocked('main_email')) {
+                $this->mainEmail = (string) $partnerPractice->main_email;
+            }
+        }
+
         $this->tidyContactFields();
 
         if (! $skipValidation) {
@@ -3158,19 +3177,22 @@ new class extends Component
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Practice name <span
                                 class="text-red-500">*</span></label>
                         <input wire:model.live="practiceName" type="text" placeholder="Riverside Family Medicine"
-                            required maxlength="150" {{ $this->practice?->is_profile_locked ? 'disabled' : '' }}
+                            required maxlength="150" {{ $this->practice?->is_profile_locked || $this->practice?->isPartnerLocked('name') ? 'disabled' : '' }}
                         class="w-full rounded-xl border {{ $errors->has('practiceName') ? 'border-red-400' :
-                        'border-[#dbe4ee]' }} {{ $this->practice?->is_profile_locked ? 'bg-[#f0f4f8] cursor-not-allowed'
+                        'border-[#dbe4ee]' }} {{ $this->practice?->is_profile_locked || $this->practice?->isPartnerLocked('name') ? 'bg-[#f0f4f8] cursor-not-allowed'
                         : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2
                         focus:ring-[#0b9ed0] focus:border-transparent transition">
                         @error('practiceName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        @if($this->practice?->isPartnerLocked('name'))
+                        <p class="mt-1 text-xs text-[#5d6e7f]" data-partner-locked="name">From your {{ $this->practice->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }} account. To change it, update it there.</p>
+                        @endif
                     </div>
 
                     <div>
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Specialty <span
                                 class="text-red-500">*</span></label>
-                        <select wire:model.live="specialty"
-                            class="w-full rounded-xl border {{ $errors->has('specialty') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                        <select wire:model.live="specialty" @disabled($this->practice?->isPartnerLocked('specialty'))
+                            class="w-full rounded-xl border {{ $errors->has('specialty') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('specialty') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                             <option value="">Select your specialty</option>
                             @if($specialty !== '' && ! in_array($specialty, Practice::SPECIALTIES, true))
                             <option value="{{ $specialty }}" selected>{{ $specialty }}</option>
@@ -3545,8 +3567,8 @@ new class extends Component
                     <div>
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">DBA <span
                                 class="text-xs font-normal text-[#8592a1]">(if any)</span></label>
-                        <input wire:model="dbaName" type="text"
-                            class="w-full rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                        <input wire:model="dbaName" type="text" @readonly($this->practice?->isPartnerLocked('dba_name'))
+                            class="w-full rounded-xl border border-[#dbe4ee] {{ $this->practice?->isPartnerLocked('dba_name') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                     </div>
                     <div>
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Other entities <span
@@ -3559,8 +3581,8 @@ new class extends Component
                                 class="text-red-500">*</span></label>
                         <input wire:model.blur="mainPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
                             pattern="\(\d{3}\) \d{3}-\d{4}" title="(XXX) XXX-XXXX"
-                            x-on:input="$el.value = formatUsPhone($el.value)"
-                            class="w-full rounded-xl border {{ $errors->has('mainPhone') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                            x-on:input="$el.value = formatUsPhone($el.value)" @readonly($this->practice?->isPartnerLocked('phone'))
+                            class="w-full rounded-xl border {{ $errors->has('mainPhone') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('phone') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                         @error('mainPhone') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
                     <div>
@@ -3568,12 +3590,12 @@ new class extends Component
                                 class="text-red-500">*</span></label>
                         <input wire:model.blur="mainEmail" type="email" autocomplete="email" required maxlength="150"
                             pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
-                            title="Please include a domain extension, e.g. name@example.com"
-                            class="w-full rounded-xl border {{ $errors->has('mainEmail') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                            title="Please include a domain extension, e.g. name@example.com" @readonly($this->practice?->isPartnerLocked('main_email'))
+                            class="w-full rounded-xl border {{ $errors->has('mainEmail') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('main_email') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                         @error('mainEmail') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         {{-- Quick add: puts the account's email (entered at sign-up) back in one click. --}}
                         @php $accountEmail = auth()->user()?->email; @endphp
-                        @if($accountEmail && strcasecmp(trim($mainEmail), $accountEmail) !== 0)
+                        @if($accountEmail && strcasecmp(trim($mainEmail), $accountEmail) !== 0 && ! $this->practice?->isPartnerLocked('main_email'))
                         <button type="button" wire:click="useAccountEmailAsMainEmail" data-use-account-email
                             class="mt-1.5 inline-flex max-w-full items-center gap-1 text-xs font-semibold text-[#0b7fb3] hover:underline">
                             <span aria-hidden="true">+</span>

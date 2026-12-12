@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\AccountResolver;
+use App\Services\EmpowerSsoLoginResult;
 use Database\Factories\PracticeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -26,7 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'committee_none', 'board_mode', 'dashboard_next_steps',
     'source_system', 'external_practice_id', 'phone', 'subscription_account_id', 'preferred_billing_option', 'account_status',
     'practice_type', 'npi_number', 'tax_id', 'fax', 'partner_plan', 'account_id',
-    'be_id', 'be_parent_id', 'be_is_child', 'be_has_child', 'billing_address', 'provider_code',
+    'be_id', 'be_parent_id', 'be_is_child', 'be_has_child', 'billing_address', 'provider_code', 'partner_synced_fields',
 ])]
 class Practice extends Model
 {
@@ -79,6 +80,7 @@ class Practice extends Model
             'be_is_child' => 'boolean',
             'be_has_child' => 'boolean',
             'billing_address' => 'array',
+            'partner_synced_fields' => 'array',
             'locked_at' => 'datetime',
             'billable_providers_count' => 'integer',
             'scheduled_billable_providers' => 'integer',
@@ -113,6 +115,55 @@ class Practice extends Model
         'name' => 'Practice name', 'address' => 'Address', 'phone' => 'Phone', 'main_email' => 'Email',
         'tax_id' => 'Tax ID (EIN)', 'fax' => 'Fax', 'practice_type' => 'Practice type', 'partner_plan' => 'Plan',
     ];
+
+    /**
+     * True when the partner (CareCloud / talkEHR) supplied this field at the last sign-in and we still
+     * hold that value: the client sees it read-only and can only change it at the partner.
+     * $field is the practices column: name, address, phone, main_email, dba_name, practice_type,
+     * npi_number (Group NPI), tax_id, fax, billable_providers_count or specialty.
+     */
+    public function isPartnerLocked(string $field): bool
+    {
+        // A field with nothing in it (blank, or a provider count of 0) is never locked, so it can be filled in.
+        return in_array($field, $this->partner_synced_fields ?? [], true)
+            && self::hasPartnerValue($this->{$field});
+    }
+
+    /** Whether a partner value is worth locking: not null, blank or 0. */
+    private static function hasPartnerValue(mixed $value): bool
+    {
+        return filled($value) && ! (is_numeric($value) && (float) $value === 0.0);
+    }
+
+    /**
+     * The fields the partner's sign-in response supplied that this practice now holds unchanged
+     * (a value the client typed earlier, and the partner never overwrote, stays editable).
+     *
+     * @return array<int, string>
+     */
+    public function partnerSyncedFieldsFor(EmpowerSsoLoginResult $result): array
+    {
+        $address = collect([$result->practiceAddress, $result->practiceCity, $result->practiceState, $result->practiceZip])->filter()->implode(', ');
+
+        $fromPartner = [
+            'name' => $result->practiceName,
+            'address' => $address,
+            'phone' => $result->practicePhone,
+            'main_email' => $result->practiceEmail,
+            'dba_name' => $result->practiceDba,
+            'practice_type' => $result->practiceType,
+            'npi_number' => $result->practiceGroupNpi,
+            'tax_id' => $result->practiceTaxId,
+            'fax' => $result->practiceFax,
+            'billable_providers_count' => $result->practiceBillableProviderCount,
+            'specialty' => self::normalizeSpecialty($result->specialization),
+        ];
+
+        return collect($fromPartner)
+            ->filter(fn ($value, $field) => self::hasPartnerValue($value) && trim((string) $this->{$field}) === trim((string) $value))
+            ->keys()
+            ->all();
+    }
 
     /** @return array<string, mixed> the partner-owned details now, to compare after a sync */
     public function partnerFieldValues(): array

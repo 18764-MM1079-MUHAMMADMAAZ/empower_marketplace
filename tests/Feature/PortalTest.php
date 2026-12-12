@@ -417,6 +417,42 @@ class PortalTest extends TestCase
         $this->assertNull(Order::where('user_id', $user->id)->firstOrFail()->billing_address);
     }
 
+    public function test_a_provider_count_the_partner_sent_cannot_be_changed_at_partner_checkout(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'billable_providers_count' => 28, 'partner_synced_fields' => ['billable_providers_count']]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 100, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->assertSee('data-partner-locked="billable_providers_count"', false)
+            ->call('incrementProviders')
+            ->assertSet('billableProviders', 28)
+            ->set('billableProviders', 3)
+            ->call('continuePartnerCheckout')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(2800, (float) Order::where('user_id', $user->id)->firstOrFail()->original_price);
+        $this->assertSame(28, $user->practice->fresh()->billable_providers_count);
+    }
+
+    public function test_a_provider_count_the_partner_did_not_send_stays_editable_at_partner_checkout(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'billable_providers_count' => 5]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 100, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->assertDontSee('data-partner-locked="billable_providers_count"', false)
+            ->call('incrementProviders')
+            ->assertSet('billableProviders', 6);
+    }
+
     public function test_a_partner_package_without_monthly_pricing_says_it_is_billed_annually(): void
     {
         $user = User::factory()->create();

@@ -822,6 +822,90 @@ class PracticeIntakeWizardTest extends TestCase
 
     // ── Basics: 1) Profile ───────────────────────────────────────────────────
 
+    public function test_partner_supplied_basics_cannot_be_changed_in_the_wizard(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create([
+            'user_id' => $user->id, 'source_system' => 'cch', 'name' => 'CCH Clinic', 'specialty' => 'Cardiology',
+            'partner_synced_fields' => ['name', 'specialty'],
+        ]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'b_profile')
+            ->assertSee('data-partner-locked="name"', false)
+            ->set('practiceName', 'Changed By Client')
+            ->set('specialty', 'Dermatology')
+            ->call('continueFromProfile')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'name' => 'CCH Clinic', 'specialty' => 'Cardiology']);
+    }
+
+    public function test_partner_supplied_practice_details_cannot_be_changed_in_the_wizard(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create([
+            'user_id' => $user->id, 'source_system' => 'talkehr', 'dba_name' => 'My Breeze Clinic', 'phone' => '3453453561', 'main_email' => 'office@clinic.test',
+            'partner_synced_fields' => ['dba_name', 'phone', 'main_email'],
+        ]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 't_practice')
+            ->assertSet('mainPhone', '(345) 345-3561')
+            ->set('legalPracticeName', 'Clinic LLC')
+            ->set('dbaName', 'Changed')
+            ->set('mainPhone', '(555) 555-5555')
+            ->set('mainEmail', 'changed@clinic.test')
+            ->set('practiceLocations', ['1 Main St'])
+            ->call('continueFromPractice')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('practices', [
+            'user_id' => $user->id,
+            'legal_practice_name' => 'Clinic LLC',
+            'dba_name' => 'My Breeze Clinic',
+            'main_phone' => '(345) 345-3561',
+            'main_email' => 'office@clinic.test',
+        ]);
+    }
+
+    public function test_a_field_with_a_blank_or_zero_value_is_never_locked(): void
+    {
+        $practice = Practice::factory()->create([
+            'source_system' => 'cch', 'dba_name' => '', 'fax' => null, 'billable_providers_count' => 0, 'name' => 'CCH Clinic',
+            'partner_synced_fields' => ['dba_name', 'fax', 'billable_providers_count', 'name'],
+        ]);
+
+        $this->assertFalse($practice->isPartnerLocked('dba_name'));
+        $this->assertFalse($practice->isPartnerLocked('fax'));
+        $this->assertFalse($practice->isPartnerLocked('billable_providers_count'));
+        $this->assertTrue($practice->isPartnerLocked('name'));
+    }
+
+    public function test_details_the_partner_did_not_supply_stay_editable_in_the_wizard(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'dba_name' => null, 'partner_synced_fields' => ['name']]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 't_practice')
+            ->set('legalPracticeName', 'Clinic LLC')
+            ->set('dbaName', 'Typed By Client')
+            ->set('mainPhone', '(555) 555-5555')
+            ->set('mainEmail', 'typed@clinic.test')
+            ->set('practiceLocations', ['1 Main St'])
+            ->call('continueFromPractice')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'dba_name' => 'Typed By Client', 'main_phone' => '(555) 555-5555', 'main_email' => 'typed@clinic.test']);
+    }
+
     public function test_profile_screen_requires_practice_name_and_specialty(): void
     {
         $user = User::factory()->create();

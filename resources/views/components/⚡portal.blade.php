@@ -251,14 +251,36 @@ new class extends Component
         return max(0, $price - $this->discountAmount);
     }
 
+    /** The provider count the partner (CareCloud / talkEHR) sent cannot be changed here. */
+    private function providersLockedByPartner(): bool
+    {
+        $practice = auth()->user()?->practice;
+
+        if (! $practice?->isPartnerLocked('billable_providers_count')) {
+            return false;
+        }
+
+        $this->billableProviders = (int) $practice->billable_providers_count;
+
+        return true;
+    }
+
     public function incrementProviders(): void
     {
+        if ($this->providersLockedByPartner()) {
+            return;
+        }
+
         $this->billableProviders = min(9999, $this->billableProviders + 1);
         $this->rememberCheckoutChoice();
     }
 
     public function decrementProviders(): void
     {
+        if ($this->providersLockedByPartner()) {
+            return;
+        }
+
         $this->billableProviders = max(0, $this->billableProviders - 1);
         $this->rememberCheckoutChoice();
     }
@@ -1931,6 +1953,9 @@ new class extends Component
     {
         abort_unless($this->isSsoClient(), 403);
 
+        // A provider count the partner sent is used as sent, whatever this request carries.
+        $this->providersLockedByPartner();
+
         $this->validate([
             'selectedPackageId' => 'required|exists:packages,id',
             'billableProviders' => 'required|integer|min:1|max:9999',
@@ -2659,12 +2684,13 @@ new class extends Component
             ? $practice->logo_path
             : ($this->logoFile ? $this->logoFile->store('logos', 'public') : $practice->logo_path);
 
+        // Whatever the partner (CareCloud / talkEHR) supplied can only be changed there.
         $practice->update([
-            'name' => $practice->is_profile_locked ? $practice->name : $this->practiceName,
+            'name' => $practice->is_profile_locked || $practice->isPartnerLocked('name') ? $practice->name : $this->practiceName,
             'logo_path' => $logoPath,
-            'address' => $this->practiceAddress ?: null,
-            'specialty' => $this->specialty ?: null,
-            'billable_providers_count' => $this->billableProviders,
+            'address' => $practice->isPartnerLocked('address') ? $practice->address : ($this->practiceAddress ?: null),
+            'specialty' => $practice->isPartnerLocked('specialty') ? $practice->specialty : ($this->specialty ?: null),
+            'billable_providers_count' => $practice->isPartnerLocked('billable_providers_count') ? $practice->billable_providers_count : $this->billableProviders,
             'is_profile_locked' => true,
             'locked_at' => $practice->locked_at ?? now(),
         ]);
@@ -3321,14 +3347,18 @@ $progressPct = match (true) {
                         <p class="text-xs text-empower-muted mb-2">Physicians and non-physician practitioners billing
                             under your group NPI.</p>
                         @error('billableProviders') <p class="mb-2 text-xs text-red-600">{{ $message }}</p> @enderror
+                        @php $providersLocked = (bool) $this->practice?->isPartnerLocked('billable_providers_count'); @endphp
+                        @if($providersLocked)
+                        <p class="mb-2 text-xs text-[#5d6e7f]" data-partner-locked="billable_providers_count">From your {{ $partnerName }} account. To change it, update it there.</p>
+                        @endif
                         <div class="flex items-center gap-2">
-                            <button type="button" wire:click="decrementProviders" aria-label="Fewer providers"
-                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page">&minus;</button>
+                            <button type="button" wire:click="decrementProviders" aria-label="Fewer providers" @disabled($providersLocked)
+                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page disabled:opacity-40 disabled:cursor-not-allowed">&minus;</button>
                             <input id="partner-billable-providers" wire:model.live="billableProviders" type="number"
-                                min="0" max="9999" aria-label="Billable providers"
-                                class="w-24 rounded-lg border border-empower-border bg-white px-2 py-2 text-center text-sm font-semibold text-[#173045]">
-                            <button type="button" wire:click="incrementProviders" aria-label="More providers"
-                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page">&plus;</button>
+                                min="0" max="9999" aria-label="Billable providers" @readonly($providersLocked)
+                                class="w-24 rounded-lg border border-empower-border {{ $providersLocked ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-white' }} px-2 py-2 text-center text-sm font-semibold text-[#173045]">
+                            <button type="button" wire:click="incrementProviders" aria-label="More providers" @disabled($providersLocked)
+                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page disabled:opacity-40 disabled:cursor-not-allowed">&plus;</button>
                         </div>
                     </div>
                     @if($this->billableProviders <= 0) <span
@@ -3990,9 +4020,9 @@ $progressPct = match (true) {
                     @endif
                 </label>
                 <input wire:model.live="practiceName" type="text" placeholder="Riverside Family Medicine" required
-                    maxlength="150" {{ $this->practice?->is_profile_locked ? 'disabled' : '' }}
+                    maxlength="150" {{ $this->practice?->is_profile_locked || $this->practice?->isPartnerLocked('name') ? 'disabled' : '' }}
                 class="w-full rounded-xl border {{ $errors->has('practiceName') ? 'border-red-400' : 'border-[#dbe4ee]'
-                }} {{ $this->practice?->is_profile_locked ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4
+                }} {{ $this->practice?->is_profile_locked || $this->practice?->isPartnerLocked('name') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4
                 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#009bde]
                 focus:border-transparent transition">
                 @error('practiceName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
@@ -4001,16 +4031,16 @@ $progressPct = match (true) {
             <div class="sm:col-span-2">
                 <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Practice Address <span
                         class="text-red-500">*</span></label>
-                <input wire:model.live="practiceAddress" type="text" placeholder="123 Main St, Springfield, IL"
-                    class="w-full rounded-xl border {{ $errors->has('practiceAddress') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#009bde] focus:border-transparent transition">
+                <input wire:model.live="practiceAddress" type="text" placeholder="123 Main St, Springfield, IL" @readonly($this->practice?->isPartnerLocked('address'))
+                    class="w-full rounded-xl border {{ $errors->has('practiceAddress') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('address') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#009bde] focus:border-transparent transition">
                 @error('practiceAddress') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
             <div>
                 <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Specialty <span
                         class="text-red-500">*</span></label>
-                <select wire:model.live="specialty"
-                    class="w-full rounded-xl border {{ $errors->has('specialty') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#009bde] focus:border-transparent transition">
+                <select wire:model.live="specialty" @disabled($this->practice?->isPartnerLocked('specialty'))
+                    class="w-full rounded-xl border {{ $errors->has('specialty') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('specialty') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#009bde] focus:border-transparent transition">
                     <option value="">Select your specialty</option>
                     @if($specialty !== '' && ! in_array($specialty, Practice::SPECIALTIES, true))
                     <option value="{{ $specialty }}" selected>{{ $specialty }}</option>
@@ -4025,8 +4055,8 @@ $progressPct = match (true) {
             <div>
                 <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Billable Providers <span
                         class="text-red-500">*</span></label>
-                <input wire:model.live="billableProviders" type="number" min="1"
-                    class="w-full rounded-xl border {{ $errors->has('billableProviders') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#009bde] focus:border-transparent transition">
+                <input wire:model.live="billableProviders" type="number" min="1" @readonly($this->practice?->isPartnerLocked('billable_providers_count'))
+                    class="w-full rounded-xl border {{ $errors->has('billableProviders') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('billable_providers_count') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#009bde] focus:border-transparent transition">
                 @error('billableProviders') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
         </div>

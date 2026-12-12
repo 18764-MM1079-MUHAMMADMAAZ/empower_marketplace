@@ -596,7 +596,12 @@ new class extends Component
                 $practiceAttributes['billing_address'] = $result->practiceBillingAddress;
                 $practiceAttributes['provider_code'] = $result->practiceProviderCode;
             }
-            Practice::create($practiceAttributes);
+            $newPractice = Practice::create($practiceAttributes);
+
+            // What the partner supplied is shown read-only to the client from here on.
+            if ($detailsAvailable) {
+                $newPractice->update(['partner_synced_fields' => $newPractice->partnerSyncedFieldsFor($result)]);
+            }
 
             try {
                 Mail::to($user->email)->queue(new WelcomeCredentialsMail($user, $generatedPassword));
@@ -641,10 +646,10 @@ new class extends Component
                     'account_status' => $result->accountStatus,
                     'subscription_account_id' => $result->subscriptionAccountId,
                     'preferred_billing_option' => $result->preferredBillingOption,
-                    // talkEHR owns these: its name and address replace ours, and changes are logged
-                    // and flag the manuals (Practice::booted). CareCloud only fills a blank address.
-                    'name' => $sourceSystem === 'talkehr' && filled($result->practiceName) ? $result->practiceName : null,
-                    'address' => $address !== '' && ($sourceSystem === 'talkehr' || blank($practice->address)) ? $address : null,
+                    // The partner owns these (talkEHR and CareCloud alike): its name and address replace
+                    // ours each sign-in, and changes are logged and flag the manuals (Practice::booted).
+                    'name' => filled($result->practiceName) ? $result->practiceName : null,
+                    'address' => $address !== '' ? $address : null,
                     // Partner-owned practice details: refreshed each sign-in.
                     'phone' => $sourceSystem === 'talkehr'
                         ? $result->practicePhone
@@ -668,6 +673,9 @@ new class extends Component
                 ], fn ($value) => $value !== null));
 
                 $practice->recordPartnerChanges($before, $sourceSystem === 'cch' ? 'CareCloud' : 'talkEHR');
+
+                // Refresh which fields the partner supplied (and we still hold), shown read-only to the client.
+                $practice->update(['partner_synced_fields' => $practice->partnerSyncedFieldsFor($result)]);
             }
         }
 

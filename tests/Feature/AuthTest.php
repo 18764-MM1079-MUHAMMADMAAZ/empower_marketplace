@@ -1119,6 +1119,11 @@ class AuthTest extends TestCase
         $this->assertSame([4080, 7, false, true], [$practice->be_id, $practice->be_parent_id, $practice->be_is_child, $practice->be_has_child]);
         $this->assertSame('My Breeze Clinic', $practice->dba_name);
         $this->assertSame(28, $practice->billable_providers_count);
+        // What CCH supplied is recorded so the client sees it read-only.
+        foreach (['name', 'dba_name', 'billable_providers_count'] as $field) {
+            $this->assertTrue($practice->isPartnerLocked($field), "{$field} should be locked");
+        }
+        $this->assertFalse($practice->isPartnerLocked('main_email'));
         $this->assertSame(['address1' => '1 Main St', 'city' => 'MIAMI', 'state' => 'FL', 'zip' => '33139'], $practice->billing_address);
 
         auth()->logout();
@@ -1188,6 +1193,8 @@ class AuthTest extends TestCase
 
         $practice = User::where('email', 'brian@practice.com')->first()->practice;
         $this->assertSame('56512402', $practice->provider_code);
+        $this->assertTrue($practice->isPartnerLocked('name'));
+        $this->assertFalse($practice->isPartnerLocked('address'), 'talkEHR sent no main address here');
         $this->assertSame(['address1' => '8 Clyde Road', 'city' => 'SOMERSET', 'state' => 'NJ', 'zip' => '08873'], $practice->billing_address);
         $this->assertNull($practice->be_id);
 
@@ -1200,6 +1207,29 @@ class AuthTest extends TestCase
         $practice->refresh();
         $this->assertSame('777', $practice->provider_code);
         $this->assertSame(['address1' => 'test', 'city' => '', 'state' => '', 'zip' => ''], $practice->billing_address);
+    }
+
+    public function test_a_carecloud_login_refreshes_the_practice_name_and_address_and_logs_the_change(): void
+    {
+        $this->enableCarecloud();
+        Http::fake(['cch.example.test/*' => Http::sequence()
+            ->push(['success' => true, 'message' => 'ok', 'data' => $this->carecloudPayload()])
+            ->push(['success' => true, 'message' => 'ok', 'data' => $this->carecloudPayload([
+                'practices' => [['id' => '77b81aa8', 'name' => 'Renamed Clinic']],
+                'practice' => ['name' => 'Renamed Clinic', 'address' => ['street' => '9 New Street', 'city' => 'BOSTON', 'state' => 'MA', 'zip' => '02101']],
+            ])]),
+        ]);
+
+        $this->carecloudLogin();
+        auth()->logout();
+        $this->carecloudLogin();
+
+        $practice = User::where('email', 'talha@practice.com')->first()->practice;
+        $this->assertSame('Renamed Clinic', $practice->name);
+        $this->assertSame('9 New Street, BOSTON, MA, 02101', $practice->address);
+        $this->assertTrue($practice->isPartnerLocked('name'));
+        $this->assertTrue($practice->isPartnerLocked('address'));
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'practice.partner_synced']);
     }
 
     public function test_the_carecloud_form_asks_for_an_email_and_rejects_a_non_email(): void
@@ -1280,7 +1310,7 @@ class AuthTest extends TestCase
         $this->assertSame('786 BOSTON POST ROAD, MADISON, CT, 064433036', $practice->address);
     }
 
-    public function test_a_returning_carecloud_user_keeps_an_already_saved_phone_and_address(): void
+    public function test_a_returning_carecloud_user_keeps_an_already_saved_phone_but_takes_the_partner_address(): void
     {
         $this->enableCarecloud();
         $user = User::factory()->create(['email' => 'talha@practice.com', 'external_id' => '18759d01-226c-4355-89a9-b49b2892d502']);
@@ -1293,8 +1323,11 @@ class AuthTest extends TestCase
         $this->carecloudLogin();
 
         $practice->refresh();
+        // The phone is only filled when blank; the address follows CareCloud (refreshed each sign-in).
         $this->assertSame('2015550100', $practice->phone);
-        $this->assertSame('1 Main St, Newark, NJ, 07102', $practice->address);
+        $this->assertSame('786 BOSTON POST ROAD, MADISON, CT, 064433036', $practice->address);
+        $this->assertFalse($practice->isPartnerLocked('phone'), 'a phone we kept that differs from the partner’s stays editable');
+        $this->assertTrue($practice->isPartnerLocked('address'));
     }
 
     /** The response's phone belongs to the selected practice: picking another one must not take it. */
