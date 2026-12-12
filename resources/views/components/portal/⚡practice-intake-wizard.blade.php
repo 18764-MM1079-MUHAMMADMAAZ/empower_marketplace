@@ -2804,6 +2804,11 @@ new class extends Component
                     <x-spinner class="h-3.5 w-3.5" /> Loading&hellip;
                 </span>
             </button>
+            {{-- Back to Step 1 (checkout / subscription): the portal listens for this event. Shown from the
+                 start, so it is available even while the intake is still getting ready. --}}
+            <button type="button" wire:click="$dispatch('go-to-payment-step')" data-back-to-checkout
+                class="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[#5d6e7f] hover:text-[#173045] hover:underline transition-colors">&larr;
+                Back to checkout</button>
             @endif
 
             <p class="text-sm text-[#5d6e7f] mt-5">Questions first? <button type="button" wire:click="openCallDialog"

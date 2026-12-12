@@ -453,6 +453,54 @@ class PortalTest extends TestCase
             ->assertSet('billableProviders', 1);
     }
 
+    public function test_the_intake_back_button_returns_to_step_1_and_continue_goes_forward_again(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'billable_providers_count' => 0]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 100, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->set('billableProviders', 2)
+            ->call('continuePartnerCheckout')
+            ->call('goToStep', 2)
+            ->assertSet('step', 2)
+            // The wizard's "Back to checkout" button dispatches this event.
+            ->dispatch('go-to-payment-step')
+            ->assertSet('step', 1)
+            ->assertSee('Your subscription is connected')
+            ->call('goToStep', 2)
+            ->assertSet('step', 2);
+    }
+
+    public function test_a_linked_partner_client_can_switch_between_the_two_step_1_screens(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'billable_providers_count' => 0]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 100, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->assertSee('Confirm your Empower plan')
+            ->assertDontSeeHtml('data-back-to-plan')
+            ->assertDontSeeHtml('data-forward-to-connected')
+            ->set('billableProviders', 2)
+            ->call('continuePartnerCheckout')
+            ->assertSee('Your subscription is connected')
+            ->assertSeeHtml('data-back-to-plan')
+            ->set('reviewingPartnerPlan', true)
+            ->assertSee('Confirm your Empower plan')
+            ->assertSeeHtml('data-plan-review')
+            ->assertSeeHtml('data-forward-to-connected')
+            ->assertDontSee('Change package')
+            ->set('reviewingPartnerPlan', false)
+            ->assertSee('Your subscription is connected');
+    }
+
     public function test_a_partner_package_without_monthly_pricing_says_it_is_billed_annually(): void
     {
         $user = User::factory()->create();

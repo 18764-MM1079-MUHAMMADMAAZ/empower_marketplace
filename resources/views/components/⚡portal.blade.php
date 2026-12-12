@@ -176,6 +176,10 @@ new class extends Component
 
     public bool $editingProfile = false;
 
+    // Partner-billed Step 1: lets a client who already linked their plan go back to the "Confirm your
+    // Empower plan" screen (read-only) and forward again to "Your subscription is connected".
+    public bool $reviewingPartnerPlan = false;
+
     // Step 5 Dashboard — lets the client send one more document for AI review after their
     // submission is already approved, without reopening the intake wizard or touching anything
     // they already answered.
@@ -3227,7 +3231,7 @@ $progressPct = match (true) {
                 @endif
         </div>
         @elseif($this->partnerBilledClient)
-        @if($milestone >= 1)
+        @if($milestone >= 1 && ! $this->reviewingPartnerPlan)
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-3 items-stretch">
             <section
                 class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
@@ -3267,6 +3271,9 @@ $progressPct = match (true) {
                         <x-spinner class="h-3.5 w-3.5" /> Loading&hellip;
                     </span>
                 </button>
+                <button type="button" wire:click="$set('reviewingPartnerPlan', true)" data-back-to-plan
+                    class="mt-3 inline-flex items-center justify-center gap-1 text-sm font-semibold text-[#5d6e7f] hover:text-[#173045] hover:underline transition-colors">&larr;
+                    Back</button>
             </aside>
         </div>
         @elseif(! $this->selectedPackage)
@@ -3284,6 +3291,7 @@ $progressPct = match (true) {
         @else
         @php
         $partnerName = auth()->user()->practice?->source_system === 'cch' ? 'CareCloud' : 'talkEHR';
+        $reviewingPlan = $milestone >= 1;
         $partnerCycle = $this->currentBillingCycle();
         if ($partnerCycle === BillingCycle::Monthly && ! $this->selectedPackage->hasMonthlyPricing()) {
         $partnerCycle = BillingCycle::Annual;
@@ -3315,11 +3323,14 @@ $progressPct = match (true) {
                             <p class="text-lg font-semibold text-[#173045]">{{ $this->selectedPackage->name }}</p>
                             <p class="text-sm text-empower-muted">{{ $partnerCycle->label() }} subscription</p>
                         </div>
+                        @unless($reviewingPlan)
                         <a href="{{ route('home') }}#pricing"
                             class="text-sm font-semibold text-[#1a7aad] hover:underline">Change package</a>
+                        @endunless
                     </div>
                 </div>
 
+                <fieldset @disabled($reviewingPlan) class="min-w-0 border-0 p-0 m-0" @if($reviewingPlan) data-plan-review @endif>
                 @if(! $this->selectedPackage->isCustomQuote())
                 <div class="mb-5">
                     <p class="block text-sm font-semibold text-[#173045] mb-1" id="partner-billing-cycle-label">Billing frequency</p>
@@ -3367,6 +3378,7 @@ $progressPct = match (true) {
                         </span>
                         @endif
                 </div>
+                </fieldset>
             </section>
 
             <aside
@@ -3402,6 +3414,10 @@ $progressPct = match (true) {
                     <p class="mt-2 text-xs text-empower-muted">We’ll send the order form to our billing team; the rest
                         of your intake workflow is unchanged.</p>
                 </div>
+                @if($reviewingPlan)
+                <button type="button" wire:click="$set('reviewingPartnerPlan', false)" data-forward-to-connected
+                    class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors">Continue &rarr;</button>
+                @else
                 <button wire:click="continuePartnerCheckout" wire:target="continuePartnerCheckout"
                     wire:loading.attr="disabled" @disabled($this->billableProviders < 1)
                         class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors disabled:cursor-not-allowed disabled:opacity-50">
@@ -3412,6 +3428,7 @@ $progressPct = match (true) {
                             <x-spinner class="h-3.5 w-3.5" /> Setting up&hellip;
                         </span>
                 </button>
+                @endif
             </aside>
         </div>
         @endif

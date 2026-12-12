@@ -1892,6 +1892,34 @@ class PracticeIntakeWizardTest extends TestCase
             ->assertSeeText('Employee manual and encounter list');
     }
 
+    public function test_the_first_intro_screen_has_a_back_to_checkout_button_that_fires_the_event(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->assertSet('screen', 'intro')
+            ->assertSee('Back to checkout')
+            ->assertSeeHtml('data-back-to-checkout')
+            ->assertSeeHtml('go-to-payment-step');
+    }
+
+    public function test_the_static_what_you_need_recap_has_no_back_to_checkout_button(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'documents')
+            ->call('viewWhatYouNeed')
+            ->assertSet('screen', 'intro')
+            ->assertDontSee('Back to checkout');
+    }
+
     public function test_a_later_visit_skips_the_intro_screen(): void
     {
         $user = User::factory()->create();
