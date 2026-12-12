@@ -125,17 +125,90 @@ class EmpowerSsoApiClient
             middleName: $this->text($data['middle_name'] ?? null),
             npi: $this->npi($data['npi'] ?? null),
             title: $this->text($data['title'] ?? null),
-            practiceFax: $this->text($practice['fax'] ?? null),
-            practiceDba: $this->text($practice['dba'] ?? null),
-            practiceType: $this->text($practice['practice_type'] ?? null),
-            practiceGroupNpi: $this->npi($practice['group_npi'] ?? null),
-            practiceTaxId: $this->text($practice['tax_id'] ?? null),
+            // talkEHR nests these under "practice"; CareCloud sends them at the top level of "data"
+            // (fax, doing_business_as, practice_type, group_npi, tax_id).
+            practiceFax: $this->text($practice['fax'] ?? $data['fax'] ?? null),
+            practiceDba: $this->text($practice['dba'] ?? $data['doing_business_as'] ?? null),
+            practiceType: $this->text($practice['practice_type'] ?? $data['practice_type'] ?? null),
+            practiceGroupNpi: $this->npi($practice['group_npi'] ?? $data['group_npi'] ?? null),
+            practiceTaxId: $this->text($practice['tax_id'] ?? $data['tax_id'] ?? null),
             practiceEmail: $provider === 'talkehr' ? $this->text($practice['email'] ?? null) : null,
             practicePlanDescription: $provider === 'talkehr' ? $this->text($practice['plan_description'] ?? null) : null,
+            // talkEHR: practice.billable_provider_count. CareCloud: data.billable_providers.
             practiceBillableProviderCount: $provider === 'talkehr'
                 ? $this->providerCount($practice['billable_provider_count'] ?? null)
-                : null,
+                : $this->providerCount($data['billable_providers'] ?? null),
+            // Business entity details exist only on CareCloud's response; talkEHR always gets null.
+            beId: $provider === 'carecloud' ? $this->wholeNumber($data['be_id'] ?? null) : null,
+            beParentId: $provider === 'carecloud' ? $this->wholeNumber($data['parent_id'] ?? null) : null,
+            beIsChild: $provider === 'carecloud' ? $this->flag($data['is_child'] ?? null) : null,
+            beHasChild: $provider === 'carecloud' ? $this->flag($data['has_child'] ?? null) : null,
+            // CareCloud: data.practice_billing_address (object). talkEHR: practice.billing_address (one text line).
+            practiceBillingAddress: $this->billingAddress($provider === 'carecloud'
+                ? ($data['practice_billing_address'] ?? null)
+                : ($practice['billing_address'] ?? null)),
+            // talkEHR's provider code, kept on the practice.
+            practiceProviderCode: $provider === 'talkehr' ? $this->text($data['provider_code'] ?? null) : null,
         );
+    }
+
+    /**
+     * A partner's billing address as the {address1, city, state, zip} shape orders store. Accepts
+     * CareCloud's object {street, city, state, zip}, or talkEHR's single text line. A line that reads
+     * "street, city, ST 12345" is split into those parts; anything else is kept whole as the first
+     * address line with the other parts empty, so it is never rejected. Null when there is nothing.
+     *
+     * @return array{address1: string, city: string, state: string, zip: string}|null
+     */
+    private function billingAddress(mixed $value): ?array
+    {
+        if (is_array($value)) {
+            $street = $this->text($value['street'] ?? null);
+
+            return $street === null ? null : $this->billingParts(
+                $street,
+                $this->text($value['city'] ?? null) ?? '',
+                $this->text($value['state'] ?? null) ?? '',
+                $this->text($value['zip'] ?? null) ?? '',
+            );
+        }
+
+        $line = preg_replace('/\s+/', ' ', (string) $this->text($value));
+
+        if ($line === '') {
+            return null;
+        }
+
+        if (preg_match('/^(.+?),\s*([^,]+?),\s*([A-Za-z]{2})\.?[,\s]+(\d{5}(?:-?\d{4})?)$/', $line, $m)) {
+            return $this->billingParts(trim($m[1]), trim($m[2]), strtoupper($m[3]), $m[4]);
+        }
+
+        return $this->billingParts($line, '', '', '');
+    }
+
+    /** @return array{address1: string, city: string, state: string, zip: string} */
+    private function billingParts(string $address1, string $city, string $state, string $zip): array
+    {
+        // A 9-digit zip reads better as ZIP+4.
+        if (preg_match('/^\d{9}$/', $zip)) {
+            $zip = substr($zip, 0, 5).'-'.substr($zip, 5);
+        } elseif (preg_match('/^(\d{5})(\d{4})$/', str_replace('-', '', $zip), $z)) {
+            $zip = $z[1].'-'.$z[2];
+        }
+
+        return ['address1' => $address1, 'city' => $city, 'state' => $state, 'zip' => $zip];
+    }
+
+    private function wholeNumber(mixed $value): ?int
+    {
+        $number = filter_var($value, FILTER_VALIDATE_INT);
+
+        return $number === false || $number < 0 ? null : $number;
+    }
+
+    private function flag(mixed $value): ?bool
+    {
+        return $value === null || $value === '' ? null : filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
     }
 
     /** A trimmed string, or null when the partner sent nothing (or only whitespace). */

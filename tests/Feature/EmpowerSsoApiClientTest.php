@@ -6,6 +6,7 @@ use App\Services\EmpowerSsoApiClient;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class EmpowerSsoApiClientTest extends TestCase
@@ -271,6 +272,157 @@ class EmpowerSsoApiClientTest extends TestCase
         $this->assertSame('Individual', $result->practiceType);
         $this->assertSame('1234567893', $result->practiceGroupNpi);
         $this->assertSame('223549493', $result->practiceTaxId);
+    }
+
+    /** Keys as returned by CCH's staging login (checked 2026-12-12): practice details sit at the top level of "data". */
+    public function test_carecloud_practice_details_are_read_from_the_top_level_of_the_response(): void
+    {
+        config([
+            'services.empower_sso_api.providers.carecloud' => 'https://cch.test/empower-marketplace/login',
+            'services.empower_sso_api.cch_aes_key' => '6810369413101191',
+        ]);
+
+        Http::fake([
+            'https://cch.test/empower-marketplace/login' => Http::response([
+                'success' => true,
+                'data' => [
+                    'external_user_id' => 'ac78dd0a',
+                    'email' => 'adnan@practice.test',
+                    'first_name' => 'ADNAN',
+                    'last_name' => 'ALI',
+                    'middle_name' => null,
+                    'npi' => '1811384175',
+                    'fax' => '5555550100',
+                    'doing_business_as' => 'My Breeze Clinic',
+                    'practice_type' => 'Batch',
+                    'group_npi' => '1861495814',
+                    'tax_id' => '462391111',
+                    'be_id' => 4080,
+                    'parent_id' => 7,
+                    'billable_providers' => 28,
+                    'practice_billing_address' => ['street' => '1701 EAST SOUTH BOULEVARD', 'city' => 'MIAMI BEACH', 'state' => 'FL', 'zip' => '331390005'],
+                    'practice' => ['id' => 'ac6e00ee', 'name' => 'My Breeze Clinic', 'phone' => '3453453561'],
+                ],
+            ]),
+        ]);
+
+        $result = app(EmpowerSsoApiClient::class)->login('adnan@practice.test', 'secret', 'carecloud');
+
+        $this->assertTrue($result->success);
+        $this->assertSame('1811384175', $result->npi);
+        $this->assertSame('5555550100', $result->practiceFax);
+        $this->assertSame('My Breeze Clinic', $result->practiceDba);
+        $this->assertSame('Batch', $result->practiceType);
+        $this->assertSame('1861495814', $result->practiceGroupNpi);
+        $this->assertSame('462391111', $result->practiceTaxId);
+        $this->assertSame(28, $result->practiceBillableProviderCount);
+        $this->assertSame([4080, 7], [$result->beId, $result->beParentId]);
+        $this->assertSame(
+            ['address1' => '1701 EAST SOUTH BOULEVARD', 'city' => 'MIAMI BEACH', 'state' => 'FL', 'zip' => '33139-0005'],
+            $result->practiceBillingAddress,
+        );
+    }
+
+    /** Keys as returned by the live UAT talkEHR API (checked 2026-12-12): the billing address is one text line. */
+    #[DataProvider('talkehrBillingAddresses')]
+    public function test_talkehr_billing_address_line_is_split_when_it_reads_like_an_address_and_kept_whole_otherwise(mixed $line, ?array $expected): void
+    {
+        Http::fake([
+            config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response([
+                'success' => true,
+                'data' => [
+                    'email' => 'jane@practice.com',
+                    'provider_code' => ' 56512402 ',
+                    'practice' => ['id' => '5110642', 'billing_address' => $line],
+                ],
+            ]),
+        ]);
+
+        $result = app(EmpowerSsoApiClient::class)->login('ZEESHAN_5653756', 'secret');
+
+        $this->assertSame($expected, $result->practiceBillingAddress);
+        $this->assertSame('56512402', $result->practiceProviderCode);
+    }
+
+    /** @return array<string, array{0: mixed, 1: array<string, string>|null}> */
+    public static function talkehrBillingAddresses(): array
+    {
+        return [
+            'text that is not an address' => ['test', ['address1' => 'test', 'city' => '', 'state' => '', 'zip' => '']],
+            'street, city, state zip' => ['8 Clyde Road, SOMERSET, NJ 08873', ['address1' => '8 Clyde Road', 'city' => 'SOMERSET', 'state' => 'NJ', 'zip' => '08873']],
+            'state and zip separated by a comma' => ['8 Clyde Road, Suite 4, Somerset, nj, 088730001', ['address1' => '8 Clyde Road, Suite 4', 'city' => 'Somerset', 'state' => 'NJ', 'zip' => '08873-0001']],
+            'extra spaces' => ['  8  Clyde Road ,  SOMERSET ,  NJ   08873 ', ['address1' => '8 Clyde Road', 'city' => 'SOMERSET', 'state' => 'NJ', 'zip' => '08873']],
+            'no zip' => ['8 Clyde Road, SOMERSET, NJ', ['address1' => '8 Clyde Road, SOMERSET, NJ', 'city' => '', 'state' => '', 'zip' => '']],
+            'blank' => ['   ', null],
+            'missing' => [null, null],
+        ];
+    }
+
+    /** A CCH provider login (checked 2026-12-12): a title, an empty NPI, a fax, and a parent business entity. */
+    public function test_carecloud_provider_login_with_a_title_an_empty_npi_and_a_parent_entity(): void
+    {
+        config([
+            'services.empower_sso_api.providers.carecloud' => 'https://cch.test/empower-marketplace/login',
+            'services.empower_sso_api.cch_aes_key' => '6810369413101191',
+        ]);
+        Http::fake(['https://cch.test/*' => Http::response(['success' => true, 'message' => 'Login successful', 'data' => [
+            'external_user_id' => '9c935ac5',
+            'first_name' => 'EHSAN',
+            'last_name' => 'KAMAL',
+            'middle_name' => null,
+            'email' => 'ehsankamal@carecloud.com',
+            'title' => 'DR',
+            'provider_id' => 26388,
+            'npi' => '',
+            'fax' => '8888888888',
+            'doing_business_as' => 'CareCloud Clinic',
+            'practice_type' => 'SaaS Plus',
+            'group_npi' => '1093715302',
+            'tax_id' => '650053280',
+            'be_id' => 64,
+            'has_child' => true,
+            'is_child' => false,
+            'parent_id' => 7,
+            'billable_providers' => 21,
+            'practice_billing_address' => ['street' => '5200 BLUE LAGOON TEST 4565, 9000', 'city' => 'ST PETERSBURG', 'state' => 'FL', 'zip' => '337014314'],
+            'provider_role' => ['CARECLOUD SYSTEM ADMIN', 'PRACTICE SYSTEM ADMIN'],
+        ]])]);
+
+        $result = app(EmpowerSsoApiClient::class)->login('ehsankamal@carecloud.com', 'secret', 'carecloud');
+
+        $this->assertTrue($result->success);
+        $this->assertSame('DR', $result->title);
+        $this->assertNull($result->npi);
+        $this->assertNull($result->middleName);
+        $this->assertSame('8888888888', $result->practiceFax);
+        $this->assertSame('CareCloud Clinic', $result->practiceDba);
+        $this->assertSame('SaaS Plus', $result->practiceType);
+        $this->assertSame('1093715302', $result->practiceGroupNpi);
+        $this->assertSame('650053280', $result->practiceTaxId);
+        $this->assertSame(21, $result->practiceBillableProviderCount);
+        $this->assertSame([64, 7, false, true], [$result->beId, $result->beParentId, $result->beIsChild, $result->beHasChild]);
+        $this->assertSame(
+            ['address1' => '5200 BLUE LAGOON TEST 4565, 9000', 'city' => 'ST PETERSBURG', 'state' => 'FL', 'zip' => '33701-4314'],
+            $result->practiceBillingAddress,
+        );
+    }
+
+    public function test_carecloud_never_picks_up_the_talkehr_provider_code_or_billing_line(): void
+    {
+        config([
+            'services.empower_sso_api.providers.carecloud' => 'https://cch.test/empower-marketplace/login',
+            'services.empower_sso_api.cch_aes_key' => '6810369413101191',
+        ]);
+        Http::fake(['https://cch.test/*' => Http::response(['success' => true, 'data' => [
+            'email' => 'adnan@practice.test',
+            'provider_code' => '999',
+            'practice' => ['billing_address' => '1 Main St, Miami, FL 33139'],
+        ]])]);
+
+        $result = app(EmpowerSsoApiClient::class)->login('adnan@practice.test', 'secret', 'carecloud');
+
+        $this->assertNull($result->practiceProviderCode);
+        $this->assertNull($result->practiceBillingAddress);
     }
 
     public function test_talkehr_practice_phone_falls_back_to_the_nested_practice_phone(): void

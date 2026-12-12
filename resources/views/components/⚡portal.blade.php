@@ -1984,6 +1984,9 @@ new class extends Component
             'checkout_batch_id' => (string) Str::ulid(),
             'status' => OrderStatus::Paid,
             'payment_status' => PaymentStatus::ExternallyBilled,
+            // No card form for partner-billed clients: the order form shows the billing address the
+            // partner sent at sign-in (CareCloud's practice_billing_address).
+            'billing_address' => $practice->billing_address ?: null,
             'billing_cycle' => $cycle,
             'amount_paid' => 0,
             'original_price' => $price,

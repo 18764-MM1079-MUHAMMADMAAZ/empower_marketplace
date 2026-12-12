@@ -386,6 +386,37 @@ class PortalTest extends TestCase
         $this->assertEquals(198, (float) $order->original_price);
     }
 
+    public function test_a_partner_order_carries_the_billing_address_the_partner_sent_at_sign_in(): void
+    {
+        Mail::fake();
+
+        $address = ['address1' => '1701 East South Blvd', 'city' => 'Miami Beach', 'state' => 'FL', 'zip' => '33139-0005'];
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'billable_providers_count' => 1, 'billing_address' => $address]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->call('continuePartnerCheckout');
+
+        $this->assertSame($address, Order::where('user_id', $user->id)->firstOrFail()->billing_address);
+    }
+
+    public function test_a_partner_order_without_a_partner_billing_address_has_none(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'billable_providers_count' => 1]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
+
+        Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->call('continuePartnerCheckout');
+
+        $this->assertNull(Order::where('user_id', $user->id)->firstOrFail()->billing_address);
+    }
+
     public function test_a_partner_package_without_monthly_pricing_says_it_is_billed_annually(): void
     {
         $user = User::factory()->create();

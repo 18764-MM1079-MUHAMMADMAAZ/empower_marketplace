@@ -42,5 +42,14 @@ class EmpowerSsoLoginResult
         public readonly ?string $practiceEmail = null,
         public readonly ?string $practicePlanDescription = null,
         public readonly ?int $practiceBillableProviderCount = null,
+        /** CareCloud only: the practice's business entity (BE) ID, its parent entity (7 = CareCloud) and whether it is a child / has children. */
+        public readonly ?int $beId = null,
+        public readonly ?int $beParentId = null,
+        public readonly ?bool $beIsChild = null,
+        public readonly ?bool $beHasChild = null,
+        /** CareCloud only: the practice's billing address as {address1, city, state, zip}, or null when none was sent. */
+        public readonly ?array $practiceBillingAddress = null,
+        /** talkEHR only: the provider code from the sign-in response. */
+        public readonly ?string $practiceProviderCode = null,
     ) {}
 }

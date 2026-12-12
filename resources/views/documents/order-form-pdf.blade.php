@@ -1,6 +1,7 @@
 @php
     $cycle = $order->billing_cycle ?? \App\Enums\BillingCycle::Annual;
-    $billing = $order->billing_address ?? [];
+    // Card orders store the address typed at checkout; partner-billed orders use the one the partner sent.
+    $billing = $order->billing_address ?: ($practice?->billing_address ?: []);
     $source = match ($practice?->source_system) {
         'cch' => 'CareCloud',
         'talkehr' => 'talkEHR',

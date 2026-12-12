@@ -580,8 +580,21 @@ new class extends Component
                     ? (collect([$result->practiceAddress, $result->practiceCity, $result->practiceState, $result->practiceZip])->filter()->implode(', ') ?: null)
                     : null,
             ];
-            if ($detailsAvailable && $sourceSystem === 'talkehr' && $result->practiceBillableProviderCount !== null) {
+            if ($detailsAvailable && $result->practiceBillableProviderCount !== null) {
                 $practiceAttributes['billable_providers_count'] = $result->practiceBillableProviderCount;
+            }
+            if ($detailsAvailable && $sourceSystem === 'cch') {
+                $practiceAttributes += [
+                    'be_id' => $result->beId,
+                    'be_parent_id' => $result->beParentId,
+                    'be_is_child' => $result->beIsChild,
+                    'be_has_child' => $result->beHasChild,
+                ];
+            }
+            if ($detailsAvailable) {
+                // The partner's billing address (CareCloud object or talkEHR text line) and talkEHR's provider code.
+                $practiceAttributes['billing_address'] = $result->practiceBillingAddress;
+                $practiceAttributes['provider_code'] = $result->practiceProviderCode;
             }
             Practice::create($practiceAttributes);
 
@@ -638,10 +651,17 @@ new class extends Component
                         : (blank($practice->phone) ? $result->practicePhone : null),
                     'main_email' => $sourceSystem === 'talkehr' ? $result->practiceEmail : null,
                     'partner_plan' => $sourceSystem === 'talkehr' ? $result->practicePlanDescription : null,
-                    'billable_providers_count' => $sourceSystem === 'talkehr' ? $result->practiceBillableProviderCount : null,
+                    'billable_providers_count' => $result->practiceBillableProviderCount,
                     'practice_type' => $result->practiceType,
                     'tax_id' => $result->practiceTaxId,
                     'fax' => $result->practiceFax,
+                    // CareCloud business entity (null for talkEHR, so nothing changes there).
+                    'be_id' => $sourceSystem === 'cch' ? $result->beId : null,
+                    'be_parent_id' => $sourceSystem === 'cch' ? $result->beParentId : null,
+                    'be_is_child' => $sourceSystem === 'cch' ? $result->beIsChild : null,
+                    'be_has_child' => $sourceSystem === 'cch' ? $result->beHasChild : null,
+                    'billing_address' => $result->practiceBillingAddress,
+                    'provider_code' => $result->practiceProviderCode,
                     // The client can also enter these in the intake wizard, so only fill blanks.
                     'dba_name' => blank($practice->dba_name) ? $result->practiceDba : null,
                     'npi_number' => blank($practice->npi_number) ? $result->practiceGroupNpi : null,

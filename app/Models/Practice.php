@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'committee_none', 'board_mode', 'dashboard_next_steps',
     'source_system', 'external_practice_id', 'phone', 'subscription_account_id', 'preferred_billing_option', 'account_status',
     'practice_type', 'npi_number', 'tax_id', 'fax', 'partner_plan', 'account_id',
+    'be_id', 'be_parent_id', 'be_is_child', 'be_has_child', 'billing_address', 'provider_code',
 ])]
 class Practice extends Model
 {
@@ -73,6 +74,11 @@ class Practice extends Model
         return [
             'is_profile_locked' => 'boolean',
             'account_status' => 'boolean',
+            'be_id' => 'integer',
+            'be_parent_id' => 'integer',
+            'be_is_child' => 'boolean',
+            'be_has_child' => 'boolean',
+            'billing_address' => 'array',
             'locked_at' => 'datetime',
             'billable_providers_count' => 'integer',
             'scheduled_billable_providers' => 'integer',
