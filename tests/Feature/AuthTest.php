@@ -1326,7 +1326,7 @@ class AuthTest extends TestCase
         // The phone is only filled when blank; the address follows CareCloud (refreshed each sign-in).
         $this->assertSame('2015550100', $practice->phone);
         $this->assertSame('786 BOSTON POST ROAD, MADISON, CT, 064433036', $practice->address);
-        $this->assertFalse($practice->isPartnerLocked('phone'), 'a phone we kept that differs from the partner’s stays editable');
+        $this->assertTrue($practice->isPartnerLocked('phone'), 'a phone that is filled in is read-only');
         $this->assertTrue($practice->isPartnerLocked('address'));
     }
 

@@ -596,12 +596,7 @@ new class extends Component
                 $practiceAttributes['billing_address'] = $result->practiceBillingAddress;
                 $practiceAttributes['provider_code'] = $result->practiceProviderCode;
             }
-            $newPractice = Practice::create($practiceAttributes);
-
-            // What the partner supplied is shown read-only to the client from here on.
-            if ($detailsAvailable) {
-                $newPractice->update(['partner_synced_fields' => $newPractice->partnerSyncedFieldsFor($result)]);
-            }
+            Practice::create($practiceAttributes);
 
             try {
                 Mail::to($user->email)->queue(new WelcomeCredentialsMail($user, $generatedPassword));
@@ -673,9 +668,6 @@ new class extends Component
                 ], fn ($value) => $value !== null));
 
                 $practice->recordPartnerChanges($before, $sourceSystem === 'cch' ? 'CareCloud' : 'talkEHR');
-
-                // Refresh which fields the partner supplied (and we still hold), shown read-only to the client.
-                $practice->update(['partner_synced_fields' => $practice->partnerSyncedFieldsFor($result)]);
             }
         }
 

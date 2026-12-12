@@ -278,10 +278,6 @@ new class extends Component
         $fromPartner = in_array($practice?->source_system, ['cch', 'talkehr'], true);
         $this->mainPhone = $practice?->main_phone ?: ($fromPartner ? ($practice->phone ?? '') : '');
         $this->mainEmail = $practice?->main_email ?: (auth()->user()?->email ?? '');
-        // What the partner sent is shown as it came, read-only (see Practice::isPartnerLocked).
-        if ($practice?->isPartnerLocked('phone')) {
-            $this->mainPhone = (string) $practice->phone;
-        }
         $this->practiceLocations = ($practice?->practice_locations ?: null) ?? [$practice?->address ?: $this->billingAddressLine];
 
         $this->complianceOfficerName = $practice?->compliance_officer_name ?? '';
@@ -1717,13 +1713,13 @@ new class extends Component
     {
         $this->justSaved = false;
 
-        // Whatever the partner supplied cannot be changed here, even by a tampered request.
+        // A partner practice's details that already have a value cannot be changed here, even by a tampered request.
         if ($partnerPractice = $this->practice) {
             if ($partnerPractice->isPartnerLocked('dba_name')) {
                 $this->dbaName = (string) $partnerPractice->dba_name;
             }
-            if ($partnerPractice->isPartnerLocked('phone')) {
-                $this->mainPhone = (string) $partnerPractice->phone;
+            if ($partnerPractice->isPartnerLocked('main_phone') || $partnerPractice->isPartnerLocked('phone')) {
+                $this->mainPhone = (string) ($partnerPractice->main_phone ?: $partnerPractice->phone);
             }
             if ($partnerPractice->isPartnerLocked('main_email')) {
                 $this->mainEmail = (string) $partnerPractice->main_email;
@@ -3581,8 +3577,8 @@ new class extends Component
                                 class="text-red-500">*</span></label>
                         <input wire:model.blur="mainPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
                             pattern="\(\d{3}\) \d{3}-\d{4}" title="(XXX) XXX-XXXX"
-                            x-on:input="$el.value = formatUsPhone($el.value)" @readonly($this->practice?->isPartnerLocked('phone'))
-                            class="w-full rounded-xl border {{ $errors->has('mainPhone') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('phone') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                            x-on:input="$el.value = formatUsPhone($el.value)" @readonly($this->practice?->isPartnerLocked('main_phone') || $this->practice?->isPartnerLocked('phone'))
+                            class="w-full rounded-xl border {{ $errors->has('mainPhone') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('main_phone') || $this->practice?->isPartnerLocked('phone') ?'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                         @error('mainPhone') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
                     <div>

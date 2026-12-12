@@ -827,7 +827,6 @@ class PracticeIntakeWizardTest extends TestCase
         $user = User::factory()->create();
         Practice::factory()->create([
             'user_id' => $user->id, 'source_system' => 'cch', 'name' => 'CCH Clinic', 'specialty' => 'Cardiology',
-            'partner_synced_fields' => ['name', 'specialty'],
         ]);
         $order = $this->makeEssentialOrder($user);
 
@@ -848,7 +847,6 @@ class PracticeIntakeWizardTest extends TestCase
         $user = User::factory()->create();
         Practice::factory()->create([
             'user_id' => $user->id, 'source_system' => 'talkehr', 'dba_name' => 'My Breeze Clinic', 'phone' => '3453453561', 'main_email' => 'office@clinic.test',
-            'partner_synced_fields' => ['dba_name', 'phone', 'main_email'],
         ]);
         $order = $this->makeEssentialOrder($user);
 
@@ -856,6 +854,8 @@ class PracticeIntakeWizardTest extends TestCase
             ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
             ->set('screen', 't_practice')
             ->assertSet('mainPhone', '(345) 345-3561')
+            // The inputs themselves are rendered read-only.
+            ->assertSeeHtml('wire:model="dbaName" type="text" readonly')
             ->set('legalPracticeName', 'Clinic LLC')
             ->set('dbaName', 'Changed')
             ->set('mainPhone', '(555) 555-5555')
@@ -877,7 +877,6 @@ class PracticeIntakeWizardTest extends TestCase
     {
         $practice = Practice::factory()->create([
             'source_system' => 'cch', 'dba_name' => '', 'fax' => null, 'billable_providers_count' => 0, 'name' => 'CCH Clinic',
-            'partner_synced_fields' => ['dba_name', 'fax', 'billable_providers_count', 'name'],
         ]);
 
         $this->assertFalse($practice->isPartnerLocked('dba_name'));
@@ -886,23 +885,29 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertTrue($practice->isPartnerLocked('name'));
     }
 
-    public function test_details_the_partner_did_not_supply_stay_editable_in_the_wizard(): void
+    public function test_blank_partner_details_can_be_filled_in_and_are_read_only_once_filled(): void
     {
         $user = User::factory()->create();
-        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'dba_name' => null, 'partner_synced_fields' => ['name']]);
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'cch', 'dba_name' => null]);
         $order = $this->makeEssentialOrder($user);
 
-        Livewire::actingAs($user)
+        $fill = fn (string $dba, string $phone, string $email) => Livewire::actingAs($user)
             ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
             ->set('screen', 't_practice')
             ->set('legalPracticeName', 'Clinic LLC')
-            ->set('dbaName', 'Typed By Client')
-            ->set('mainPhone', '(555) 555-5555')
-            ->set('mainEmail', 'typed@clinic.test')
+            ->set('dbaName', $dba)
+            ->set('mainPhone', $phone)
+            ->set('mainEmail', $email)
             ->set('practiceLocations', ['1 Main St'])
             ->call('continueFromPractice')
             ->assertHasNoErrors();
 
+        // Blank at first: the client fills them in.
+        $fill('Typed By Client', '(555) 555-5555', 'typed@clinic.test');
+        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'dba_name' => 'Typed By Client', 'main_phone' => '(555) 555-5555', 'main_email' => 'typed@clinic.test']);
+
+        // Filled now: a later change is ignored.
+        $fill('Second Try', '(777) 777-7777', 'second@clinic.test');
         $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'dba_name' => 'Typed By Client', 'main_phone' => '(555) 555-5555', 'main_email' => 'typed@clinic.test']);
     }
 
