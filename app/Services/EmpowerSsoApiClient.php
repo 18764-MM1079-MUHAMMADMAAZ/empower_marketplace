@@ -84,7 +84,8 @@ class EmpowerSsoApiClient
 
         $practice = $data['practice'] ?? [];
         $address = $practice['address'] ?? [];
-        $specialty = trim((string) ($data['specialty'] ?? $data['specialization'] ?? ''));
+        // talkEHR nests the specialty under "practice"; CareCloud sends it at the top level of "data".
+        $specialty = trim((string) (($practice['specialty'] ?? null) ?: ($data['specialty'] ?? null) ?: ($data['specialization'] ?? null) ?: ''));
 
         // TEMPORARY diagnostic (remove once confirmed): whether the partner sent the practice's phone
         // and address, and whether the practices list carries any details. Presence flags, counts
