@@ -19,11 +19,17 @@
     $perUnit = $unit > 0 ? $unit : $total;
     $discount = (float) ($order->discount_amount ?? 0);
     $dueToday = (float) ($order->amount_paid ?? 0);
+    // Partner-billed orders collect nothing here, so show the real amount and say who invoices it.
+    $partnerInvoice = match ($practice?->source_system) {
+        'talkehr' => 'talkEHR',
+        'cch' => 'CCH',
+        default => null,
+    };
+    $totalCharged = $partnerInvoice ? max(0, $total - $discount) : $dueToday;
     $isTrial = $order->payment_status === \App\Enums\PaymentStatus::Trialing;
     $period = $cycle === \App\Enums\BillingCycle::Monthly ? 'month' : 'year';
     $reference = 'EM-'.str_pad((string) $order->id, 6, '0', STR_PAD_LEFT);
     $billingAddress = collect([$billing['address1'] ?? null, $billing['city'] ?? null, $billing['state'] ?? null, $billing['zip'] ?? null])->filter()->implode(', ');
-    $locations = $practice?->oshaLocations()->count() ?? 0;
     $label = 'font-size: 10px; color: #4b5563;';
     $value = 'font-size: 10px; color: #4b5563;';
     $supportEmail = 'support@empowerhci.com';
@@ -64,18 +70,21 @@
                 <tr><td style="{{ $label }}">Practice Address:</td><td style="{{ $value }}">{{ $practice?->address ?: '—' }}</td></tr>
                 <tr><td style="{{ $label }}">Practice Phone:</td><td style="{{ $value }}">{{ $practice?->phone ?: '—' }}</td></tr>
                 <tr><td style="{{ $label }}">Specialty:</td><td style="{{ $value }}">{{ $practice?->specialty ?: '—' }}</td></tr>
-                <tr><td style="{{ $label }}">Total Locations:</td><td style="{{ $value }}">{{ $locations }}</td></tr>
                 <tr><td style="{{ $label }}">Non-Billable Users:</td><td style="{{ $value }}">—</td></tr>
                 <tr><td style="{{ $label }}">Core Product:</td><td style="{{ $value }}">{{ $order->package?->name ?? 'Compliance Package' }}</td></tr>
                 <tr><td style="{{ $label }}">Total Providers:</td><td style="{{ $value }}">{{ $practice?->billable_providers_count ?: $quantity }}</td></tr>
                 <tr><td style="{{ $label }}">Source System:</td><td style="{{ $value }}">{{ $source }}</td></tr>
                 <tr><td style="{{ $label }}">Subscription / Account ID:</td><td style="{{ $value }}">{{ $practice?->subscription_account_id ?: '—' }}</td></tr>
-                <tr><td style="{{ $label }}">Practice ID:</td><td style="{{ $value }}">{{ $practice?->id }}{{ $partnerPracticeId ? ' / '.$partnerPracticeId : '' }}</td></tr>
+                <tr><td style="{{ $label }}">Practice ID:</td><td style="{{ $value }}">{{ $partnerPracticeId ?: $practice?->id }}</td></tr>
                 <tr><td style="{{ $label }}">Subscribed By:</td><td style="{{ $value }}">{{ $order->user->name }} ({{ $order->user->email }}){{ $order->user->is_practice_admin ? ', practice admin' : '' }}</td></tr>
                 <tr>
                     <td style="{{ $label }}">Payment Term:</td>
                     <td style="{{ $value }}">
-                        @if($practice?->preferred_billing_option)
+                        @if($practice?->source_system === 'talkehr')
+                            as per your talkEHR plan
+                        @elseif($practice?->source_system === 'cch')
+                            as per your CCH plan
+                        @elseif($practice?->preferred_billing_option)
                             Billed to the client's current form of payment: {{ $practice->preferred_billing_option }}@if($practice->subscription_account_id) (account {{ $practice->subscription_account_id }})@endif
                         @elseif($order->card_last_four)
                             Billed to the client's current form of payment: card ending {{ $order->card_last_four }}@if($order->card_expiry_month && $order->card_expiry_year) (exp. {{ str_pad((string) $order->card_expiry_month, 2, '0', STR_PAD_LEFT) }}/{{ $order->card_expiry_year }})@endif
@@ -84,6 +93,7 @@
                         @endif
                     </td>
                 </tr>
+                <tr><td style="{{ $label }}">Billing Cycle:</td><td style="{{ $value }}">{{ $cycle === \App\Enums\BillingCycle::Monthly ? 'Monthly' : 'Annual' }}</td></tr>
                 <tr><td style="{{ $label }}">Billing Address:</td><td style="{{ $value }}">{{ ($billing['name'] ?? null) ? $billing['name'].', ' : '' }}{{ $billingAddress ?: '—' }}</td></tr>
                 <tr>
                     <td style="{{ $label }}">First Billing Cycle:</td>
@@ -123,8 +133,8 @@
     </tr>
     @endif
     <tr style="border-bottom: 1px solid #009ade;">
-        <td colspan="4" style="font-size: 10px; font-weight: bold; color: #1f2937;">{{ $isTrial ? 'Due today (free trial)' : 'Total charged' }}</td>
-        <td style="font-size: 10px; font-weight: bold; color: #1f2937; text-align: right;">${{ number_format($dueToday, 2) }}</td>
+        <td colspan="4" style="font-size: 10px; font-weight: bold; color: #1f2937;">{{ $isTrial ? 'Due today (free trial)' : 'Total charged' }}@if($partnerInvoice && ! $isTrial) <span style="font-weight: normal;">(will be charged with {{ $partnerInvoice }} invoice)</span>@endif</td>
+        <td style="font-size: 10px; font-weight: bold; color: #1f2937; text-align: right;">${{ number_format($isTrial ? $dueToday : $totalCharged, 2) }}</td>
     </tr>
 </table>
 

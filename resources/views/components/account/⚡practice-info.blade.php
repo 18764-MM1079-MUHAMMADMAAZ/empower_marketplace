@@ -66,7 +66,7 @@ $groups = array_filter([
     ],
     'Account' => array_values(array_filter([
         ['Admin name', $user->name],
-        $partner ? ["{$partner} plan", $p->partner_plan] : null,
+        $partner ? ['Plan', $p->partnerPlanLabel()] : null,
     ])),
 ]);
 @endphp

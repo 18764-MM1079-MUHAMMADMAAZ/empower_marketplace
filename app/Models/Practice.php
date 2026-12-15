@@ -108,6 +108,22 @@ class Practice extends Model
         return $this->hasMany(OshaLocation::class)->orderBy('sort_order');
     }
 
+    /** The partner's plan as shown to people, e.g. "Premium (talkEHR plan)"; null when none was sent. */
+    public function partnerPlanLabel(): ?string
+    {
+        if (blank($this->partner_plan)) {
+            return null;
+        }
+
+        $source = match ($this->source_system) {
+            'talkehr' => 'talkEHR',
+            'cch' => 'CCH',
+            default => null,
+        };
+
+        return $source ? "{$this->partner_plan} ({$source} plan)" : $this->partner_plan;
+    }
+
     /** The details talkEHR / CareCloud own, as My Account's Practice Information shows them. */
     public const PARTNER_FIELDS = [
         'name' => 'Practice name', 'address' => 'Address', 'phone' => 'Phone', 'main_email' => 'Email',
