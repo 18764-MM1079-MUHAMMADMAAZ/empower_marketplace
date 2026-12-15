@@ -1543,6 +1543,15 @@ new class extends Component
     {
         $this->justSaved = false;
 
+        // The session ended (signed out in another tab, or it expired): there is no user to own a practice.
+        if (auth()->guest()) {
+            session()->flash('toast', 'Your session has expired. Please sign in again to continue.');
+            session()->flash('toast_type', 'error');
+            $this->redirectRoute('home', navigate: false);
+
+            return;
+        }
+
         if (! $skipValidation) {
             $this->validate($this->profileRules());
         }

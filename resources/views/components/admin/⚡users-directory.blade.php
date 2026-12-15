@@ -466,7 +466,7 @@ new class extends Component
     $plural = fn ($n, $w) => $n.' '.$w.($n === 1 ? '' : 's');
     $showDom = $group !== 'domain';
     $showPractice = $group !== 'account';
-    $ncol = 7 + (int) $showDom + 2 * (int) $showPractice;
+    $ncol = 8 + (int) $showDom + (int) $showPractice;
     $sortable = function (string $key, string $label, string $cls = '') {
         $on = $this->sortKey === $key;
 
@@ -571,7 +571,7 @@ new class extends Component
             <div class="tscroll au-tscroll"><table class="dt stack" data-tour="table">
                 <thead><tr>
                     <th class="ck"><input type="checkbox" aria-label="Select all shown users" wire:click="toggleAll" @checked(count($sel) && $U->count() === $selected->count())></th>
-                    {!! $sortable('name', 'User') !!}@if ($showDom){!! $sortable('dom', 'Domain', 'hm') !!}@endif @if ($showPractice){!! $sortable('code', 'Practice code') !!}{!! $sortable('acct', 'Practice &amp; plan') !!}@endif{!! $sortable('role', 'Role / LMS') !!}{!! $sortable('stage', 'Practice Intake Status') !!}{!! $sortable('last', 'Last email', 'hm') !!}{!! $sortable('active', 'Status') !!}<th class="num"><span class="vh">Actions</span></th>
+                    {!! $sortable('name', 'User') !!}@if ($showDom){!! $sortable('dom', 'Domain', 'hm') !!}@endif {!! $sortable('code', 'Practice code') !!}@if ($showPractice){!! $sortable('acct', 'Practice &amp; plan') !!}@endif{!! $sortable('role', 'Role / LMS') !!}{!! $sortable('stage', 'Practice Intake Status') !!}{!! $sortable('last', 'Last email', 'hm') !!}{!! $sortable('active', 'Status') !!}<th class="num"><span class="vh">Actions</span></th>
                 </tr></thead>
                 <tbody>
                 @foreach ($groups as $gk => $rows)
@@ -598,7 +598,7 @@ new class extends Component
                             <td class="ck"><input type="checkbox" value="{{ $u->id }}" wire:model.live="sel" aria-label="Select {{ $u->name }}"></td>
                             <td class="w220"><div class="cell2"><b>{{ $u->name }}@if ($u->user_type === 'dummy') <span class="bdg b-neu">Dummy</span>@endif @if ($u->id === auth()->id())<span class="m" style="font-weight:400">(you)</span>@endif</b><small>{{ $u->email }}</small></div></td>
                             @if ($showDom)<td class="hm">@if ($acct)<span class="bdg b-neu">{{ $acct->domainLabel() }}</span>@else<span class="m">—</span>@endif</td>@endif
-                            @if ($showPractice)<td class="nw">@if ($acct){{ $acct->pid }}@else<span class="m">—</span>@endif</td>@endif
+                            <td class="nw">@if ($acct){{ $acct->pid }}@else<span class="m">—</span>@endif</td>
                             @if ($showPractice)<td class="w180">@if ($acct)<div class="cell2"><a class="lk" href="{{ route('admin.accounts.show', $acct) }}" style="font-weight:500">{{ $acct->displayName() }}</a></div>{!! $planChip($a['plan']) !!}@else<span class="m">—</span>@endif</td>@endif
                             <td class="nw"><div class="cell2"><b style="font-weight:500">{{ ['staff' => 'Staff admin', 'admin' => 'Admin', 'client' => 'Client'][$r['role']] }}</b><small>LMS: {{ $r['lmsText'] }}</small></div></td>
                             <td>@if ($a)@php [$bc, $bl] = $badge($a['intake']); @endphp<span class="bdg {{ $bc }}">{{ $bl }}</span>@else<span class="m">—</span>@endif</td>

@@ -862,6 +862,23 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'address' => '2648 ROUTE 27, NORTH BRUNSWICK, NJ, 089021021']);
     }
 
+    public function test_a_signed_out_visitor_saving_the_profile_is_sent_home_instead_of_hitting_a_database_error(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeEssentialOrder($user);
+
+        $component = Livewire::actingAs($user)->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'b_profile')
+            ->set('practiceName', 'QA Test Practice');
+
+        auth()->logout();
+
+        $component->call('continueFromProfile')->assertRedirect(route('home'));
+        $this->assertSame('Your session has expired. Please sign in again to continue.', session('toast'));
+        $this->assertDatabaseMissing('practices', ['name' => 'QA Test Practice']);
+    }
+
     public function test_a_logo_that_is_not_a_png_or_jpg_is_turned_away_instead_of_breaking_the_preview(): void
     {
         $user = User::factory()->create();
