@@ -28,6 +28,31 @@ class ReceiptDownloadTest extends TestCase
         $response->assertSee('PAID');
     }
 
+    public function test_a_partner_receipt_is_pending_until_finance_processes_it_and_shows_the_real_total(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr']);
+        $package = Package::factory()->create();
+        $order = Order::factory()->create([
+            'user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => 'externally_billed',
+            'original_price' => 1500, 'amount_paid' => 0, 'discount_amount' => 0, 'finance_processed_at' => null,
+        ]);
+
+        $this->withoutVite()->actingAs($user)->get(route('orders.receipt', $order))
+            ->assertOk()
+            ->assertSee('PENDING')
+            ->assertDontSee('SIMULATED')
+            ->assertSee('(will be charged with talkEHR invoice)')
+            ->assertSee('$1,500.00');
+
+        $order->update(['finance_processed_at' => now()]);
+
+        $this->withoutVite()->actingAs($user)->get(route('orders.receipt', $order))
+            ->assertOk()
+            ->assertSee('PAID', false)
+            ->assertSee('with talkEHR invoice');
+    }
+
     public function test_receipt_falls_back_to_account_name_when_practice_has_no_name_yet(): void
     {
         $user = User::factory()->create(['name' => 'Jane Provider']);

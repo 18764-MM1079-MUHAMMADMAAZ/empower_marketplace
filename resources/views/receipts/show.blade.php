@@ -81,7 +81,8 @@
                 </div>
                 <div class="grid grid-cols-2 gap-x-4 px-4 py-2.5">
                     <span class="text-sm text-gray-600">Payment Status:</span>
-                    <span class="text-sm font-bold text-[#0f7a4f]">PAID &middot; SIMULATED</span>
+                    @php $summary = $order->receiptSummary($practice); @endphp
+                    <span class="text-sm font-bold {{ $summary['tone'] === 'paid' ? 'text-[#0f7a4f]' : 'text-[#b45309]' }}">{{ $summary['status'] }}</span>
                 </div>
             </div>
         </div>
@@ -110,9 +111,8 @@
                 </tr>
                 @endif
                 <tr>
-                    <td class="py-3 text-base font-bold text-[#12304f]">Total Paid</td>
-                    <td class="py-3 text-base font-bold text-[#12304f] text-right">${{ number_format((float)
-                        $order->amount_paid, 2) }}</td>
+                    <td class="py-3 text-base font-bold text-[#12304f]">Total Paid @if($summary['partner']) <span class="text-xs font-normal text-gray-600">(will be charged with {{ $summary['partner'] }} invoice)</span>@endif</td>
+                    <td class="py-3 text-base font-bold text-[#12304f] text-right">${{ number_format($summary['total'], 2) }}</td>
                 </tr>
             </tbody>
         </table>

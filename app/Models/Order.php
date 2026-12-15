@@ -213,4 +213,41 @@ class Order extends Model
             }
         }
     }
+
+    /**
+     * What the receipt shows for payment status and the total line. A talkEHR / CareCloud order collects
+     * nothing here: it is PENDING until finance processes it, then PAID with the partner's invoice, and
+     * its total is the real amount "charged with the partner invoice".
+     *
+     * @return array{status: string, tone: string, partner: ?string, total: float}
+     */
+    public function receiptSummary(?Practice $practice = null): array
+    {
+        $practice ??= $this->user?->practice;
+        $partner = match ($practice?->source_system) {
+            'talkehr' => 'talkEHR',
+            'cch' => 'CCH',
+            default => null,
+        };
+
+        if ($partner) {
+            $processed = $this->finance_processed_at !== null;
+
+            return [
+                'status' => $processed ? "PAID · with {$partner} invoice" : 'PENDING',
+                'tone' => $processed ? 'paid' : 'pending',
+                'partner' => $partner,
+                'total' => max(0, (float) ($this->original_price ?? $this->amount_paid) - (float) ($this->discount_amount ?? 0)),
+            ];
+        }
+
+        [$status, $tone] = match ($this->payment_status) {
+            PaymentStatus::Pending => ['PENDING', 'pending'],
+            PaymentStatus::Trialing => ['FREE TRIAL', 'pending'],
+            PaymentStatus::PastDue => ['PAST DUE', 'pending'],
+            default => ['PAID', 'paid'],
+        };
+
+        return ['status' => $status, 'tone' => $tone, 'partner' => null, 'total' => (float) $this->amount_paid];
+    }
 }

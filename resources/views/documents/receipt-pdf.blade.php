@@ -49,7 +49,8 @@
     </tr>
     <tr>
         <td style="font-size: 9px; color: #6b7280;">Payment Status:</td>
-        <td style="font-size: 9px; color: #0f7a4f; font-weight: bold;">PAID &middot; SIMULATED</td>
+        @php $summary = $order->receiptSummary($practice); @endphp
+        <td style="font-size: 9px; color: {{ $summary['tone'] === 'paid' ? '#0f7a4f' : '#b45309' }}; font-weight: bold;">{{ $summary['status'] }}</td>
     </tr>
 </table>
 
@@ -71,8 +72,8 @@
     </tr>
     @endif
     <tr>
-        <td style="font-size: 11px; font-weight: bold; color: #12304f;">Total Paid</td>
-        <td style="font-size: 11px; font-weight: bold; color: #12304f; text-align: right;">${{ number_format((float) $order->amount_paid, 2) }}</td>
+        <td style="font-size: 11px; font-weight: bold; color: #12304f;">Total Paid @if($summary['partner']) <span style="font-size: 8px; font-weight: normal; color: #4b5563;">(will be charged with {{ $summary['partner'] }} invoice)</span>@endif</td>
+        <td style="font-size: 11px; font-weight: bold; color: #12304f; text-align: right;">${{ number_format($summary['total'], 2) }}</td>
     </tr>
 </table>
 
