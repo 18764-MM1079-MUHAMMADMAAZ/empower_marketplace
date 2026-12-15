@@ -6,7 +6,7 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
-/** My Account › What's next: the post-approval checklist (download, share, sign-offs, training, annual
+/** My Account › What's next: the post-approval checklist (download, share, sign-offs, annual
  *  review). Ticking an item, or using its button, is saved on the practice (dashboard_next_steps). */
 new class extends Component
 {
@@ -55,7 +55,6 @@ new class extends Component
 $order = $this->account->primaryOrder();
 $practice = $this->practice;
 $user = auth()->user();
-$isPro = (bool) $order?->package?->includesWorkflowQuestionnaire();
 $reviewDate = ($order?->intakeSubmission?->reviewed_at ?? now())->copy()->addYear();
 while ($reviewDate->isWeekend()) {
     $reviewDate->addDay();
@@ -65,7 +64,6 @@ $steps = [
     ['key' => 'dl', 'title' => 'Download your documents', 'desc' => 'Save a copy of each manual for your records.', 'action' => 'Download all'],
     ['key' => 'share', 'title' => 'Share the policies with your staff', 'desc' => 'We\'ve drafted a short email you can paste and send to everyone.', 'action' => 'Copy email'],
     ['key' => 'sign', 'title' => 'Collect staff sign-offs', 'desc' => 'Each staff member confirms they\'ve read and understood the policies.', 'action' => 'Download sign-off form'],
-    ['key' => 'train', 'title' => 'Assign HIPAA and compliance training', 'desc' => $isPro ? 'Enroll every staff member in the Empower training platform.' : 'Take every staff member through your reviewed training materials.', 'action' => $isPro ? 'Open training' : 'Download training checklist'],
     ['key' => 'review', 'title' => 'Schedule your annual policy review', 'desc' => "Put {$reviewDate->format('D, M j')}, {$reviewDate->year} on your calendar to review and update your program.", 'action' => 'Add to calendar'],
 ];
 
@@ -90,7 +88,6 @@ $signOffText = "POLICY ACKNOWLEDGMENT — {$practiceName}\n\nI confirm that I ha
     .$signOffDocs->map(fn ($d) => " [ ] {$d}")->implode("\n")
     ."\n\nI agree to follow these policies and to report compliance concerns to {$contactName}".($hasHotline ? ' or through the compliance hotline' : '').".\n\nName: ______________________ Title: ______________________\n\nSignature: __________________ Date: _______________\n";
 
-$trainingText = "STAFF TRAINING CHECKLIST — {$practiceName}\n\nFor each staff member, record the date they completed:\n [ ] HIPAA Privacy training\n [ ] HIPAA Security training\n [ ] Compliance & Ethics program overview\n [ ] How to report a concern (hotline)\n\nRepeat at least once a year and when policies change.\n";
 
 $icsText = implode("\r\n", [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Empower//Compliance//EN', 'BEGIN:VEVENT',
@@ -152,14 +149,6 @@ $actionBtn = 'flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-x
             <button type="button"
                 x-on:click="window.empowerDownloadText(@js(Str::slug($practiceName.' policy acknowledgment form').'.txt'), @js($signOffText)); $wire.markNextStepDone('sign')"
                 class="{{ $actionBtn }}">Download sign-off form</button>
-            @elseif($step['key'] === 'train')
-            <button type="button"
-                @if($isPro)
-                x-on:click="$dispatch('toast', { message: 'In the live portal this opens the Empower training platform.', type: 'success' }); $wire.markNextStepDone('train')"
-                @else
-                x-on:click="window.empowerDownloadText(@js(Str::slug($practiceName.' training checklist').'.txt'), @js($trainingText)); $wire.markNextStepDone('train')"
-                @endif
-                class="{{ $actionBtn }}">{{ $step['action'] }}</button>
             @elseif($step['key'] === 'review')
             <button type="button"
                 x-on:click="window.empowerDownloadText('Annual_compliance_review.ics', @js($icsText), 'text/calendar'); $wire.markNextStepDone('review')"

@@ -126,7 +126,7 @@ class MyAccountTest extends TestCase
 
         $this->actingAs($user)->withoutVite()->get(route('account'))
             ->assertSeeInOrder(['id="overview"', 'id="next-steps"', 'id="profile"'], false)
-            ->assertSee('0 of 5 done')
+            ->assertSee('0 of 4 done')
             ->assertSee('Download your documents')
             ->assertSee('Schedule your annual policy review');
     }
@@ -137,12 +137,12 @@ class MyAccountTest extends TestCase
 
         Livewire::actingAs($user)->test('account.next-steps')
             ->call('toggleNextStep', 'sign')
-            ->assertSee('1 of 5 done');
+            ->assertSee('1 of 4 done');
         $this->assertSame(['sign'], $practice->fresh()->dashboard_next_steps);
 
         Livewire::actingAs($user)->test('account.next-steps')
             ->call('toggleNextStep', 'sign')
-            ->assertSee('0 of 5 done');
+            ->assertSee('0 of 4 done');
         $this->assertSame([], $practice->fresh()->dashboard_next_steps);
     }
 
@@ -152,17 +152,17 @@ class MyAccountTest extends TestCase
 
         Livewire::actingAs($user)->test('account.next-steps')
             ->call('markNextStepDone', 'dl')
-            ->assertSee('1 of 5 done');
+            ->assertSee('1 of 4 done');
 
         $this->assertSame(['dl'], $practice->fresh()->dashboard_next_steps);
     }
 
     public function test_whats_next_collapses_once_every_step_is_marked(): void
     {
-        [$user] = $this->client([], ['dashboard_next_steps' => ['dl', 'share', 'sign', 'train', 'review']]);
+        [$user] = $this->client([], ['dashboard_next_steps' => ['dl', 'share', 'sign', 'review']]);
 
         Livewire::actingAs($user)->test('account.next-steps')
-            ->assertSee('5 of 5 done')
+            ->assertSee('4 of 4 done')
             ->assertSee("You're all set for this year.", false)
             ->assertDontSee('Download sign-off form');
     }
