@@ -1603,12 +1603,15 @@ new class extends Component
     {
         $this->justSaved = false;
 
-        if (! $skipValidation && ! $this->sameAsBillingAddress) {
+        if (! $skipValidation && ! $this->sameAsBillingAddress && ! $this->practice?->isPartnerLocked('address')) {
             $this->validate(['practiceAddress' => 'required|string|max:255']);
         }
 
-        $address = $this->sameAsBillingAddress ? $this->billingAddressLine : $this->practiceAddress;
-        $this->practice?->update(['address' => $address ?: null]);
+        // A partner practice's address can only be changed at the partner.
+        if (! $this->practice?->isPartnerLocked('address')) {
+            $address = $this->sameAsBillingAddress ? $this->billingAddressLine : $this->practiceAddress;
+            $this->practice?->update(['address' => $address ?: null]);
+        }
         unset($this->practice);
 
         if ($stayOnScreen) {
@@ -3377,6 +3380,13 @@ new class extends Component
                 <h2 class="text-lg font-semibold text-[#12304f] mb-1">Where is your practice located?</h2>
                 <p class="text-sm text-[#5d6e7f] mb-5">Your main practice address.</p>
 
+                @if($this->practice?->isPartnerLocked('address'))
+                <div class="rounded-xl border border-[#dbe4ee] bg-[#f0f4f8] px-4 py-3 cursor-not-allowed" data-partner-address>
+                    <span class="block text-sm font-semibold text-[#31465b]">Practice address</span>
+                    <span class="block text-sm text-[#173045] mt-0.5">{{ $this->practice->address }}</span>
+                    <span class="block text-xs text-[#5d6e7f] mt-1">Synced from your account. To change it, update it there.</span>
+                </div>
+                @else
                 <label
                     class="flex items-start gap-2.5 rounded-xl border {{ $sameAsBillingAddress ? 'border-[#12304f] bg-[#f4f8fc]' : 'border-[#dbe4ee] bg-white hover:border-[#9ed3e9]' }} px-4 py-3 cursor-pointer transition">
                     <input type="checkbox" wire:model.live="sameAsBillingAddress" class="mt-0.5 accent-[#12304f]">
@@ -3410,6 +3420,7 @@ new class extends Component
                     @error('practiceAddress') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
                 @endunless
+                @endif
 
                 @if($justSaved)
                 <p class="mt-3 text-xs font-semibold text-[#1f9d6b]">&#10003; Progress saved — come back anytime to pick

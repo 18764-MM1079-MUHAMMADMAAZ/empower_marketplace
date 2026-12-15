@@ -842,6 +842,26 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'name' => 'CCH Clinic', 'specialty' => 'Cardiology']);
     }
 
+    public function test_a_partner_practice_address_cannot_be_changed_in_the_wizard(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create([
+            'user_id' => $user->id, 'source_system' => 'talkehr', 'address' => '2648 ROUTE 27, NORTH BRUNSWICK, NJ, 089021021',
+        ]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'b_address')
+            ->assertSeeHtml('data-partner-address')
+            ->set('sameAsBillingAddress', false)
+            ->set('practiceAddress', '1 Changed St')
+            ->call('continueFromAddress')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'address' => '2648 ROUTE 27, NORTH BRUNSWICK, NJ, 089021021']);
+    }
+
     public function test_a_logo_that_is_not_a_png_or_jpg_is_turned_away_instead_of_breaking_the_preview(): void
     {
         $user = User::factory()->create();
