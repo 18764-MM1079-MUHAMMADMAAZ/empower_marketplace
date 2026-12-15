@@ -352,8 +352,7 @@ class MyAccountTest extends TestCase
             ->assertSee('Plan Subscription Type')
             ->assertSee('Plan: Advanced')
             ->assertSeeHtml('data-payment-type="Annually"')
-            ->assertSee('Next annual policy review: ')
-            ->assertSee($order->intakeSubmission->reviewed_at->copy()->addYear()->format('M j, Y'));
+            ->assertDontSee('Next annual policy review');
     }
 
     public function test_account_status_follows_the_review(): void

@@ -108,12 +108,6 @@ $iconBox = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg';
         </li>
     </ul>
 
-    @if($submission?->status === IntakeSubmissionStatus::Approved && $submission->reviewed_at)
-    <p class="mt-4 pt-3.5 border-t border-[#eef2f6] flex items-center gap-2 text-[13px] text-[#334155]" data-next-policy-review>
-        <svg class="h-4 w-4 shrink-0 text-[#5d6e7f]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
-        <span>Next annual policy review: <strong class="font-semibold text-[#0f2a44]">{{ $submission->reviewed_at->copy()->addYear()->format('M j, Y') }}</strong></span>
-    </p>
-    @endif
     @else
     <div class="mt-4 rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-[#5d6e7f]">You don't have a compliance package yet. Choose one to start your practice intake.</p>
