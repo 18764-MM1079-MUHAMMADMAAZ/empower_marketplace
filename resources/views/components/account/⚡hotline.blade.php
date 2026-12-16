@@ -134,7 +134,7 @@ new class extends Component
 
         $documents->each->markStale('hotline_updated');
 
-        ActivityLog::record('practice.hotline_updated', $activity, user: auth()->user(), subject: $practice, metadata: [
+        ActivityLog::record('practice.hotline_updated', $activity, user: auth()->user(), order: auth()->user()->orders()->latest('id')->first(), subject: $practice, metadata: [
             'old' => $old, 'new' => $new, 'flagged_documents' => $documents->map(fn ($d) => $d->document_type->label())->all(),
         ]);
     }

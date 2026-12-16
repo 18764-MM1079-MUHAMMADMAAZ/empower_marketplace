@@ -151,7 +151,8 @@ Route::middleware('auth')->group(function () {
         ->name('payments.receipt');
     // The Empower hotline poster: a download that is logged (it is a static file otherwise).
     Route::get('/account/hotline-poster', function (Request $request) {
-        ActivityLog::record('document.hotline_poster_downloaded', 'Downloaded the Compliance Hotline Poster', user: $request->user());
+        // Recorded on the practice's latest order too, so it shows in the admin's account activity and order log.
+        ActivityLog::record('document.hotline_poster_downloaded', 'Downloaded the Compliance Hotline Poster', user: $request->user(), order: $request->user()->orders()->latest('id')->first());
 
         return response()->download(public_path('compliance hotline poster_empower.pdf'), 'compliance-hotline-poster.pdf');
     })->name('account.hotline-poster');

@@ -84,6 +84,21 @@ class ClientActivityLogTest extends TestCase
         Livewire::actingAs($user)->test('account.activity-log')->set('type', 'signin')->assertSee('Signed out')->assertSee('Wayne Best');
     }
 
+    public function test_the_hotline_poster_download_is_tied_to_the_order_so_admins_see_it_too(): void
+    {
+        [$user, $order] = $this->client();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $this->actingAs($user)->get(route('account.hotline-poster'))->assertOk();
+
+        $log = ActivityLog::where('event_type', 'document.hotline_poster_downloaded')->sole();
+        $this->assertSame($order->id, $log->order_id);
+
+        Livewire::actingAs($admin)->test('admin.activity-log-list')->assertSee('Downloaded the Compliance Hotline Poster');
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->practice->account])
+            ->assertSee('Downloaded the Compliance Hotline Poster');
+    }
+
     public function test_only_the_five_types_are_listed_with_who_did_them(): void
     {
         [$user, $order] = $this->client();
