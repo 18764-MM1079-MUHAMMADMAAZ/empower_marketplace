@@ -2,6 +2,7 @@
 
 use App\Enums\DocumentStatus;
 use App\Enums\IntakeSubmissionStatus;
+use App\Models\GeneratedDocument;
 use App\Models\IntakeSubmission;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Computed;
@@ -32,7 +33,18 @@ new class extends Component
     #[Computed]
     public function submissions(): LengthAwarePaginator
     {
+        // Documents gone out of date (the client changed their details or answers) need regenerating; the
+        // client can also ask for the update, which is counted separately so it can be flagged.
+        $outdated = fn () => GeneratedDocument::query()->selectRaw('count(*)')
+            ->whereColumn('generated_documents.order_id', 'intake_submissions.order_id')
+            ->where('is_stale', true);
+
         return IntakeSubmission::query()
+            ->addSelect([
+                'intake_submissions.*',
+                'outdated_documents_count' => $outdated(),
+                'update_requested_count' => $outdated()->whereNotNull('update_requested_at'),
+            ])
             ->where('status', '!=', IntakeSubmissionStatus::Draft)
             ->with([
                 'order.package',
@@ -135,6 +147,14 @@ new class extends Component
                                     class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[0.65rem] font-extrabold uppercase tracking-wider bg-[#fff3cd] text-[#9a6700]">
                                     <span class="h-1.5 w-1.5 rounded-full bg-[#9a6700]"></span>
                                     {{ $pendingDocumentCount }} to review
+                                </span>
+                                @endif
+                                @if($submission->outdated_documents_count > 0)
+                                <span title="{{ $submission->outdated_documents_count }} document(s) are out of date and need to be regenerated{{ $submission->update_requested_count > 0 ? '; the client has asked for an update' : '' }}"
+                                    data-needs-regeneration
+                                    class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[0.65rem] font-extrabold uppercase tracking-wider bg-[#fde2e2] text-[#a53b3b]">
+                                    <span class="h-1.5 w-1.5 rounded-full bg-[#a53b3b]"></span>
+                                    Regenerate docs ({{ $submission->outdated_documents_count }}){{ $submission->update_requested_count > 0 ? ' · update requested' : '' }}
                                 </span>
                                 @endif
                             </div>
