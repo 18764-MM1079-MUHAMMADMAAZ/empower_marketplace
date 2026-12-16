@@ -954,6 +954,21 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertNull($user->practice->fresh()->dba_name);
     }
 
+    public function test_the_save_indicator_has_saving_unsaved_and_failed_states(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'b_profile')
+            ->assertSeeHtml('data-save-state="saving"')
+            ->assertSeeHtml('data-save-state="unsaved"')
+            ->assertSeeHtml('data-save-state="error"')
+            ->assertSeeHtml('Couldn&rsquo;t save');
+    }
+
     public function test_a_signed_out_visitor_saving_the_profile_is_sent_home_instead_of_hitting_a_database_error(): void
     {
         $user = User::factory()->create();

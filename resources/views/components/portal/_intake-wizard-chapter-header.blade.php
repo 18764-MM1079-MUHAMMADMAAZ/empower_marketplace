@@ -19,7 +19,28 @@
     $percentComplete = $totalItems > 0 ? (int) floor($doneItems / $totalItems * 100) : 100;
 @endphp
 <div class="relative border-b border-[#eef2f6] px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap"
-    x-data="{ sectionsOpen: false }">
+    x-data="{
+        sectionsOpen: false,
+        // Real state of the latest save request, not just the row's timestamp: a failed (500 / offline) request
+        // never changes the server's updated_at, so the old 'Saved · 14 minutes ago' kept showing.
+        saveState: 'saved',
+        unhook: null,
+        init() {
+            const mine = (component) => component.el && component.el.contains(this.$el);
+            const stop = window.Livewire?.hook('commit', ({ component, respond, succeed, fail }) => {
+                if (! mine(component)) return;
+                this.saveState = 'saving';
+                respond(() => {});
+                succeed(() => { this.saveState = 'saved'; });
+                fail(() => { this.saveState = 'error'; });
+            });
+            const root = this.$root.closest('[wire\\:id]');
+            const typed = (e) => { if (root && root.contains(e.target) && e.target.matches('input, textarea, select') && this.saveState !== 'saving') this.saveState = 'unsaved'; };
+            document.addEventListener('input', typed);
+            this.unhook = () => { stop?.(); document.removeEventListener('input', typed); };
+        },
+        destroy() { this.unhook?.(); },
+    }">
     <button type="button" x-on:click="sectionsOpen = !sectionsOpen" x-on:click.outside="sectionsOpen = false"
         class="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[#12304f] hover:bg-[#f2f8fd] rounded-lg px-2 py-1.5 -mx-2 -my-1.5">
         Section {{ $currentIndex + 1 }} of {{ count($chapters) }} &middot; {{ $currentLabel }}
@@ -32,11 +53,17 @@
 
     <span class="inline-flex items-center gap-3">
         @if($lastSavedAt)
-        <span class="inline-flex items-center gap-1 text-[12px] text-[#1f9d6b]">
+        <span x-show="saveState === 'saved'" class="inline-flex items-center gap-1 text-[12px] text-[#1f9d6b]" data-save-state="saved">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Saved &middot; {{ $lastSavedAt->diffInSeconds(now()) < 60 ? 'just now' : $lastSavedAt->diffForHumans() }}
         </span>
         @endif
+        <span x-show="saveState === 'saving'" x-cloak class="inline-flex items-center gap-1 text-[12px] text-[#5d6e7f]" data-save-state="saving" role="status">Saving&hellip;</span>
+        <span x-show="saveState === 'unsaved'" x-cloak class="inline-flex items-center gap-1 text-[12px] text-[#b7791f]" data-save-state="unsaved" role="status">Unsaved changes</span>
+        <span x-show="saveState === 'error'" x-cloak class="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#b42318]" data-save-state="error" role="alert">
+            Couldn&rsquo;t save &ndash; your latest changes are not saved.
+            <button type="button" x-on:click="saveState = 'saving'; $wire.$commit()" class="underline font-bold">Retry</button>
+        </span>
         <span class="text-[12.5px] text-[#5d6e7f]" data-intake-percent>
             {{ $percentComplete }}% complete
             @if($doneItems < $totalItems)
