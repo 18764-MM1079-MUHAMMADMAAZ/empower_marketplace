@@ -1016,6 +1016,34 @@ class PortalTest extends TestCase
             ->assertHasErrors(['discountCodeInput'])->assertSet('appliedDiscountCodeId', null);
     }
 
+    public function test_a_partner_client_can_apply_their_domains_percentage_code_and_the_order_records_the_discount(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'external_practice_id' => '42', 'billable_providers_count' => 2]);
+        $package = Package::factory()->create(['slug' => 'advanced', 'annual_price' => 1000, 'is_active' => true]);
+        $code = DiscountCode::factory()->create(['code' => 'TEHR10', 'source' => 'talkehr', 'percentage' => 10]);
+        DiscountCode::factory()->create(['code' => 'MKT10', 'source' => 'marketplace']);
+        DiscountCode::factory()->freeTrial(30)->create(['code' => 'TEHRTRIAL', 'source' => 'talkehr']);
+
+        $component = Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->set('billableProviders', 2);
+
+        // Another domain's code, and a free trial, are both refused.
+        $component->set('discountCodeInput', 'MKT10')->call('applyDiscountCode')->assertHasErrors(['discountCodeInput']);
+        $component->set('discountCodeInput', 'TEHRTRIAL')->call('applyDiscountCode')->assertHasErrors(['discountCodeInput']);
+
+        $component->set('discountCodeInput', 'tehr10')->call('applyDiscountCode')
+            ->assertHasNoErrors()->assertSet('appliedDiscountCodeId', $code->id)
+            ->call('continuePartnerCheckout')->assertHasNoErrors();
+
+        $this->assertDatabaseHas('orders', [
+            'user_id' => $user->id, 'payment_status' => 'externally_billed', 'amount_paid' => 0,
+            'original_price' => 2000, 'discount_amount' => 200, 'discount_code' => 'TEHR10', 'discount_percentage' => 10,
+        ]);
+        $this->assertSame(1, $code->fresh()->used_count);
+    }
+
     public function test_new_practices_default_to_an_unanswered_provider_count(): void
     {
         $user = User::factory()->create();

@@ -1541,6 +1541,13 @@ new class extends Component
             return;
         }
 
+        // A free trial is something we run on our own card checkout; a partner invoice can't have one.
+        if ($this->partnerBilledClient && $discountCode->type !== DiscountType::Percentage) {
+            $this->addError('discountCodeInput', 'This discount code can\'t be used with your subscription billing.');
+
+            return;
+        }
+
         if (! $discountCode->is_active) {
             $this->addError('discountCodeInput', 'This discount code is inactive.');
 
@@ -2091,6 +2098,23 @@ new class extends Component
         $cycle = $this->effectiveBillingCycle(collect([$package]));
         $providers = $this->billableProviders;
         $price = ($package->priceForCycle($cycle) ?? 0.0) * $providers;
+
+        // Re-checked here, not trusted from the earlier apply: it may have lapsed, and it must be this domain's.
+        $discountCode = null;
+
+        if ($this->appliedDiscountCodeId) {
+            $discountCode = DiscountCode::find($this->appliedDiscountCodeId);
+
+            if (! $discountCode || $discountCode->type !== DiscountType::Percentage || ! $discountCode->isCurrentlyValid()
+                || $discountCode->source !== DiscountCode::domainFor($user)) {
+                $this->appliedDiscountCodeId = null;
+                $this->addError('discountCodeInput', 'This discount code is no longer valid. Please remove it and try again.');
+
+                return;
+            }
+        }
+
+        $discountAmount = $discountCode ? round($price * $discountCode->percentage / 100, 2) : 0;
         $practice = $user->practice ?? Practice::create(['user_id' => $user->id, 'name' => '']);
         $practice->update(['billable_providers_count' => $providers]);
 
@@ -2108,6 +2132,11 @@ new class extends Component
             'billing_cycle' => $cycle,
             'amount_paid' => 0,
             'original_price' => $price,
+            // Recorded so finance applies the same discount on the partner invoice.
+            'discount_amount' => $discountAmount,
+            'discount_code_id' => $discountCode?->id,
+            'discount_code' => $discountCode?->code,
+            'discount_percentage' => $discountCode?->percentage,
             'paid_at' => now(),
             'notes' => 'Subscription billed through '.($practice->source_system === 'cch' ? 'CareCloud' : 'talkEHR').'; no payment was collected through the Empower portal.',
         ]);
@@ -2118,6 +2147,12 @@ new class extends Component
             user: $user,
             order: $order,
         );
+
+        if ($discountCode) {
+            $discountCode->increment('used_count');
+            $this->appliedDiscountCodeId = null;
+            $this->discountCodeInput = '';
+        }
 
         app(FinanceOrderForms::class)->sendNewOrder($order);
 
@@ -3481,10 +3516,36 @@ $progressPct = match (true) {
                     @elseif($partnerUnitPrice !== null)
                     <p class="text-sm text-empower-muted">${{ number_format($partnerUnitPrice, 2) }} per provider / {{
                         $partnerCycle->period() }}</p>
+                    @php
+                    $partnerCode = $this->appliedDiscountCode;
+                    $partnerDiscount = $partnerCode && $partnerTotalPrice !== null ? round($partnerTotalPrice * $partnerCode->percentage / 100, 2) : 0.0;
+                    @endphp
+                    @unless($reviewingPlan)
+                    <div class="mt-3" data-partner-discount>
+                        @if(! $partnerCode)
+                        <div class="flex gap-2">
+                            <input wire:model="discountCodeInput" type="text" placeholder="Discount code"
+                                class="flex-1 min-w-0 rounded-lg border border-empower-border bg-[#f8fbfd] px-3 py-2 text-sm uppercase text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent">
+                            <button type="button" wire:click="applyDiscountCode" wire:target="applyDiscountCode"
+                                wire:loading.attr="disabled"
+                                class="rounded-lg border border-empower-border px-3.5 py-2 text-xs font-bold text-[#173045] hover:bg-page transition-colors">Apply</button>
+                        </div>
+                        @error('discountCodeInput') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        @else
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-sm font-semibold text-[#0f7a4f]">Discount ({{ $partnerCode->code }}) &minus;{{ $partnerCode->percentage }}%</span>
+                            <button type="button" wire:click="removeDiscountCode" class="text-xs text-empower-muted hover:underline">Remove</button>
+                        </div>
+                        @endif
+                    </div>
+                    @endunless
                     @if($this->billableProviders > 0)
                     <div class="mt-3 rounded-lg border border-empower-border bg-[#f2f8fd] px-3.5 py-3">
                         <p class="text-xs font-semibold uppercase tracking-wide text-empower-muted">Estimated total</p>
-                        <p class="mt-0.5 text-2xl font-bold text-navy">${{ number_format($partnerTotalPrice, 2) }} <span
+                        @if($partnerDiscount > 0)
+                        <p class="text-sm text-empower-muted line-through">${{ number_format($partnerTotalPrice, 2) }}</p>
+                        @endif
+                        <p class="mt-0.5 text-2xl font-bold text-navy">${{ number_format($partnerTotalPrice - $partnerDiscount, 2) }} <span
                                 class="text-sm font-semibold text-empower-muted">/ {{ $partnerCycle->period() }}</span>
                         </p>
                         <span
@@ -3499,7 +3560,7 @@ $progressPct = match (true) {
                     @endif
                     @endif
                     <p class="mt-4 text-sm leading-relaxed text-empower-text">No payment is collected here. Your
-                        subscription billing stays with {{ $partnerName }}.</p>
+                        subscription billing stays with {{ $partnerName }}.@if($partnerDiscount > 0) Your discount is applied on your {{ $partnerName }} invoice.@endif</p>
                     <p class="mt-2 text-xs text-empower-muted">We’ll send the order form to our billing team; the rest
                         of your intake workflow is unchanged.</p>
                 </div>
