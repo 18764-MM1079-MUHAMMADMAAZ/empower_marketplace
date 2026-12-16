@@ -2706,6 +2706,37 @@ class PortalTest extends TestCase
             ->assertSet('certifiedByTitle', 'MD');
     }
 
+    public function test_step3_certified_by_name_and_title_are_read_only_for_partner_clients(): void
+    {
+        $user = User::factory()->create(['name' => 'JON ABBEY', 'title' => 'PHARM.D.']);
+        Practice::factory()->locked()->create(['user_id' => $user->id, 'source_system' => 'talkehr']);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
+        $order = Order::factory()->create([
+            'user_id' => $user->id, 'package_id' => $package->id,
+            'payment_status' => PaymentStatus::ExternallyBilled, 'status' => OrderStatus::Paid,
+        ]);
+        IntakeSubmission::factory()->create([
+            'order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'done',
+            'certified_by_name' => 'JON ABBEY QA-EDIT', 'certified_by_title' => 'PHARM.D. QA-EDIT',
+        ]);
+
+        Livewire::actingAs($user)
+            ->test('portal')
+            ->assertSet('step', 3)
+            ->assertSeeHtml('data-partner-locked="certifiedByName"')
+            ->assertSeeHtml('data-partner-locked="certifiedByTitle"')
+            // Even an earlier saved "QA-EDIT" is replaced by what talkEHR sent.
+            ->assertSet('certifiedByName', 'JON ABBEY')
+            ->assertSet('certifiedByTitle', 'PHARM.D.')
+            // A forged edit is put straight back and never saved.
+            ->set('certifiedByName', 'Someone Else')
+            ->set('certifiedByTitle', 'CEO')
+            ->assertSet('certifiedByName', 'JON ABBEY')
+            ->assertSet('certifiedByTitle', 'PHARM.D.');
+
+        $this->assertDatabaseHas('intake_submissions', ['order_id' => $order->id, 'certified_by_name' => 'JON ABBEY', 'certified_by_title' => 'PHARM.D.']);
+    }
+
     public function test_step3_shows_a_summary_and_requires_certification_fields(): void
     {
         $user = User::factory()->create();

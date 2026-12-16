@@ -1235,6 +1235,7 @@ new class extends Component
         // prior certification (e.g. before a rejection).
         $this->certifiedByName = $this->primarySubmission?->certified_by_name ?: $user->name;
         $this->certifiedByTitle = $this->primarySubmission?->certified_by_title ?: ($user->title ?: 'Account Holder');
+        $this->applyPartnerCertifier();
 
         $this->dashboardOrderId = $user->orders()->whereIn('payment_status', Order::PAID_STATUSES)->latest()->value('id');
         $this->selectedPackageId = $latestOrder->package_id;
@@ -1333,6 +1334,30 @@ new class extends Component
         // and forward again.
         $this->certifiedByName = $this->primarySubmission?->certified_by_name ?: auth()->user()->name;
         $this->certifiedByTitle = $this->primarySubmission?->certified_by_title ?: (auth()->user()->title ?: 'Account Holder');
+        $this->applyPartnerCertifier();
+    }
+
+    /** Whether the certifier's name / title come from the talkEHR or CareCloud sign-in and are read-only. */
+    public function certifierNameLocked(): bool
+    {
+        return $this->isSsoClient() && filled(auth()->user()?->name);
+    }
+
+    public function certifierTitleLocked(): bool
+    {
+        return $this->isSsoClient() && filled(auth()->user()?->title);
+    }
+
+    /** A partner client certifies as the provider the partner sent: the typed or saved values never stand. */
+    private function applyPartnerCertifier(): void
+    {
+        if ($this->certifierNameLocked()) {
+            $this->certifiedByName = auth()->user()->name;
+        }
+
+        if ($this->certifierTitleLocked()) {
+            $this->certifiedByTitle = auth()->user()->title;
+        }
     }
 
     /** Autosaves as the client types, so the value survives a trip back into the wizard and
@@ -1340,12 +1365,14 @@ new class extends Component
      *  once a later request syncs the deferred change, same as any other field on this step. */
     public function updatedCertifiedByName(string $value): void
     {
-        $this->primarySubmission?->update(['certified_by_name' => $value]);
+        $this->applyPartnerCertifier();
+        $this->primarySubmission?->update(['certified_by_name' => $this->certifiedByName]);
     }
 
     public function updatedCertifiedByTitle(string $value): void
     {
-        $this->primarySubmission?->update(['certified_by_title' => $value]);
+        $this->applyPartnerCertifier();
+        $this->primarySubmission?->update(['certified_by_title' => $this->certifiedByTitle]);
     }
 
     /** "Review all answers" from the child wizard's section-jump dropdown — lets the client
@@ -2883,6 +2910,8 @@ new class extends Component
 
             return;
         }
+
+        $this->applyPartnerCertifier();
 
         $this->validate([
             'certifiedByName' => 'required|string|max:150',
@@ -4616,16 +4645,18 @@ $progressPct = match (true) {
                     <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Completed by (print name) <span
                             class="text-red-500">*</span></label>
                     <input wire:model="certifiedByName" type="text" required maxlength="150" {{ $isSubmitted
-                        ? 'disabled' : '' }}
-                        class="w-full rounded-xl border {{ $errors->has('certifiedByName') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $isSubmitted ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                        ? 'disabled' : '' }} @readonly($this->certifierNameLocked())
+                        class="w-full rounded-xl border {{ $errors->has('certifiedByName') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $isSubmitted || $this->certifierNameLocked() ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                    @if($this->certifierNameLocked())<p class="mt-1 text-xs text-[#5d6e7f]" data-partner-locked="certifiedByName">From your {{ auth()->user()->practice?->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }} account.</p>@endif
                     @error('certifiedByName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
                 <div>
                     <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Title <span
                             class="text-red-500">*</span></label>
                     <input wire:model="certifiedByTitle" type="text" required maxlength="150" {{ $isSubmitted
-                        ? 'disabled' : '' }}
-                        class="w-full rounded-xl border {{ $errors->has('certifiedByTitle') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $isSubmitted ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                        ? 'disabled' : '' }} @readonly($this->certifierTitleLocked())
+                        class="w-full rounded-xl border {{ $errors->has('certifiedByTitle') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $isSubmitted || $this->certifierTitleLocked() ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                    @if($this->certifierTitleLocked())<p class="mt-1 text-xs text-[#5d6e7f]" data-partner-locked="certifiedByTitle">From your {{ auth()->user()->practice?->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }} account.</p>@endif
                     @error('certifiedByTitle') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
                 <div>
