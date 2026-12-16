@@ -879,6 +879,48 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'address' => '2648 ROUTE 27, NORTH BRUNSWICK, NJ, 089021021']);
     }
 
+    public function test_a_partner_practice_with_only_a_billing_address_is_locked_to_it_too(): void
+    {
+        $user = User::factory()->create();
+        // talkEHR / CareCloud clients never see a billing step: the billing address is the one the API sent.
+        Practice::factory()->create([
+            'user_id' => $user->id, 'source_system' => 'talkehr', 'address' => null,
+            'billing_address' => ['address1' => '7 Clyde Road', 'city' => 'Somerset', 'state' => 'NJ', 'zip' => '088730004'],
+        ]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'b_address')
+            ->assertSeeHtml('data-partner-address')
+            ->assertDontSee('Same as my billing address')
+            ->assertDontSee('Street address')
+            ->set('sameAsBillingAddress', false)
+            ->set('practiceAddress', '7 Clyde Road, Somerset, NJ, 088730004 QA-EDIT')
+            ->call('continueFromAddress')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'address' => '7 Clyde Road, Somerset, NJ, 088730004']);
+    }
+
+    public function test_a_partner_practice_shows_the_api_billing_address_and_no_same_as_billing_option(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create([
+            'user_id' => $user->id, 'source_system' => 'cch', 'address' => '1 Main St, Newark, NJ, 07101',
+            'billing_address' => ['address1' => '9 Billing Ave', 'city' => 'Trenton', 'state' => 'NJ', 'zip' => '08608'],
+        ]);
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'b_address')
+            ->assertSeeHtml('data-partner-billing-address')
+            ->assertSee('9 Billing Ave, Trenton, NJ, 08608')
+            ->assertSee('1 Main St, Newark, NJ, 07101')
+            ->assertDontSee('Same as my billing address');
+    }
+
     public function test_a_signed_out_visitor_saving_the_profile_is_sent_home_instead_of_hitting_a_database_error(): void
     {
         $user = User::factory()->create();

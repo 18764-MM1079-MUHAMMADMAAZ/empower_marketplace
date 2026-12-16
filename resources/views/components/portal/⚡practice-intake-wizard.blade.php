@@ -266,7 +266,9 @@ new class extends Component
         $this->billableProviders = $practice?->billable_providers_count ?? 1;
         // Heuristic: no dedicated "matches billing" flag is persisted, so a saved address that
         // equals the current billing address line is treated as "same as billing" on resume.
-        $this->sameAsBillingAddress = empty($practice?->address) || $practice->address === $this->billingAddressLine;
+        // Partner (talkEHR / CareCloud) clients have no "same as billing" choice: their address is the partner's.
+        $this->sameAsBillingAddress = ! in_array($practice?->source_system, ['cch', 'talkehr'], true)
+            && (empty($practice?->address) || $practice->address === $this->billingAddressLine);
 
         $submission = $this->currentSubmission;
         $reached = $submission->wizard_reached_screens ?? [];
@@ -460,7 +462,9 @@ new class extends Component
     #[Computed]
     public function billingAddressLine(): string
     {
-        $billingAddress = $this->batchOrders->first()?->billing_address ?? [];
+        // Marketplace sign-ups give it at checkout (step 1); talkEHR / CareCloud clients have no such
+        // step, so theirs is the billing address the partner's API sent, kept on the practice.
+        $billingAddress = $this->batchOrders->first()?->billing_address ?: ($this->practice?->billing_address ?: []);
 
         return collect([
             $billingAddress['address1'] ?? null,
@@ -468,6 +472,18 @@ new class extends Component
             $billingAddress['state'] ?? null,
             $billingAddress['zip'] ?? null,
         ])->filter()->implode(', ');
+    }
+
+    /** A talkEHR/CareCloud practice's address as the partner holds it: the practice address, or failing
+     *  that the billing address it sent. Null when the practice isn't a partner's or has neither. */
+    #[Computed]
+    public function partnerAddress(): ?string
+    {
+        if (! in_array($this->practice?->source_system, ['cch', 'talkehr'], true)) {
+            return null;
+        }
+
+        return filled($this->practice->address) ? $this->practice->address : (($line = $this->billingAddressLine) !== '' ? $line : null);
     }
 
     #[Computed]
@@ -1612,12 +1628,17 @@ new class extends Component
     {
         $this->justSaved = false;
 
-        if (! $skipValidation && ! $this->sameAsBillingAddress && ! $this->practice?->isPartnerLocked('address')) {
+        if (! $skipValidation && ! $this->sameAsBillingAddress && $this->partnerAddress === null) {
             $this->validate(['practiceAddress' => 'required|string|max:255']);
         }
 
         // A partner practice's address can only be changed at the partner.
-        if (! $this->practice?->isPartnerLocked('address')) {
+        if ($this->partnerAddress !== null) {
+            // Locked to the partner's address; fill it in once if the practice record has none.
+            if (blank($this->practice->address)) {
+                $this->practice->update(['address' => $this->partnerAddress]);
+            }
+        } else {
             $address = $this->sameAsBillingAddress ? $this->billingAddressLine : $this->practiceAddress;
             $this->practice?->update(['address' => $address ?: null]);
         }
@@ -3390,13 +3411,18 @@ new class extends Component
                 <h2 class="text-lg font-semibold text-[#12304f] mb-1">Where is your practice located?</h2>
                 <p class="text-sm text-[#5d6e7f] mb-5">Your main practice address.</p>
 
-                @if($this->practice?->isPartnerLocked('address'))
+                @if($this->partnerAddress !== null)
                 <div class="rounded-xl border border-[#dbe4ee] bg-[#f0f4f8] px-4 py-3 cursor-not-allowed" data-partner-address>
                     <span class="block text-sm font-semibold text-[#31465b]">Practice address</span>
-                    <span class="block text-sm text-[#173045] mt-0.5">{{ $this->practice->address }}</span>
-                    <span class="block text-xs text-[#5d6e7f] mt-1">Synced from your account. To change it, update it there.</span>
+                    <span class="block text-sm text-[#173045] mt-0.5">{{ $this->partnerAddress }}</span>
+                    @if($this->billingAddressLine !== '' && $this->billingAddressLine !== $this->partnerAddress)
+                    <span class="block text-sm font-semibold text-[#31465b] mt-3">Billing address</span>
+                    <span class="block text-sm text-[#173045] mt-0.5" data-partner-billing-address>{{ $this->billingAddressLine }}</span>
+                    @endif
+                    <span class="block text-xs text-[#5d6e7f] mt-1">Synced from your {{ $this->practice->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }} account. To change it, update it there.</span>
                 </div>
                 @else
+                @unless(in_array($this->practice?->source_system, ['cch', 'talkehr'], true))
                 <label
                     class="flex items-start gap-2.5 rounded-xl border {{ $sameAsBillingAddress ? 'border-[#12304f] bg-[#f4f8fc]' : 'border-[#dbe4ee] bg-white hover:border-[#9ed3e9]' }} px-4 py-3 cursor-pointer transition">
                     <input type="checkbox" wire:model.live="sameAsBillingAddress" class="mt-0.5 accent-[#12304f]">
@@ -3406,6 +3432,7 @@ new class extends Component
                             address from step 1' }}</span>
                     </span>
                 </label>
+                @endunless
 
                 @unless($sameAsBillingAddress)
                 <div class="mt-4 relative" x-data="addressAutocomplete({ address1: 'practiceAddress' })">
