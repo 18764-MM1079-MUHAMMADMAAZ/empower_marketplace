@@ -1,18 +1,34 @@
 <?php
 
 use App\Enums\DiscountType;
+use App\Models\Account;
 use App\Models\ActivityLog;
 use App\Models\DiscountCode;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new class extends Component
 {
+    /** 'all' or one domain key (talkehr | cch | marketplace). */
+    #[Url(as: 'domain')]
+    public string $domain = 'all';
+
     #[Computed]
     public function discountCodes(): Collection
     {
-        return DiscountCode::latest()->get();
+        return DiscountCode::query()
+            ->when(array_key_exists($this->domain, Account::DOMAINS), fn ($q) => $q->where('source', $this->domain))
+            ->latest()
+            ->get();
+    }
+
+    /** @return array<string, int> codes per domain, for the filter tabs */
+    #[Computed]
+    public function domainCounts(): array
+    {
+        return DiscountCode::query()->selectRaw('source, count(*) as total')->groupBy('source')->pluck('total', 'source')->all();
     }
 
     /**
@@ -71,12 +87,22 @@ new class extends Component
         </a>
     </div>
 
+    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Domain" data-domain-filter>
+        @foreach(['all' => 'All domains'] + Account::DOMAINS as $key => $label)
+        <button type="button" wire:click="$set('domain', '{{ $key }}')"
+            class="rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors {{ $domain === $key ? 'border-navy bg-navy text-white' : 'border-empower-border bg-white text-empower-muted hover:bg-page' }}">
+            {{ $label }} <span class="opacity-70">{{ $key === 'all' ? array_sum($this->domainCounts) : ($this->domainCounts[$key] ?? 0) }}</span>
+        </button>
+        @endforeach
+    </div>
+
     <div class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] overflow-hidden">
         <div class="w-full overflow-x-auto">
             <table data-tour="table" class="w-full min-w-[820px] text-sm">
             <thead>
                 <tr class="bg-page text-left text-xs font-extrabold uppercase tracking-wider text-empower-muted">
                     <th class="px-5 py-3">Code</th>
+                    <th class="px-5 py-3">Domain</th>
                     <th class="px-5 py-3">Type</th>
                     <th class="px-5 py-3">Value</th>
                     <th class="px-5 py-3">Expires</th>
@@ -92,6 +118,7 @@ new class extends Component
                         <td class="px-5 py-3.5">
                             <div class="font-mono font-semibold text-navy">{{ $discountCode->code }}</div>
                         </td>
+                        <td class="px-5 py-3.5"><span class="inline-flex rounded-full bg-[#eef6fb] px-2.5 py-1 text-[0.68rem] font-extrabold uppercase tracking-wider text-empower-muted">{{ $discountCode->domainLabel() }}</span></td>
                         <td class="px-5 py-3.5 text-empower-text">{{ $discountCode->type->label() }}</td>
                         <td class="px-5 py-3.5 text-empower-text">
                             {{ $discountCode->type === DiscountType::Percentage
@@ -121,7 +148,7 @@ new class extends Component
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" class="px-5 py-10 text-center text-sm text-empower-muted italic">No discount codes yet.</td>
+                        <td colspan="8" class="px-5 py-10 text-center text-sm text-empower-muted italic">No discount codes yet.</td>
                     </tr>
                 @endforelse
             </tbody>

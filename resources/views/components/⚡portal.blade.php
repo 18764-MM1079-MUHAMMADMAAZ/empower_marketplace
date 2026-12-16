@@ -1528,10 +1528,15 @@ new class extends Component
             return;
         }
 
-        $discountCode = DiscountCode::whereRaw('UPPER(code) = ?', [$code])->first();
+        // Codes are managed per domain: only the customer's own domain's codes can be applied.
+        $discountCode = DiscountCode::whereRaw('UPPER(code) = ?', [$code])
+            ->where('source', DiscountCode::domainFor(auth()->user()))
+            ->first();
 
         if (! $discountCode) {
-            $this->addError('discountCodeInput', 'This discount code is invalid.');
+            $this->addError('discountCodeInput', DiscountCode::whereRaw('UPPER(code) = ?', [$code])->exists()
+                ? 'This discount code is not valid for your account.'
+                : 'This discount code is invalid.');
 
             return;
         }

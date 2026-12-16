@@ -18,6 +18,7 @@ class DiscountCodeFactory extends Factory
     {
         return [
             'code' => strtoupper(fake()->unique()->bothify('SAVE##??')),
+            'source' => 'marketplace',
             'type' => DiscountType::Percentage,
             'percentage' => 20,
             'trial_days' => null,

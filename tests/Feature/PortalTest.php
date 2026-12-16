@@ -999,6 +999,23 @@ class PortalTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_a_discount_code_only_applies_to_customers_of_its_own_domain(): void
+    {
+        $talkehrUser = User::factory()->create();
+        Practice::factory()->create(['user_id' => $talkehrUser->id, 'source_system' => 'talkehr']);
+        $marketplaceUser = User::factory()->create();
+        Practice::factory()->create(['user_id' => $marketplaceUser->id, 'source_system' => null]);
+        $code = DiscountCode::factory()->create(['code' => 'TEHR10', 'source' => 'talkehr']);
+
+        Livewire::actingAs($talkehrUser)->test('portal')
+            ->set('discountCodeInput', 'tehr10')->call('applyDiscountCode')
+            ->assertHasNoErrors()->assertSet('appliedDiscountCodeId', $code->id);
+
+        Livewire::actingAs($marketplaceUser)->test('portal')
+            ->set('discountCodeInput', 'TEHR10')->call('applyDiscountCode')
+            ->assertHasErrors(['discountCodeInput'])->assertSet('appliedDiscountCodeId', null);
+    }
+
     public function test_new_practices_default_to_an_unanswered_provider_count(): void
     {
         $user = User::factory()->create();

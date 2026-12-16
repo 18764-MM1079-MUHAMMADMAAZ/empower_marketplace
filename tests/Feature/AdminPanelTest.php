@@ -2705,6 +2705,26 @@ class AdminPanelTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'discount_code.created']);
     }
 
+    public function test_discount_codes_are_managed_per_domain(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        DiscountCode::factory()->create(['code' => 'SAVE20', 'source' => 'talkehr']);
+
+        // The same code text is allowed in another domain...
+        Livewire::actingAs($admin)->test('admin.discount-code-form')
+            ->set('code', 'save20')->set('source', 'cch')->set('percentage', '15')
+            ->call('save')->assertHasNoErrors()->assertRedirect(route('admin.discount-codes'));
+        $this->assertDatabaseHas('discount_codes', ['code' => 'SAVE20', 'source' => 'cch', 'percentage' => 15]);
+
+        // ...but not twice within the same one.
+        Livewire::actingAs($admin)->test('admin.discount-code-form')
+            ->set('code', 'SAVE20')->set('source', 'talkehr')->set('percentage', '10')
+            ->call('save')->assertHasErrors(['code']);
+
+        Livewire::actingAs($admin)->test('admin.discount-code-list')
+            ->set('domain', 'cch')->assertSee('CareCloud')->assertDontSee('talkEHR</span>', false);
+    }
+
     public function test_admin_can_create_a_free_trial_discount_code(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);

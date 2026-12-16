@@ -1,9 +1,11 @@
 <?php
 
 use App\Enums\DiscountType;
+use App\Models\Account;
 use App\Models\ActivityLog;
 use App\Models\DiscountCode;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 new class extends Component
@@ -11,6 +13,8 @@ new class extends Component
     public ?int $discountCodeId = null;
 
     public string $code = '';
+
+    public string $source = 'marketplace';
 
     public string $type = 'percentage';
 
@@ -34,6 +38,7 @@ new class extends Component
 
         $this->discountCodeId = $discountCode->id;
         $this->code = $discountCode->code;
+        $this->source = $discountCode->source;
         $this->type = $discountCode->type->value;
         $this->percentage = $discountCode->percentage !== null ? (string) $discountCode->percentage : null;
         $this->trialDays = $discountCode->trial_days !== null ? (string) $discountCode->trial_days : null;
@@ -61,7 +66,9 @@ new class extends Component
         $this->code = strtoupper(trim($this->code));
 
         $this->validate([
-            'code' => 'required|string|max:50|unique:discount_codes,code'.($this->discountCodeId ? ",{$this->discountCodeId}" : ''),
+            'source' => ['required', Rule::in(array_keys(Account::DOMAINS))],
+            // The same code text may exist once per domain, so it only has to be unique within its own.
+            'code' => ['required', 'string', 'max:50', Rule::unique('discount_codes', 'code')->where('source', $this->source)->ignore($this->discountCodeId)],
             'type' => 'required|in:'.implode(',', array_map(fn ($case) => $case->value, DiscountType::cases())),
             'percentage' => 'required_if:type,'.DiscountType::Percentage->value.'|nullable|integer|min:1|max:100',
             'trialDays' => 'required_if:type,'.DiscountType::FreeTrial->value.'|nullable|integer|min:1|max:365',
@@ -74,6 +81,7 @@ new class extends Component
 
         $data = [
             'code' => $this->code,
+            'source' => $this->source,
             'type' => $this->type,
             'percentage' => $isPercentage ? $this->percentage : null,
             'trial_days' => $isPercentage ? null : $this->trialDays,
@@ -108,14 +116,27 @@ new class extends Component
         <h2 class="text-lg font-semibold text-navy mb-4">{{ $discountCodeId ? 'Edit Discount Code' : 'New Discount Code' }}</h2>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="sm:col-span-2">
+            <div class="sm:col-span-2 flex flex-col sm:flex-row sm:items-start gap-4" data-discount-identity-row>
+            <div class="flex-1 min-w-0">
+                <label class="block text-sm font-semibold text-[#173a59] mb-1.5">Domain</label>
+                <select wire:model="source" data-discount-domain
+                    class="w-full rounded-xl border border-empower-border bg-page px-4 py-2.5 text-sm text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
+                    @foreach(\App\Models\Account::DOMAINS as $key => $label)
+                    <option value="{{ $key }}">{{ $label }}</option>
+                    @endforeach
+                </select>
+                <p class="mt-1 text-xs text-empower-muted">The code only works for customers of this domain.</p>
+                @error('source') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            </div>
+
+            <div class="flex-1 min-w-0">
                 <label class="block text-sm font-semibold text-[#173a59] mb-1.5">Code</label>
                 <input wire:model="code" type="text" placeholder="SAVE20"
                     class="w-full rounded-xl border border-empower-border bg-page px-4 py-2.5 text-sm font-mono uppercase text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
                 @error('code') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
-            <div class="sm:col-span-2">
+            <div class="flex-1 min-w-0">
                 <label class="block text-sm font-semibold text-[#173a59] mb-1.5">Type</label>
                 <select wire:model.live="type"
                     class="w-full rounded-xl border border-empower-border bg-page px-4 py-2.5 text-sm text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
@@ -124,6 +145,7 @@ new class extends Component
                     @endforeach
                 </select>
                 @error('type') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            </div>
             </div>
 
             @if($type === DiscountType::Percentage->value)

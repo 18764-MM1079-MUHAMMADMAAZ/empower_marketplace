@@ -9,13 +9,28 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'code', 'type', 'percentage', 'trial_days', 'starts_at', 'expires_at',
+    'code', 'source', 'type', 'percentage', 'trial_days', 'starts_at', 'expires_at',
     'max_uses', 'used_count', 'is_active',
 ])]
 class DiscountCode extends Model
 {
     /** @use HasFactory<DiscountCodeFactory> */
     use HasFactory;
+
+    /** The domain a customer belongs to: talkEHR / CareCloud by their practice's source, otherwise Marketplace. */
+    public static function domainFor(?User $user): string
+    {
+        $source = $user?->practice?->source_system;
+
+        return in_array($source, [LmsPractice::SOURCE_TALKEHR, LmsPractice::SOURCE_CARECLOUD], true)
+            ? $source
+            : LmsPractice::SOURCE_MARKETPLACE;
+    }
+
+    public function domainLabel(): string
+    {
+        return Account::DOMAINS[$this->source] ?? $this->source;
+    }
 
     /**
      * @return array<string, string>
