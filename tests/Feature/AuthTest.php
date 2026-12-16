@@ -1479,8 +1479,20 @@ class AuthTest extends TestCase
 
         $this->ssoLogin('talkehr');
 
-        $this->assertSame('Login successful - Please continue with purchasing the package', session('toast'));
+        // First sign-in through the partner creates the account, so it is announced as a sign-up.
+        $this->assertSame('Account created successfully. Welcome to Empower Marketplace! Please continue with purchasing the package', session('toast'));
         $this->assertSame('success', session('toast_type'));
+    }
+
+    public function test_a_returning_talkehr_user_still_sees_login_successful(): void
+    {
+        User::factory()->create(['email' => 'jane@practice.com', 'external_id' => '544109']);
+        $this->fakeEmpowerSsoApi($this->ssoPayload());
+
+        $this->ssoLogin('talkehr');
+
+        $this->assertStringStartsWith('Login successful', (string) session('toast'));
+        $this->assertSame(1, User::where('email', 'jane@practice.com')->count());
     }
 
     public function test_a_talkehr_login_carries_on_to_the_package_being_purchased(): void
@@ -1626,7 +1638,7 @@ class AuthTest extends TestCase
 
         $this->ssoLogin();
 
-        $this->assertSame('Login successful - Please continue with purchasing the package', session('toast'));
+        $this->assertSame('Account created successfully. Welcome to Empower Marketplace! Please continue with purchasing the package', session('toast'));
     }
 
     public function test_a_returning_client_with_orders_gets_the_plain_toast_and_the_portal(): void

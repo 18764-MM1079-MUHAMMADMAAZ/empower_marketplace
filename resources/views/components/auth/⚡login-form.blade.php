@@ -222,7 +222,7 @@ new class extends Component
      * Finishes any sign-in through this form, once the password (or partner sign-in) and, if it's
      * turned on, the two-step code have been checked.
      *
-     * @param  array{label: string, practice: array{id: string, name: ?string}|null, admins?: array}|null  $sso
+     * @param  array{label: string, new?: bool, practice: array{id: string, name: ?string}|null, admins?: array}|null  $sso
      */
     private function signIn(User $user, bool $remember, ?array $sso): void
     {
@@ -270,7 +270,13 @@ new class extends Component
 
         // Survives the redirect: the layout's toast reads this flash on the next page.
         if ($isPurchasing || $sso) {
-            session()->flash('toast', $isPurchasing ? 'Login successful - Please continue with purchasing the package' : 'Login successful');
+            $isNewAccount = (bool) ($sso['new'] ?? false);
+            session()->flash('toast', match (true) {
+                $isNewAccount && $isPurchasing => 'Account created successfully. Welcome to Empower Marketplace! Please continue with purchasing the package',
+                $isNewAccount => 'Account created successfully. Welcome to Empower Marketplace!',
+                $isPurchasing => 'Login successful - Please continue with purchasing the package',
+                default => 'Login successful',
+            });
             session()->flash('toast_type', 'success');
         }
 
@@ -702,6 +708,8 @@ new class extends Component
 
         $sso = [
             'label' => $this->ssoProviderLabel(),
+            // First sign-in through the partner created this account: say so instead of "Login successful".
+            'new' => $user->wasRecentlyCreated,
             'practice' => $chosenId !== null ? ['id' => $chosenId, 'name' => $chosenName] : null,
             // SR-10: the practice's admins on record, only when they belong to the picked practice.
             'admins' => $detailsAvailable ? $result->practiceAdmins : [],
