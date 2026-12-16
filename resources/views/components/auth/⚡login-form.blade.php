@@ -424,7 +424,16 @@ new class extends Component
                 'ssoPassword.required' => 'Enter your password.',
             ]);
         } catch (ValidationException $e) {
-            $this->dispatch('toast', message: $this->ssoProvider === 'carecloud' ? 'Please enter your email and password.' : 'Please enter your username and password.', type: 'error');
+            $carecloud = $this->ssoProvider === 'carecloud';
+            $failed = array_keys($e->validator->failed());
+            $toast = match (true) {
+                // Only an email problem (typed, but not a valid address): say exactly that.
+                $carecloud && $failed === ['ssoUsername'] && $this->ssoUsername !== '' => 'Please enter a valid email address.',
+                $failed === ['ssoPassword'] => 'Please enter your password.',
+                $carecloud && in_array('ssoUsername', $failed, true) && $this->ssoUsername !== '' => 'Please enter a valid email address and your password.',
+                default => $carecloud ? 'Please enter your email and password.' : 'Please enter your username and password.',
+            };
+            $this->dispatch('toast', message: $toast, type: 'error');
 
             throw $e;
         }
@@ -440,7 +449,7 @@ new class extends Component
 
         if (! $result->success) {
             RateLimiter::hit($this->ssoThrottleKey(), self::LOGIN_DECAY_SECONDS);
-            $this->failWith('ssoPassword', $result->declineMessage ?? 'Invalid username or password.');
+            $this->failWith('ssoPassword', $this->ssoProvider === 'carecloud' && ($result->declineMessage ?? 'Invalid username or password.') === 'Invalid username or password.' ? 'Invalid email or password.' : ($result->declineMessage ?? 'Invalid username or password.'));
 
             return;
         }

@@ -1295,7 +1295,37 @@ class AuthTest extends TestCase
             ->set('ssoPassword', 'x')
             ->call('loginViaSso')
             ->assertHasErrors(['ssoUsername'])
+            ->assertDispatched('toast', message: 'Please enter a valid email address.', type: 'error');
+    }
+
+    public function test_carecloud_login_toasts_say_what_is_wrong_and_never_reveal_whether_an_email_exists(): void
+    {
+        $this->enableCarecloud();
+        Http::fake();
+
+        $form = fn () => Livewire::test('auth.login-form')->call('selectSsoProvider', 'carecloud');
+
+        foreach (['test@', 'test.com', 'test@@mail.com', 'abc'] as $bad) {
+            $form()->set('ssoUsername', $bad)->set('ssoPassword', 'x')->call('loginViaSso')
+                ->assertDispatched('toast', message: 'Please enter a valid email address.', type: 'error');
+        }
+
+        $form()->set('ssoUsername', 'a@b.com')->set('ssoPassword', '')->call('loginViaSso')
+            ->assertDispatched('toast', message: 'Please enter your password.', type: 'error');
+        $form()->set('ssoUsername', '')->set('ssoPassword', '')->call('loginViaSso')
             ->assertDispatched('toast', message: 'Please enter your email and password.', type: 'error');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_carecloud_unregistered_email_gets_the_generic_invalid_message(): void
+    {
+        $this->enableCarecloud();
+        Http::fake(['*' => Http::response(['success' => false, 'message' => 'No such user notexist123'], 401)]);
+
+        Livewire::test('auth.login-form')->call('selectSsoProvider', 'carecloud')
+            ->set('ssoUsername', 'notexist123@test.com')->set('ssoPassword', 'x')->call('loginViaSso')
+            ->assertDispatched('toast', message: 'Invalid email or password.', type: 'error');
     }
 
     public function test_a_wrong_carecloud_password_shows_their_message_as_an_error_toast(): void

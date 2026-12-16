@@ -70,7 +70,8 @@ class EmpowerSsoApiClient
                 $response->serverError() => 'The sign-in service is having trouble right now. Please try again shortly.',
                 // talkEHR allows 5 sign-ins a minute (EmpowerSSOAPI rate limit).
                 $response->status() === 429 => 'Too many sign-in attempts right now. Please wait a minute and try again.',
-                default => $json['message'] ?? 'Invalid username or password.',
+                // Never echo the partner's own message: it can reveal whether the account exists.
+                default => 'Invalid username or password.',
             });
         }
 
