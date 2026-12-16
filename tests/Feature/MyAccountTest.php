@@ -159,12 +159,36 @@ class MyAccountTest extends TestCase
 
     public function test_whats_next_collapses_once_every_step_is_marked(): void
     {
-        [$user] = $this->client([], ['dashboard_next_steps' => ['dl', 'share', 'sign', 'review']]);
+        [$user, $order] = $this->client([], ['dashboard_next_steps' => ['dl', 'share', 'sign', 'review']]);
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)->test('account.next-steps')
             ->assertSee('4 of 4 done')
             ->assertSee("You're all set for this year.", false)
+            ->assertDontSee('data-next-steps-pending', false)
             ->assertDontSee('Download sign-off form');
+    }
+
+    public function test_whats_next_does_not_say_all_set_while_documents_are_not_approved(): void
+    {
+        [$user, $order] = $this->client([], ['dashboard_next_steps' => ['dl', 'share', 'sign', 'review']]);
+        GeneratedDocument::factory()->create(['order_id' => $order->id, 'document_type' => DocumentType::HipaaSecurityManual, 'status' => DocumentStatus::Completed]);
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::HipaaPrivacyPolicy, 'is_stale' => true]);
+
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->assertDontSee("You're all set", false)
+            ->assertSee('data-next-steps-pending', false)
+            ->assertSee('1 document is in review – awaiting approval')
+            ->assertSee('1 document is outdated');
+    }
+
+    public function test_whats_next_does_not_say_all_set_when_there_are_no_documents_yet(): void
+    {
+        [$user] = $this->client([], ['dashboard_next_steps' => ['dl', 'share', 'sign', 'review']]);
+
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->assertDontSee("You're all set", false)
+            ->assertSee('Your documents are being prepared');
     }
 
     public function test_the_dashboard_no_longer_has_whats_next(): void

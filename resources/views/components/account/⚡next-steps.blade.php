@@ -71,7 +71,17 @@ $done = $practice?->dashboard_next_steps ?? [];
 $doneCount = collect($steps)->pluck('key')->filter(fn ($k) => in_array($k, $done, true))->count();
 
 $practiceName = $practice?->name ?: 'our practice';
-$readyDocuments = $this->account->documents()->filter->isReady();
+$allDocuments = $this->account->documents();
+$readyDocuments = $allDocuments->filter->isReady();
+// Documents still waiting on something, by reason: outdated vs. not yet approved. "All set" needs none.
+$outdatedDocs = $allDocuments->filter(fn ($d) => $d->is_stale);
+$inReviewDocs = $allDocuments->reject(fn ($d) => $d->is_stale || $d->isReady());
+$docsPending = $outdatedDocs->isNotEmpty() || $inReviewDocs->isNotEmpty() || $readyDocuments->isEmpty();
+$pendingLines = collect([
+    $inReviewDocs->isNotEmpty() ? $inReviewDocs->count().' '.Str::plural('document', $inReviewDocs->count()).' '.($inReviewDocs->count() === 1 ? 'is' : 'are').' in review – awaiting approval' : null,
+    $outdatedDocs->isNotEmpty() ? $outdatedDocs->count().' '.Str::plural('document', $outdatedDocs->count()).' '.($outdatedDocs->count() === 1 ? 'is' : 'are').' outdated – request an update on the Documents tab' : null,
+    $allDocuments->isEmpty() ? 'Your documents are being prepared – nothing to do until they are approved' : null,
+])->filter()->values();
 $docLabels = $readyDocuments->map(fn ($d) => $d->document_type->label())->unique()->values();
 $readyUrls = $readyDocuments->map(fn ($d) => route('documents.download', $d))->values();
 
@@ -116,7 +126,16 @@ $actionBtn = 'flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-x
         <div class="h-full rounded-full bg-[#1f9d6b] transition-all duration-500" style="width: {{ $doneCount / count($steps) * 100 }}%"></div>
     </div>
 
-    @if($doneCount === count($steps))
+    @if($docsPending)
+    <div class="mt-3 rounded-lg border border-[#f3d9a4] bg-[#fff8eb] px-3.5 py-2.5 text-sm text-[#5c3a00]" data-next-steps-pending>
+        <p class="font-semibold">Not finished yet – your documents are not all approved.</p>
+        <ul class="mt-1 list-disc pl-5 text-[13px]">
+            @foreach($pendingLines as $line)<li>{{ $line }}</li>@endforeach
+        </ul>
+    </div>
+    @endif
+
+    @if($doneCount === count($steps) && ! $docsPending)
     <p class="flex items-center gap-2 text-sm text-[#135f41] mt-2.5">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="text-[#1f9d6b] flex-shrink-0" aria-hidden="true"><path d="M5 13l4 4 10-10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
         You're all set for this year. We'll remind you before your annual review.
