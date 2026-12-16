@@ -140,4 +140,27 @@ class PackageChangeApprovalTest extends TestCase
 
         $this->assertSame($essentialOrders, Order::where('user_id', $owner->id)->count());
     }
+
+    /** The reported talkEHR flow: Essential enrolled, intake not submitted, then "Select Package" for a higher plan. */
+    public function test_a_talkehr_admin_with_essential_and_an_unsubmitted_intake_is_sent_to_a_change_request_not_a_second_plan(): void
+    {
+        [, , $essential, $advanced, , $owner] = $this->setUpAccount(PaymentStatus::ExternallyBilled);
+        $owner->update(['is_practice_admin' => true]);
+        $essential->intakeSubmission->update(['status' => IntakeSubmissionStatus::Draft, 'submitted_at' => null, 'wizard_screen' => 'b_profile']);
+        $orders = Order::where('user_id', $owner->id)->count();
+
+        // The partner checkout itself refuses to add the plan beside the existing one.
+        Livewire::actingAs($owner)->test('portal')
+            ->set('selectedPackageId', $advanced->id)
+            ->call('continuePartnerCheckout')
+            ->assertRedirect();
+
+        $this->assertSame($orders, Order::where('user_id', $owner->id)->count());
+        $this->assertSame(['essential'], $owner->fresh()->livePackageSlugs());
+
+        // Arriving from the pricing page's Select Package: straight to the request form, preselected.
+        // (Last, because the query string sticks to every component mounted after it in this test.)
+        Livewire::actingAs($owner)->withQueryParams(['package' => 'advanced'])->test('portal')
+            ->assertRedirect(route('account', ['change' => 1, 'package' => 'advanced']).'#plan');
+    }
 }
