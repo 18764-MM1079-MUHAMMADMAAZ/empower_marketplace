@@ -584,6 +584,31 @@ class PracticeIntakeWizardTest extends TestCase
         }
     }
 
+    public function test_screens_left_with_skip_for_now_do_not_count_as_done_in_the_section_menu(): void
+    {
+        $component = $this->documentsScreen('professional');
+
+        // The first two Your team screens were completed with a normal Continue...
+        IntakeSubmission::first()->update(['wizard_reached_screens' => ['documents', 't_practice', 't_officers', 't_it']]);
+        $component->set('screen', 't_it');
+
+        // ...then "Skip for now" on the next three.
+        $component->call('continueFromIt', true)->call('continueFromHotline', true)->call('continueFromLeadership', true);
+
+        $this->assertSame(['t_it', 't_hotline', 't_leadership'], IntakeSubmission::first()->wizard_skipped_screens);
+        $chapter = collect($component->instance()->chapters)->firstWhere('key', 'team');
+        $this->assertSame(5, $chapter['total']);
+        $this->assertSame(3, $chapter['skipped']);
+        $this->assertSame(2, $chapter['done']); // 2/5, not 5/5
+
+        // Coming back and finishing a skipped screen properly counts it again.
+        $before = $chapter['done'];
+        $component->set('screen', 't_it')->set('itMode', 'vendor')->set('itVendorName', 'Acme IT')->set('itContactPhone', '(212) 555-0144')->set('itContactEmail', 'it@acme.test')
+            ->call('continueFromIt')->assertHasNoErrors();
+        $this->assertSame(['t_hotline', 't_leadership'], IntakeSubmission::first()->wizard_skipped_screens);
+        $this->assertSame($before + 1, collect($component->instance()->chapters)->firstWhere('key', 'team')['done']);
+    }
+
     public function test_a_row_upload_for_a_row_this_package_does_not_have_is_ignored(): void
     {
         $this->documentsScreen()

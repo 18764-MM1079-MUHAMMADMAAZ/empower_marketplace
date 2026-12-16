@@ -168,7 +168,8 @@ class Order extends Model
             return 100;
         }
 
-        $reached = $submission->wizard_reached_screens ?? ['documents'];
+        // Screens skipped with "Skip for now" are not progress.
+        $reached = array_values(array_diff($submission->wizard_reached_screens ?? ['documents'], $submission->wizard_skipped_screens ?? []));
         $basicsScreens = ['b_profile', 'b_providers', 'b_address', 'b_logo'];
         $teamScreens = ['t_practice', 't_officers', 't_it', 't_hotline', 't_leadership'];
 

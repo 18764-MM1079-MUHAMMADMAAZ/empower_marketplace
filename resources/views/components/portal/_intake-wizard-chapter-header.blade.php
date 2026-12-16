@@ -97,7 +97,7 @@
             @disabled(! $isChReached)
             class="flex items-center justify-between gap-2.5 w-full text-left text-sm px-2.5 py-2 rounded-lg {{ $isChCurrent ? 'bg-[#eaf7fc] font-bold text-[#173045]' : ($isChReached ? 'text-[#173045] hover:bg-[#f2f8fd]' : 'text-[#a7b4c2] cursor-not-allowed') }}">
             <span>{{ $chapter['label'] }}</span>
-            <span class="text-xs text-[#5d6e7f] whitespace-nowrap">{{ $chapter['done'] === $chapter['total'] ? '✓ ' : '' }}{{ $chapter['done'] }}/{{ $chapter['total'] }}</span>
+            <span class="text-xs text-[#5d6e7f] whitespace-nowrap">@if(! empty($chapter['skipped']))<span class="mr-1.5 font-semibold text-[#b7791f]" data-chapter-skipped="{{ $chapter['key'] }}">{{ $chapter['skipped'] }} skipped</span>@endif{{ $chapter['done'] === $chapter['total'] ? '✓ ' : '' }}{{ $chapter['done'] }}/{{ $chapter['total'] }}</span>
         </button>
         @endforeach
         <button type="button" wire:click="viewWhatYouNeed" x-on:click="sectionsOpen = false"

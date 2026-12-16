@@ -1274,15 +1274,19 @@ new class extends Component
     #[Computed]
     public function chapters(): array
     {
-        $screenDone = fn (string $key) => in_array($key, $this->reachedScreens, true) && $this->screen !== $key ? 1 : 0;
+        // A screen counts once it was moved past, but not when it was moved past with "Skip for now".
+        $skipped = $this->skippedScreens;
+        $screenDone = fn (string $key) => in_array($key, $this->reachedScreens, true) && $this->screen !== $key && ! in_array($key, $skipped, true) ? 1 : 0;
+        $screenSkipped = fn (array $keys) => count(array_filter($keys, fn (string $k) => in_array($k, $skipped, true) && in_array($k, $this->reachedScreens, true) && $this->screen !== $k));
 
         $chapters = [
-            ['key' => 'documents', 'label' => 'Your documents', 'total' => 1, 'done' => $screenDone('documents')],
+            ['key' => 'documents', 'label' => 'Your documents', 'total' => 1, 'done' => $screenDone('documents'), 'skipped' => $screenSkipped(['documents'])],
             [
                 'key' => 'basics',
                 'label' => 'Practice basics',
                 'total' => count(self::BASICS_SUB_SCREENS),
                 'done' => collect(self::BASICS_SUB_SCREENS)->sum($screenDone),
+                'skipped' => $screenSkipped(self::BASICS_SUB_SCREENS),
             ],
         ];
 
@@ -1295,6 +1299,7 @@ new class extends Component
             'label' => 'Your team',
             'total' => count(self::TEAM_SUB_SCREENS),
             'done' => collect(self::TEAM_SUB_SCREENS)->sum($screenDone),
+            'skipped' => $screenSkipped(self::TEAM_SUB_SCREENS),
         ];
 
         $chapters[] = [
@@ -1361,6 +1366,26 @@ new class extends Component
         }
 
         return $reached;
+    }
+
+    /** Screens the client moved past with "Skip for now" rather than finishing: they stay out of the
+     *  chapter counts until a normal Continue on that screen clears the mark. @return array<int, string> */
+    #[Computed]
+    public function skippedScreens(): array
+    {
+        return $this->currentSubmission->wizard_skipped_screens ?? [];
+    }
+
+    private function recordScreenSkip(string $screen, bool $skipped): void
+    {
+        $submission = $this->currentSubmission;
+        $current = $submission->wizard_skipped_screens ?? [];
+        $next = $skipped ? array_values(array_unique([...$current, $screen])) : array_values(array_diff($current, [$screen]));
+
+        if ($next !== $current) {
+            $submission->update(['wizard_skipped_screens' => $next]);
+            unset($this->currentSubmission, $this->skippedScreens, $this->chapters);
+        }
     }
 
     private function markReached(string $key): void
@@ -1558,6 +1583,7 @@ new class extends Component
         }
 
         $this->screen = 'b_profile';
+        $this->recordScreenSkip('documents', $skipValidation);
         $this->advanceWizardScreen(['documents', 'b_profile'], 'b_profile');
     }
 
@@ -1618,6 +1644,7 @@ new class extends Component
         }
 
         $this->screen = 'b_providers';
+        $this->recordScreenSkip('b_profile', $skipValidation);
         $this->advanceWizardScreen(['b_profile', 'b_providers'], 'b_providers');
     }
 
@@ -1673,6 +1700,7 @@ new class extends Component
         }
 
         $this->screen = 'b_logo';
+        $this->recordScreenSkip('b_address', $skipValidation);
         $this->advanceWizardScreen(['b_address', 'b_logo'], 'b_logo');
     }
 
@@ -1872,6 +1900,7 @@ new class extends Component
         }
 
         $this->screen = 't_officers';
+        $this->recordScreenSkip('t_practice', $skipValidation);
         $this->advanceWizardScreen(['t_practice'], 't_officers');
     }
 
@@ -2129,6 +2158,7 @@ new class extends Component
         }
 
         $this->screen = 't_it';
+        $this->recordScreenSkip('t_officers', $skipValidation);
         $this->advanceWizardScreen(['t_officers'], 't_it');
     }
 
@@ -2178,6 +2208,7 @@ new class extends Component
         }
 
         $this->screen = 't_hotline';
+        $this->recordScreenSkip('t_it', $skipValidation);
         $this->advanceWizardScreen(['t_it'], 't_hotline');
     }
 
@@ -2218,6 +2249,7 @@ new class extends Component
         }
 
         $this->screen = 't_leadership';
+        $this->recordScreenSkip('t_hotline', $skipValidation);
         $this->advanceWizardScreen(['t_hotline'], 't_leadership');
     }
 
@@ -2312,6 +2344,7 @@ new class extends Component
         }
 
         $this->markReached('t_leadership');
+        $this->recordScreenSkip('t_leadership', $skipValidation);
         $this->advanceToNextQuestion();
     }
 

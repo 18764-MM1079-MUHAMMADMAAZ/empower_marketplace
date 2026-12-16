@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'documents_generation_started_at', 'documents_generation_started_by',
     'certified_by_name', 'certified_by_title', 'certified_signature', 'certified_at',
     'wizard_screen', 'wizard_reached_screens', 'wizard_skipped_question_ids', 'wizard_missing_document_categories',
-    'wizard_selected_services', 'wizard_section_gates', 'wizard_skipped_section_ids',
+    'wizard_selected_services', 'wizard_section_gates', 'wizard_skipped_section_ids', 'wizard_skipped_screens',
 ])]
 class IntakeSubmission extends Model
 {
@@ -43,6 +43,7 @@ class IntakeSubmission extends Model
             'wizard_selected_services' => 'array',
             'wizard_section_gates' => 'array',
             'wizard_skipped_section_ids' => 'array',
+            'wizard_skipped_screens' => 'array',
         ];
     }
 
