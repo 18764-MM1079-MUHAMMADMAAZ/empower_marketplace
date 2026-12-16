@@ -417,14 +417,18 @@ class AdminPanelTest extends TestCase
             ->assertSee('Not yet answered');
     }
 
-    public function test_submission_detail_hides_the_answers_section_when_there_are_no_answers(): void
+    public function test_submission_detail_always_shows_the_answers_section_even_with_no_answers(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $submission = $this->makeSubmission();
+        $section = IntakeSection::create(['key' => 'compliance_program', 'label' => 'Compliance program', 'sort_order' => 1]);
+        IntakeQuestion::create(['intake_section_id' => $section->id, 'sort_order' => 1, 'title' => 'Owner & board oversight']);
 
         Livewire::actingAs($admin)
             ->test('admin.submission-detail', ['submission' => $submission])
-            ->assertDontSee('Practice Intake Answers');
+            ->assertSee('Practice Intake Answers')
+            ->assertSee('Compliance program')
+            ->assertSee('0/1');
     }
 
     public function test_admin_can_edit_a_practices_answered_intake_response(): void
@@ -468,8 +472,6 @@ class AdminPanelTest extends TestCase
         $section = IntakeSection::create(['key' => 'compliance_program', 'label' => 'Compliance program', 'sort_order' => 1]);
         $answeredQuestion = IntakeQuestion::create(['intake_section_id' => $section->id, 'sort_order' => 1, 'title' => 'Owner & board oversight']);
         $openQuestion = IntakeQuestion::create(['intake_section_id' => $section->id, 'sort_order' => 2, 'title' => "Management's role"]);
-        // At least one answer in the section is required for the whole panel (and this question
-        // alongside it) to render at all — see intakeAnswersBySection()'s done > 0 filter.
         $submission->intakeAnswers()->create([
             'intake_question_id' => $answeredQuestion->id,
             'response' => 'The board reviews the program every quarter.',

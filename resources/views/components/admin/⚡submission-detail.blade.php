@@ -248,10 +248,6 @@ new class extends Component
     {
         $answersByQuestionId = $this->submission->intakeAnswers->keyBy('intake_question_id');
 
-        if ($answersByQuestionId->isEmpty()) {
-            return collect();
-        }
-
         return IntakeSection::with('questions.policies')->orderBy('sort_order')->get()
             ->map(function (IntakeSection $section) use ($answersByQuestionId) {
                 $questions = $section->questions->map(function (IntakeQuestion $question) use ($answersByQuestionId) {
@@ -279,13 +275,12 @@ new class extends Component
                     'total' => $questions->count(),
                     'questions' => $questions,
                 ];
-            })
-            ->filter(fn (array $section) => $section['done'] > 0);
+            });
     }
 
     /** Opens a question's answer for editing, pre-filled with its current value (or sensible
      *  defaults for a question that was never answered — "Open" questions are still editable
-     *  since the section they belong to already has at least one real answer). */
+     *  since the Practice Intake Answers panel always lists every question). */
     public function startEditingAnswer(int $questionId): void
     {
         $answer = $this->submission->intakeAnswers->firstWhere('intake_question_id', $questionId);
@@ -1342,13 +1337,12 @@ new class extends Component
     </div>
     @endif
 
-    @if($this->intakeAnswersBySection->isNotEmpty())
     <div data-tour="answers" class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
         <h3 class="text-sm font-semibold text-navy mb-1">Practice Intake Answers</h3>
         <p class="text-xs text-empower-muted mb-4">What the practice typed into the intake wizard — this drives the generated manuals' content. Edit an answer below to correct it before documents are (re)generated.</p>
 
         <div class="divide-y divide-empower-border border border-empower-border rounded-xl">
-            @foreach($this->intakeAnswersBySection as $section)
+            @forelse($this->intakeAnswersBySection as $section)
             <div x-data="{ open: {{ $section['questions']->contains('id', $editingAnswerQuestionId) ? 'true' : 'false' }} }">
                 <button type="button" x-on:click="open = !open"
                     class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left cursor-pointer hover:bg-page transition-colors">
@@ -1412,10 +1406,11 @@ new class extends Component
                     @endforeach
                 </div>
             </div>
-            @endforeach
+            @empty
+            <p class="px-4 py-3 text-sm text-empower-muted">No intake questions are set up yet.</p>
+            @endforelse
         </div>
     </div>
-    @endif
 
     <div data-tour="document-review" @if($this->isGenerating) wire:poll.5s="$refresh" @endif
         class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
