@@ -312,6 +312,7 @@
                 </div>
             </div>
 
+            @php $currentPackageSlugs = auth()->check() ? auth()->user()->livePackageSlugs() : []; @endphp
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
 
                 {{-- Essential --}}
@@ -368,9 +369,14 @@
                         @endforeach
                     </ul>
                     @endif
+                    @if(in_array('essential', $currentPackageSlugs, true))
+                    <span data-current-plan="essential" aria-disabled="true"
+                        class="block w-full cursor-not-allowed rounded-full border border-[#1c3457] py-3 text-center text-sm font-semibold text-[#1c3457]">Current Plan</span>
+                    @else
                     <a :href="`{{ auth()->check() ? route('portal', ['package' => 'essential']) : route('register', ['package' => 'essential']) }}&billing_cycle=${cycle}`"
                         class="block w-full rounded-full bg-[#1c3457] py-3 text-center text-sm font-semibold text-white hover:bg-[#162a46] transition-colors">Select
                         Package</a>
+                    @endif
                 </div>
 
                 {{-- Professional --}}
@@ -427,9 +433,14 @@
                         @endforeach
                     </ul>
                     @endif
+                    @if(in_array('professional', $currentPackageSlugs, true))
+                    <span data-current-plan="professional" aria-disabled="true"
+                        class="block w-full cursor-not-allowed rounded-full border border-[#1c3457] py-3 text-center text-sm font-semibold text-[#1c3457]">Current Plan</span>
+                    @else
                     <a :href="`{{ auth()->check() ? route('portal', ['package' => 'professional']) : route('register', ['package' => 'professional']) }}&billing_cycle=${cycle}`"
                         class="block w-full rounded-full bg-[#1c3457] py-3 text-center text-sm font-semibold text-white hover:bg-[#162a46] transition-colors">Select
                         Package</a>
+                    @endif
                 </div>
 
                 {{-- Advanced (Popular) --}}
@@ -490,9 +501,14 @@
                         @endforeach
                     </ul>
                     @endif
+                    @if(in_array('advanced', $currentPackageSlugs, true))
+                    <span data-current-plan="advanced" aria-disabled="true"
+                        class="block w-full cursor-not-allowed rounded-full border border-white/50 py-3 text-center text-sm font-semibold text-white">Current Plan</span>
+                    @else
                     <a :href="`{{ auth()->check() ? route('portal', ['package' => 'advanced']) : route('register', ['package' => 'advanced']) }}&billing_cycle=${cycle}`"
                         class="block w-full rounded-full bg-[#3a9bd5] py-3 text-center text-sm font-semibold text-white hover:bg-[#2b82b8] transition-colors">Select
                         Package</a>
+                    @endif
                 </div>
 
                 {{-- Complete --}}

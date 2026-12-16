@@ -231,6 +231,12 @@ class User extends Authenticatable
         return $this->liveOrders()->isNotEmpty();
     }
 
+    /** Slugs of the packages they are enrolled in right now (the pricing page marks these "Current plan"). @return array<int, string> */
+    public function livePackageSlugs(): array
+    {
+        return $this->liveOrders()->map(fn (Order $order) => $order->package?->slug)->filter()->unique()->values()->all();
+    }
+
     /** Paid (or trialling / partner-billed) orders that haven't been cancelled. @return \Illuminate\Support\Collection<int, Order> */
     private function liveOrders(): Collection
     {

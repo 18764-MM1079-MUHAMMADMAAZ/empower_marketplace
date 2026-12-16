@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Enums\PaymentStatus;
+use App\Models\Order;
 use App\Models\Package;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -14,6 +16,32 @@ class WelcomePageTest extends TestCase
     private function seedActivePackage(): void
     {
         Package::factory()->create(['slug' => 'essential', 'is_active' => true]);
+    }
+
+    public function test_the_pricing_page_marks_the_enrolled_package_as_current_and_not_selectable(): void
+    {
+        $essential = Package::factory()->create(['slug' => 'essential', 'is_active' => true]);
+        Package::factory()->create(['slug' => 'professional', 'is_active' => true]);
+        $user = User::factory()->create();
+        Order::factory()->create([
+            'user_id' => $user->id, 'package_id' => $essential->id,
+            'payment_status' => PaymentStatus::ExternallyBilled,
+        ]);
+
+        $html = $this->actingAs($user)->withoutVite()->get('/')->assertOk()->getContent();
+
+        $this->assertStringContainsString('data-current-plan="essential"', $html);
+        $this->assertStringNotContainsString('data-current-plan="professional"', $html);
+        // The other two cards (Professional, Advanced) keep their Select button; Essential lost its own.
+        $this->assertSame(2, substr_count($html, 'Package</a>'));
+    }
+
+    public function test_the_pricing_page_has_no_current_plan_for_a_guest_or_a_client_without_a_package(): void
+    {
+        $this->seedActivePackage();
+
+        $this->withoutVite()->get('/')->assertDontSee('data-current-plan', false);
+        $this->actingAs(User::factory()->create())->withoutVite()->get('/')->assertDontSee('data-current-plan', false);
     }
 
     public function test_guest_can_see_a_select_package_link_on_the_pricing_page(): void
