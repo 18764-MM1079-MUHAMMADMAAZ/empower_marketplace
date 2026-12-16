@@ -461,6 +461,26 @@ class MyAccountTest extends TestCase
 
     // --- Documents ---
 
+    public function test_outdated_documents_are_counted_only_under_outdated_not_in_review(): void
+    {
+        [$user, $order] = $this->client();
+        // 3 in review, 2 outdated.
+        foreach ([DocumentType::HipaaSecurityManual, DocumentType::HipaaPrivacyPolicy, DocumentType::ComplianceEthicsManual] as $type) {
+            GeneratedDocument::factory()->create(['order_id' => $order->id, 'document_type' => $type, 'status' => DocumentStatus::Completed]);
+        }
+        foreach ([DocumentType::ExclusionsScreeningReport, DocumentType::SecurityRiskAssessment] as $type) {
+            GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => $type, 'is_stale' => true]);
+        }
+        $this->actingAs($user);
+
+        $html = Livewire::test('account.documents')->html();
+
+        $count = fn (string $tile) => preg_match('/data-doc-tile="'.$tile.'".*?<p class="[^"]*">(\\d+)<\\/p>/s', $html, $m) ? (int) $m[1] : -1;
+
+        $this->assertSame(3, $count('in-review'));
+        $this->assertSame(2, $count('outdated'));
+    }
+
     public function test_documents_show_the_tiles_and_approved_in_review_and_reference_rows(): void
     {
         [$user, $order] = $this->client();

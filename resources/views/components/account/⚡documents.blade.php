@@ -79,8 +79,10 @@ $submissions = $account->orders()
     ->map->intakeSubmission
     ->filter(fn ($s) => $s && $s->submitted_at && $s->status !== IntakeSubmissionStatus::Draft)
     ->unique('id');
+// Each document is counted in exactly one bucket, matching the status badge in the table below.
+$outdated = $documents->filter(fn ($d) => $d->is_stale);
 $approved = $documents->filter->isReady();
-$inReview = $documents->reject->isReady();
+$inReview = $documents->reject(fn ($d) => $d->is_stale || $d->isReady());
 $tile = 'flex flex-col gap-2 rounded-xl border p-4';
 $count = 'text-center text-[2rem] font-bold leading-none tracking-tight text-[#0f2a44]';
 $iconBox = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg';
@@ -92,7 +94,7 @@ $downloadBtn = 'inline-flex h-8 items-center rounded-lg border border-[#cbd5e1] 
     <h2 id="h-documents" class="text-lg font-semibold text-[#12304f]">Documents</h2>
     <p class="text-sm text-[#5d6e7f] mt-0.5">Your compliance manuals, reviewed uploads and intake record.</p>
 
-    <ul aria-label="Document status" class="mt-4.5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <ul aria-label="Document status" class="mt-4.5 grid grid-cols-2 lg:grid-cols-5 gap-3">
         <li class="{{ $tile }} border-[#f3d9a4] bg-[#fff8eb]" data-doc-tile="in-review">
             <div class="flex items-center gap-2.5">
                 <span class="{{ $iconBox }} bg-[#fdf0d8] text-[#7a4a00]" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
@@ -100,6 +102,14 @@ $downloadBtn = 'inline-flex h-8 items-center rounded-lg border border-[#cbd5e1] 
             </div>
             <p class="{{ $count }}">{{ $inReview->count() }}</p>
             <p class="text-xs text-[#5c3a00]">{{ $inReview->isEmpty() ? 'Nothing waiting on review' : $inReview->map(fn ($d) => $d->document_type->label())->unique()->implode(', ') }}</p>
+        </li>
+        <li class="{{ $tile }} border-[#f0c9c9] bg-[#fff5f5]" data-doc-tile="outdated">
+            <div class="flex items-center gap-2.5">
+                <span class="{{ $iconBox }} bg-[#fde2e2] text-[#a53b3b]" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg></span>
+                <span class="text-[13px] font-semibold text-[#a53b3b]">Outdated</span>
+            </div>
+            <p class="{{ $count }}">{{ $outdated->count() }}</p>
+            <p class="text-xs text-[#a53b3b]">{{ $outdated->isEmpty() ? 'Nothing out of date' : 'Request an update below' }}</p>
         </li>
         <li class="{{ $tile }} border-[#e3e8ef] bg-white" data-doc-tile="approved">
             <div class="flex items-center gap-2.5">
