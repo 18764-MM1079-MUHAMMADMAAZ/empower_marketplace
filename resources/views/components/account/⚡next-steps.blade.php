@@ -85,6 +85,18 @@ $pendingLines = collect([
 $docLabels = $readyDocuments->map(fn ($d) => $d->document_type->label())->unique()->values();
 $readyUrls = $readyDocuments->map(fn ($d) => route('documents.download', $d))->values();
 
+// The checklist is for documents that exist and are approved. Before that, this section says where the
+// intake stands and what (if anything) the client should do, instead of asking them to download,
+// share and sign off on documents they don't have yet.
+$tasksAvailable = $readyDocuments->isNotEmpty();
+$intakeStatus = $order?->intakeSubmission?->status;
+[$waitTitle, $waitText, $waitAction] = match (true) {
+    $intakeStatus === \App\Enums\IntakeSubmissionStatus::Rejected => ['Changes requested on your intake', 'Your reviewer sent your intake back with notes. Open My Portal to see them and resubmit.', 'Open My Portal'],
+    $intakeStatus === \App\Enums\IntakeSubmissionStatus::Approved => ['Your documents are being prepared', 'Your intake is approved. Our compliance team is finishing your documents – nothing to do until they are approved.', null],
+    in_array($intakeStatus, [\App\Enums\IntakeSubmissionStatus::Submitted, \App\Enums\IntakeSubmissionStatus::Pending, \App\Enums\IntakeSubmissionStatus::UnderReview], true) => ['Your intake is with our compliance team', 'We will email you as soon as your documents are approved. Nothing to do for now.', null],
+    default => ['Complete and submit your practice intake', 'Your compliance documents are prepared once your intake is submitted and reviewed. Finish your intake in My Portal to get started.', 'Continue practice intake'],
+};
+
 $contactName = $practice?->compliance_officer_name ?: $user->name;
 $contactEmail = $practice?->compliance_officer_email ?: $user->email;
 $shareBy = now()->addDays(14);
@@ -117,16 +129,30 @@ $actionBtn = 'flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-x
     <div class="flex justify-between items-start gap-3">
         <div>
             <h2 id="h-next-steps" class="text-lg font-semibold text-[#12304f]">What's next</h2>
-            <p class="text-sm text-[#5d6e7f] mt-0.5">Put your new compliance program to work.</p>
+            <p class="text-sm text-[#5d6e7f] mt-0.5">{{ $tasksAvailable ? 'Put your new compliance program to work.' : 'Where your intake stands and what to do next.' }}</p>
         </div>
+        @if($tasksAvailable)
         <span class="inline-flex items-center rounded-full bg-[#e6f6ef] px-2.5 py-1 text-xs font-bold text-[#1f9d6b] whitespace-nowrap">{{ $doneCount }} of {{ count($steps) }} done</span>
+        @endif
     </div>
 
+    @unless($tasksAvailable)
+    <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dbe4ee] bg-[#f8fafc] px-4 py-3.5" data-next-steps-waiting>
+        <div class="min-w-0">
+            <p class="text-sm font-bold text-[#173045]">{{ $waitTitle }}</p>
+            <p class="mt-0.5 text-xs text-[#5d6e7f]">{{ $waitText }}</p>
+        </div>
+        @if($waitAction)
+        <a href="{{ route('portal') }}" class="{{ $actionBtn }}" data-next-steps-intake-link>{{ $waitAction }}</a>
+        @endif
+    </div>
+    @else
     <div class="h-1.5 rounded-full bg-[#e3eef6] mt-3 mb-1.5 overflow-hidden">
         <div class="h-full rounded-full bg-[#1f9d6b] transition-all duration-500" style="width: {{ $doneCount / count($steps) * 100 }}%"></div>
     </div>
+    @endunless
 
-    @if($docsPending)
+    @if($docsPending && ($tasksAvailable || $allDocuments->isNotEmpty()))
     <div class="mt-3 rounded-lg border border-[#f3d9a4] bg-[#fff8eb] px-3.5 py-2.5 text-sm text-[#5c3a00]" data-next-steps-pending>
         <p class="font-semibold">Not finished yet – your documents are not all approved.</p>
         <ul class="mt-1 list-disc pl-5 text-[13px]">
@@ -135,7 +161,9 @@ $actionBtn = 'flex-shrink-0 rounded border border-[#dbe4ee] px-3.5 py-1.5 text-x
     </div>
     @endif
 
-    @if($doneCount === count($steps) && ! $docsPending)
+    @if(! $tasksAvailable)
+    {{-- Nothing approved yet: the checklist stays out of sight. --}}
+    @elseif($doneCount === count($steps) && ! $docsPending)
     <p class="flex items-center gap-2 text-sm text-[#135f41] mt-2.5">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="text-[#1f9d6b] flex-shrink-0" aria-hidden="true"><path d="M5 13l4 4 10-10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
         You're all set for this year. We'll remind you before your annual review.

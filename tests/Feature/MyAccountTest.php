@@ -123,7 +123,8 @@ class MyAccountTest extends TestCase
 
     public function test_whats_next_shows_after_the_overview_with_zero_of_five_done(): void
     {
-        [$user] = $this->client();
+        [$user, $order] = $this->client();
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
 
         $this->actingAs($user)->withoutVite()->get(route('account'))
             ->assertSeeInOrder(['id="overview"', 'id="next-steps"', 'id="profile"'], false)
@@ -134,7 +135,8 @@ class MyAccountTest extends TestCase
 
     public function test_toggling_a_next_step_marks_it_done_and_back(): void
     {
-        [$user, , $practice] = $this->client();
+        [$user, $order, $practice] = $this->client();
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)->test('account.next-steps')
             ->call('toggleNextStep', 'sign')
@@ -149,7 +151,8 @@ class MyAccountTest extends TestCase
 
     public function test_mark_next_step_done_is_idempotent(): void
     {
-        [$user, , $practice] = $this->client([], ['dashboard_next_steps' => ['dl']]);
+        [$user, $order, $practice] = $this->client([], ['dashboard_next_steps' => ['dl']]);
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)->test('account.next-steps')
             ->call('markNextStepDone', 'dl')
@@ -190,6 +193,45 @@ class MyAccountTest extends TestCase
         Livewire::actingAs($user)->test('account.next-steps')
             ->assertDontSee("You're all set", false)
             ->assertSee('Your documents are being prepared');
+    }
+
+    public function test_whats_next_hides_the_after_approval_tasks_until_a_document_is_approved(): void
+    {
+        // Intake not submitted yet: no checklist, no "0 of 4 done", just the next thing to do.
+        [$user, $order] = $this->client();
+        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::Draft, 'submitted_at' => null]);
+
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->assertSee('data-next-steps-waiting', false)
+            ->assertSee('Complete and submit your practice intake')
+            ->assertSee('Continue practice intake')
+            ->assertDontSee('0 of 4 done')
+            ->assertDontSee('Download your documents')
+            ->assertDontSee('Download all')
+            ->assertDontSee('Copy email')
+            ->assertDontSee('Download sign-off form')
+            ->assertDontSee('Add to calendar');
+
+        // Submitted and waiting on review.
+        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::UnderReview, 'submitted_at' => now()]);
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->assertSee('Your intake is with our compliance team')
+            ->assertDontSee('Continue practice intake')
+            ->assertDontSee('Download all');
+
+        // Sent back.
+        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::Rejected]);
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->assertSee('Changes requested on your intake')
+            ->assertSee('Open My Portal');
+
+        // Once a document is approved the checklist appears.
+        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::Approved]);
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id]);
+        Livewire::actingAs($user)->test('account.next-steps')
+            ->assertDontSee('data-next-steps-waiting', false)
+            ->assertSee('0 of 4 done')
+            ->assertSee('Download all');
     }
 
     public function test_the_dashboard_no_longer_has_whats_next(): void
