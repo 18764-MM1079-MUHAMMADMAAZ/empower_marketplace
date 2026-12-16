@@ -925,17 +925,16 @@ class PortalTest extends TestCase
         $this->assertNull(session('intended_package'));
     }
 
-    public function test_selecting_a_new_package_after_an_existing_purchase_starts_a_fresh_order(): void
+    public function test_selecting_a_different_package_after_an_existing_purchase_goes_to_the_change_request(): void
     {
         $user = User::factory()->create();
         Practice::factory()->locked()->create(['user_id' => $user->id]);
         $this->makeApprovedOrder($user);
         Package::factory()->create(['slug' => 'advanced', 'annual_price' => 2499, 'is_active' => true]);
 
-        $this->withoutVite()->actingAs($user)->get('/portal?package=advanced')
-            ->assertOk()
-            ->assertSee('Payment Details')
-            ->assertDontSee('Your Dashboard');
+        // No second checkout or intake: a client with a package changes it by request.
+        Livewire::withQueryParams(['package' => 'advanced'])->actingAs($user)->test('portal')->assertRedirect(route('account', ['change' => 1, 'package' => 'advanced']).'#plan');
+        $this->assertDatabaseCount('orders', 1);
     }
 
     public function test_selecting_an_already_purchased_package_returns_to_its_existing_order(): void

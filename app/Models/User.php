@@ -225,6 +225,12 @@ class User extends Authenticatable
         return $this->liveOrders()->contains(fn (Order $order) => $order->package !== null && ! $order->package->includesLmsAccess());
     }
 
+    /** Whether they already have a package (a paid, trialling or partner-billed order that isn't cancelled). */
+    public function hasLivePackage(): bool
+    {
+        return $this->liveOrders()->isNotEmpty();
+    }
+
     /** Paid (or trialling / partner-billed) orders that haven't been cancelled. @return \Illuminate\Support\Collection<int, Order> */
     private function liveOrders(): Collection
     {
@@ -254,6 +260,20 @@ class User extends Authenticatable
         }
 
         return $this->practice?->account?->orders()->exists() ?? false;
+    }
+
+    /**
+     * Whether they may ask for a package upgrade or downgrade: only the practice's account admin. A
+     * colleague (no order of their own) never can, and a talkEHR / CareCloud user must be one of the
+     * practice admins the partner reports.
+     */
+    public function canRequestPlanChange(): bool
+    {
+        if ($this->isAdmin() || $this->isPracticeMember()) {
+            return false;
+        }
+
+        return ! in_array($this->practice?->source_system, ['cch', 'talkehr'], true) || $this->is_practice_admin;
     }
 
     /** Why this user can't sign in: deactivated themselves, or their practice's account is suspended

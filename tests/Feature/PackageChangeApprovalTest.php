@@ -1,0 +1,113 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\IntakeSubmissionStatus;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Enums\UserRole;
+use App\Models\IntakeAnswer;
+use App\Models\IntakeQuestion;
+use App\Models\IntakeSection;
+use App\Models\IntakeSubmission;
+use App\Models\IntakeUpload;
+use App\Models\Order;
+use App\Models\Package;
+use App\Models\PlanChangeRequest;
+use App\Models\Practice;
+use App\Models\User;
+use App\Services\PlanChangeRequests;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class PackageChangeApprovalTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function setUpAccount(PaymentStatus $payment = PaymentStatus::Paid): array
+    {
+        $owner = User::factory()->create();
+        $practice = Practice::factory()->create(['user_id' => $owner->id, 'billable_providers_count' => 3, 'source_system' => $payment === PaymentStatus::ExternallyBilled ? 'talkehr' : null]);
+        $essential = Package::factory()->create(['slug' => 'essential', 'name' => 'Essential Compliance', 'annual_price' => 500, 'is_active' => true]);
+        $advanced = Package::factory()->create(['slug' => 'advanced', 'name' => 'Advanced Compliance', 'annual_price' => 1000, 'is_active' => true]);
+        $order = Order::factory()->create([
+            'user_id' => $owner->id, 'package_id' => $essential->id, 'payment_status' => $payment, 'status' => OrderStatus::Approved,
+            'billing_cycle' => 'annual', 'next_bill_date' => now()->addMonths(4), 'card_last_four' => '4242', 'clover_customer_id' => 'cus_1',
+        ]);
+
+        $section = IntakeSection::create(['key' => 's', 'label' => 'Section', 'sort_order' => 1]);
+        $question = IntakeQuestion::create(['intake_section_id' => $section->id, 'sort_order' => 1, 'title' => 'Q1']);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Approved, 'submitted_at' => now()->subWeek(), 'wizard_screen' => 'done']);
+        IntakeAnswer::create(['intake_submission_id' => $submission->id, 'intake_question_id' => $question->id, 'response' => 'We review quarterly.', 'has_documented_process' => true, 'answered_at' => now()]);
+        IntakeUpload::factory()->create(['intake_submission_id' => $submission->id]);
+
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        Notification::fake();
+        Mail::fake();
+        $request = app(PlanChangeRequests::class)->request($practice->account, $essential, $advanced->id, 'annual', 'next', 'Practice request', null, $owner);
+
+        return [$admin, $practice->account, $order, $advanced, $request, $owner];
+    }
+
+    public function test_approving_adds_the_package_as_a_new_order_and_carries_the_data_over(): void
+    {
+        [$admin, $account, $old, $advanced, $request] = $this->setUpAccount();
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $account])
+            ->assertSeeHtml('data-approve-package-change')
+            ->call('approvePackageChange')
+            ->assertSet('modal', '');
+
+        $new = Order::where('package_id', $advanced->id)->firstOrFail();
+        $this->assertSame($old->user_id, $new->user_id);
+        $this->assertSame(OrderStatus::UnderReview, $new->status);
+        $this->assertSame(PaymentStatus::Paid, $new->payment_status);
+        $this->assertEquals(3000, $new->original_price);
+        $this->assertEquals(0, $new->amount_paid);
+        // The subscription carries on under the new order: same card and renewal date, so nothing is charged now.
+        $this->assertSame('4242', $new->card_last_four);
+        $this->assertSame('cus_1', $new->clover_customer_id);
+        $this->assertTrue($new->next_bill_date->isSameDay($old->next_bill_date));
+
+        // The order it replaces is closed.
+        $this->assertSame(OrderStatus::Cancelled, $old->fresh()->status);
+        $this->assertNotNull($old->fresh()->cancelled_at);
+
+        // The client's intake carried over: nothing to fill in again.
+        $copy = $new->intakeSubmission;
+        $this->assertSame(IntakeSubmissionStatus::UnderReview, $copy->status);
+        $this->assertSame('done', $copy->wizard_screen);
+        $this->assertSame('We review quarterly.', $copy->intakeAnswers->first()->response);
+        $this->assertCount(1, $copy->intakeUploads);
+
+        $this->assertSame(PlanChangeRequest::DONE, $request->fresh()->status);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'account.package_change_approved']);
+    }
+
+    public function test_a_partner_clients_new_order_stays_partner_billed(): void
+    {
+        [$admin, $account, , $advanced] = $this->setUpAccount(PaymentStatus::ExternallyBilled);
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $account])->call('approvePackageChange');
+
+        $new = Order::where('package_id', $advanced->id)->firstOrFail();
+        $this->assertSame(PaymentStatus::ExternallyBilled, $new->payment_status);
+        $this->assertStringContainsString('talkEHR', $new->notes);
+    }
+
+    public function test_a_request_that_was_already_handled_cannot_be_approved_twice(): void
+    {
+        [$admin, $account, , $advanced, $request] = $this->setUpAccount();
+        $page = Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $account]);
+
+        $page->call('approvePackageChange');
+        $this->assertSame(1, Order::where('package_id', $advanced->id)->count());
+
+        // The request is done, so there is nothing left to approve and no second order is created.
+        $page->call('approvePackageChange')->assertNotFound();
+        $this->assertSame(1, Order::where('package_id', $advanced->id)->count());
+    }
+}

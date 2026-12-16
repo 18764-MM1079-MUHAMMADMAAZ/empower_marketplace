@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\UserRole;
 use App\Mail\ClientLmsAccessMail;
 use App\Mail\WelcomeCredentialsMail;
 use App\Models\DiscountCode;
@@ -11,6 +12,8 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Models\Practice;
 use App\Models\User;
+use App\Services\PackageChangeOrders;
+use App\Services\PlanChangeRequests;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -122,21 +125,16 @@ class LmsOrderAnnouncementTest extends TestCase
         $this->assertNoLmsCalls();
     }
 
-    public function test_an_essential_client_upgrading_is_told_lms_access_is_now_on_with_the_same_login(): void
+    public function test_an_essential_client_whose_upgrade_is_approved_is_told_lms_access_is_now_on_with_the_same_login(): void
     {
         $user = $this->essentialClient();
         $passwordHash = $user->password;
-        Package::factory()->create(['slug' => 'professional', 'annual_price' => 1299, 'is_active' => true]);
+        $professional = Package::factory()->create(['slug' => 'professional', 'annual_price' => 1299, 'is_active' => true]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $account = $user->practice->account;
+        $request = app(PlanChangeRequests::class)->request($account, $user->orders()->first()->package, $professional->id, 'annual', 'now', 'Practice request', null, $user, false);
 
-        Livewire::actingAs($user)
-            ->withQueryParams(['package' => 'professional'])
-            ->test('portal')
-            ->set('billingAddress1', '7 Clyde Road')
-            ->set('billingCity', 'Somerset')
-            ->set('billingState', 'NJ')
-            ->set('billingZip', '08873')
-            ->call('pay', 'Jane Provider', '4242 4242 4242 4242', '12/27', '123', true)
-            ->assertHasNoErrors();
+        app(PackageChangeOrders::class)->approve($request->refresh(), $admin);
 
         Mail::assertQueued(ClientLmsAccessMail::class, function (ClientLmsAccessMail $mail) {
             $html = $mail->render();

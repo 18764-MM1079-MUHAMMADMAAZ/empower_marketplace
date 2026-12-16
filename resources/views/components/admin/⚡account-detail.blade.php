@@ -19,6 +19,7 @@ use App\Models\Package;
 use App\Models\PaymentLog;
 use App\Models\PlanChangeRequest;
 use App\Services\AccountPlanChange;
+use App\Services\PackageChangeOrders;
 use App\Services\PlanChangeRequests;
 use App\Services\IntakeReminderSender;
 use App\Services\IntakeReview;
@@ -604,6 +605,25 @@ new class extends Component
         $this->dispatch('toast', message: 'Package change requested. The Empower team has been notified.', type: 'success');
     }
 
+    /** Approves the client's package change: a new order for the package, with the client's data carried over. */
+    public function approvePackageChange(PackageChangeOrders $orders): void
+    {
+        $request = $this->packageRequest;
+        abort_unless($request, 404);
+
+        try {
+            $orders->approve($request, auth()->user());
+        } catch (ValidationException $e) {
+            $this->dispatch('toast', message: collect($e->errors())->flatten()->first(), type: 'error');
+
+            return;
+        }
+
+        $this->refreshData();
+        unset($this->packageRequest, $this->accountOrders);
+        $this->dispatch('toast', message: 'Package change approved. A new order was created and the client\'s data was carried over; nothing was charged.', type: 'success');
+    }
+
     public function resolveRequest(string $status, PlanChangeRequests $requests): void
     {
         if ($request = $this->packageRequest) {
@@ -924,7 +944,7 @@ new class extends Component
                 </dl>
                 @if ($req = $this->packageRequest)
                     <div class="banner" style="margin:12px 0 0;background:var(--pri-l);color:var(--pri-t)" role="status"><span><b>Package change requested:</b> {{ $req->from?->name ?? 'No plan' }} → {{ $req->to->name }}, {{ $req->effective === 'next' ? 'on the next billed date' : 'now' }}. {{ $req->reason }}{{ $req->note ? ': '.$req->note : '' }}. Asked by {{ $req->requestedBy?->name ?? 'an admin' }} on {{ $req->created_at->format('M j') }}. Nothing has been charged or changed yet.</span>
-                        @if ($order)<button type="button" class="btn sm pri" wire:click="openPlan(true)">Apply this change</button>@endif<button type="button" class="btn sm" wire:click="resolveRequest('done')" wire:confirm="Mark this package change as done without changing the plan here? Use this only if you already changed the order.">Mark done</button><button type="button" class="btn sm" wire:click="resolveRequest('cancelled')">Cancel request</button></div>
+                        @if ($order)<button type="button" class="btn sm pri" data-approve-package-change wire:click="approvePackageChange" wire:confirm="Approve this change? A new order is created for {{ $req->to->name }} with the client's intake data carried over (they fill in nothing again), the current order is closed, and nothing is charged now.">Approve &amp; create order</button><button type="button" class="btn sm" wire:click="openPlan(true)">Apply to current order</button>@endif<button type="button" class="btn sm" wire:click="resolveRequest('done')" wire:confirm="Mark this package change as done without changing the plan here? Use this only if you already changed the order.">Mark done</button><button type="button" class="btn sm" wire:click="resolveRequest('cancelled')">Cancel request</button></div>
                 @endif
                 @php
                     $schedProviders = $a->practices->max('scheduled_billable_providers');

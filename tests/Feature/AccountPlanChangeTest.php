@@ -110,7 +110,7 @@ class AccountPlanChangeTest extends TestCase
         [$page, $account, $order, $essential, $pro] = $this->setUpPage();
         app(PlanChangeRequests::class)->request($account, $essential, $pro->id, 'annual', 'now', 'Practice request', null, User::factory()->create(['role' => UserRole::Admin]));
 
-        $page->call('$refresh')->assertSee('Apply this change')->call('openPlan', true)->assertSet('pkgTo', (string) $pro->id)->assertSet('reason', 'Practice request')->call('savePlan')->assertHasNoErrors();
+        $page->call('$refresh')->assertSee('Apply to current order')->call('openPlan', true)->assertSet('pkgTo', (string) $pro->id)->assertSet('reason', 'Practice request')->call('savePlan')->assertHasNoErrors();
 
         $this->assertSame($pro->id, $order->fresh()->package_id);
         $this->assertSame(PlanChangeRequest::DONE, PlanChangeRequest::firstOrFail()->status);

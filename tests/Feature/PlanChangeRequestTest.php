@@ -122,15 +122,57 @@ class PlanChangeRequestTest extends TestCase
         $this->assertSame(3, ActivityLog::where('event_type', 'plan.change_requested')->count());
     }
 
-    public function test_partner_billed_clients_change_their_plan_with_the_partner(): void
+    public function test_partner_billed_clients_request_a_package_change_here_too(): void
     {
         [$user] = $this->client(['payment_status' => PaymentStatus::ExternallyBilled], ['source_system' => 'talkehr']);
 
+        $user->update(['is_practice_admin' => true]);
+
+        Livewire::actingAs($user)->test('account.plan')
+            ->assertSeeHtml('data-request-plan-change')
+            ->assertSee('use Request a change above')
+            ->call('startRequest')
+            ->assertSet('requesting', true);
+    }
+
+    public function test_only_the_practice_admin_can_request_a_package_change(): void
+    {
+        // A talkEHR user who is not one of the practice's admins.
+        [$user] = $this->client(['payment_status' => PaymentStatus::ExternallyBilled], ['source_system' => 'talkehr']);
+        $user->update(['is_practice_admin' => false]);
+
         Livewire::actingAs($user)->test('account.plan')
             ->assertDontSeeHtml('data-request-plan-change')
-            ->assertSee('To change your plan, contact talkEHR.')
+            ->assertSee('Only your practice administrator can request a package change.')
             ->call('startRequest')
             ->assertForbidden();
+
+        $user->update(['is_practice_admin' => true]);
+
+        Livewire::actingAs($user->fresh())->test('account.plan')->assertSeeHtml('data-request-plan-change');
+    }
+
+    public function test_a_colleague_cannot_request_a_package_change(): void
+    {
+        [$owner, $order] = $this->client();
+        $colleague = User::factory()->create(['is_practice_admin' => false]);
+        $practice = Practice::factory()->create(['user_id' => $colleague->id, 'account_id' => $owner->practice->account_id]);
+
+        $this->assertTrue($colleague->fresh()->isPracticeMember());
+        $this->assertFalse($colleague->fresh()->canRequestPlanChange());
+        $this->assertTrue($owner->canRequestPlanChange());
+    }
+
+    public function test_the_upgrade_link_opens_the_request_form_with_the_chosen_package(): void
+    {
+        [$user] = $this->client();
+        $other = Package::factory()->create(['slug' => 'advanced', 'name' => 'Advanced Compliance', 'annual_price' => 2499, 'is_active' => true]);
+
+        $this->actingAs($user);
+
+        Livewire::withQueryParams(['change' => 1, 'package' => 'advanced'])->test('account.plan')
+            ->assertSet('requesting', true)
+            ->assertSet('requestedPackage', (string) $other->id);
     }
 
     public function test_admins_apply_the_billing_period_on_the_order_and_the_client_sees_it(): void

@@ -56,8 +56,8 @@ new class extends Component
         $order = $this->order;
 
         return $order !== null
-            && ! $this->account->isPartnerBilled($order)
-            && in_array($this->account->billingState($order), ['active', 'trial', 'past_due'], true);
+            && auth()->user()->canRequestPlanChange()
+            && in_array($this->account->billingState($order), ['active', 'trial', 'past_due', 'partner'], true);
     }
 
     /** The latest request in the last 30 days, shown under the button. */
@@ -87,6 +87,21 @@ new class extends Component
     private function currentCycle(): string
     {
         return ($this->order?->billing_cycle ?? BillingCycle::Annual)->value;
+    }
+
+    /** "Upgrade Your Package" and the pricing page's Select button land here with ?change=1[&package=slug]. */
+    public function mount(): void
+    {
+        if (! request()->boolean('change') || ! $this->canRequest) {
+            return;
+        }
+
+        $this->startRequest();
+        $slug = request()->query('package');
+
+        if (is_string($slug) && ($package = $this->otherPackages->firstWhere('slug', $slug))) {
+            $this->requestedPackage = (string) $package->id;
+        }
     }
 
     public function startRequest(): void
@@ -239,7 +254,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
     @if($requesting)
     <form wire:submit="sendRequest" novalidate data-plan-change-form class="mt-5 rounded-xl border border-[#e3e8ef] bg-[#f8fafc] p-4">
         <h3 class="text-sm font-semibold text-[#173045]">Request a change</h3>
-        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">Tell us what you'd like. The Empower team updates your plan and lets you know. Nothing is charged now; your next renewal reflects the change.</p>
+        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">Tell us what you'd like. The Empower team reviews it and, once approved, adds the new package to your account with the details and answers you've already given, so there's nothing to fill in again. Nothing is charged now; your next billing reflects the change.</p>
         <div class="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-2xl">
             <label class="sm:col-span-2 flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Package
                 <select wire:model="requestedPackage" class="{{ $field }}" data-requested-package>
@@ -289,7 +304,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
     <p class="mt-4.5 flex items-center gap-2 text-[13px] text-[#5d6e7f]" data-plan-billing-note>
         <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
         @if($partnerBilled)
-        Invoices and payments for this plan are managed through your {{ $partner }} Plan. No payment method is stored with Empower. To change your plan, contact {{ $partner }}.
+        Invoices and payments for this plan are managed through your {{ $partner }} Plan. No payment method is stored with Empower. @if($this->canRequest)To change your package, use Request a change above; once approved, your {{ $partner }} invoice follows.@else Only your practice administrator can request a package change.@endif
         @else
         Payments for this plan are charged to your card on file. Receipts, card details and cancellation are on your portal dashboard.
         @endif

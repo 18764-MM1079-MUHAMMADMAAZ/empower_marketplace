@@ -41,7 +41,12 @@ new class extends Component
                 @if(auth()->user()->isAdmin())
                     <a href="{{ route('admin.dashboard') }}" wire:navigate class="block px-4 py-2 text-sm text-empower-text hover:bg-page">Admin Panel</a>
                 @else
+                    {{-- A client who already has a package changes it by request (no second checkout or intake), and only the practice's account admin can. --}}
+                    @if(! auth()->user()->hasLivePackage())
                     <a href="{{ route('home') }}#pricing" class="block px-4 py-2 text-sm text-empower-text hover:bg-page" data-upgrade-package-link>Upgrade Your Package</a>
+                    @elseif(auth()->user()->canRequestPlanChange())
+                    <a href="{{ route('account', ['change' => 1]) }}#plan" class="block px-4 py-2 text-sm text-empower-text hover:bg-page" data-upgrade-package-link>Upgrade Your Package</a>
+                    @endif
                     @if(auth()->user()->isLmsPracticeAdmin())
                     <a href="{{ route('lms.team') }}" class="block px-4 py-2 text-sm text-empower-text hover:bg-page" data-lms-team-link>LMS Practice Team</a>
                     @endif

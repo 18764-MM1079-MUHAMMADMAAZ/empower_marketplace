@@ -1185,6 +1185,21 @@ new class extends Component
                 $existingOrder = $user->orders()->where('package_id', $requestedPackage->id)->latest()->first();
 
                 if (! $existingOrder) {
+                    // A client who already has a package changes it by request: no second checkout or
+                    // intake. An admin approves it and adds the package with their data carried over.
+                    if ($user->hasLivePackage()) {
+                        if (! $user->canRequestPlanChange()) {
+                            session()->flash('toast', 'Only your practice administrator can request a package change.');
+                            session()->flash('toast_type', 'error');
+                        }
+
+                        $this->redirect($user->canRequestPlanChange()
+                            ? route('account', ['change' => 1, 'package' => $requestedPackage->slug]).'#plan'
+                            : route('account'), navigate: true);
+
+                        return;
+                    }
+
                     $this->step = 1;
                     $this->selectedPackageId = $requestedPackage->id;
 
