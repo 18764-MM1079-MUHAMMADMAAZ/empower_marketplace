@@ -58,9 +58,7 @@ new class extends Component
 
 @php
 $user = auth()->user();
-$partner = in_array($user->practice?->source_system, ['cch', 'talkehr'], true)
-    ? ($user->practice->source_system === 'cch' ? 'CareCloud' : 'talkEHR')
-    : null;
+$partner = $user->partnerName();
 $others = $this->devices->where('current', false)->count();
 @endphp
 
@@ -69,7 +67,7 @@ $others = $this->devices->where('current', false)->count();
     <h2 id="h-security" class="text-lg font-semibold text-[#12304f]">Sign-in &amp; Security</h2>
     <p class="text-sm text-[#5d6e7f] mt-0.5">Member since {{ $user->created_at?->format('M j, Y') ?? '—' }}</p>
 
-    @if($user->must_change_password)
+    @if($user->must_change_password && ! $partner)
     <div data-temporary-password role="status" class="mt-4 rounded-xl border border-[#f3d18a] bg-[#fff8e6] px-4 py-3 text-sm text-[#7a5200]">
         <strong class="font-bold">Choose your own password.</strong>
         You're using the temporary password from your welcome email. Enter it as your current password below, then choose a new one.
@@ -80,13 +78,19 @@ $others = $this->devices->where('current', false)->count();
 
     <div class="py-4.5">
         <h4 class="text-sm font-semibold text-[#173045]">Sign-in method</h4>
-        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">{{ $partner ? "Email and password, or {$partner} sign-in" : 'Email and password' }}</p>
+        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">{{ $partner ? "{$partner} sign-in" : 'Email and password' }}</p>
         @if($user->isAdmin())
         <p class="mt-1 text-xs text-[#5d6e7f]">To change your name or email, edit your user in <a href="{{ route('admin.users.edit', $user) }}" class="font-semibold text-[#087fa9] hover:underline" wire:navigate>Admin › Users</a>.</p>
         @endif
     </div>
 
     {{-- Password: the form opens from "Change password" (open straight away for a temporary password). --}}
+    @if($partner)
+    <div class="border-t border-[#eef2f6] py-4.5" data-password-managed-by-partner>
+        <h4 class="text-sm font-semibold text-[#173045]">Password</h4>
+        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">You sign in with your {{ $partner }} account, so your password is managed in {{ $partner }}.</p>
+    </div>
+    @else
     <div class="border-t border-[#eef2f6]" x-data="{ open: @js((bool) $user->must_change_password) }" data-password-row>
         <div class="flex flex-wrap items-center justify-between gap-3 py-4.5">
             <div class="flex-1 min-w-[16rem]">
@@ -101,8 +105,18 @@ $others = $this->devices->where('current', false)->count();
             <livewire:auth.change-password-form />
         </div>
     </div>
+    @endif
 
+    {{-- A partner client's sign-in is the partner's (password and any second step), so Empower offers no
+         two-step verification of its own. One who somehow already has it on keeps the controls to turn it off. --}}
+    @if($partner && ! $user->hasEnabledTwoFactorAuthentication())
+    <div class="border-t border-[#eef2f6] py-4.5" data-two-factor-managed-by-partner>
+        <h4 class="text-sm font-semibold text-[#173045]">Two-step verification</h4>
+        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">Managed in {{ $partner }}, along with your password.</p>
+    </div>
+    @else
     <livewire:account.two-factor />
+    @endif
 
     {{-- Where you're signed in --}}
     <div class="mt-2 pt-6 border-t border-[#e3e8ef]" data-signed-in-devices>

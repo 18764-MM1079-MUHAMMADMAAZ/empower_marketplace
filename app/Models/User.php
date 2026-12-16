@@ -253,6 +253,17 @@ class User extends Authenticatable
         return $this->hasOne(Practice::class);
     }
 
+    /** 'talkEHR' / 'CareCloud' for a client who signs in through that partner, else null. Their
+     *  password is the partner's, so Empower doesn't offer to change it. */
+    public function partnerName(): ?string
+    {
+        return match ($this->practice?->source_system) {
+            'talkehr' => 'talkEHR',
+            'cch' => 'CareCloud',
+            default => null,
+        };
+    }
+
     /**
      * A colleague who joined a practice that is already set up: they have no order of their own, but
      * their account (the practice's partner id, or the Marketplace account they were added to) does.

@@ -892,15 +892,46 @@ class MyAccountTest extends TestCase
 
     public function test_sign_in_and_security_matches_the_v5_layout(): void
     {
-        [$user] = $this->partnerClient();
+        [$user] = $this->client();
         $this->actingAs($user);
 
         Livewire::test('account.security')
             ->assertSee('Member since')
-            ->assertSee('Email and password, or talkEHR sign-in')
+            ->assertSee('Email and password')
             ->assertSeeHtml('data-password-toggle')
             ->assertSee('Change password')
             ->assertSeeHtml("Where you're signed in");
+    }
+
+    public function test_talkehr_and_carecloud_clients_have_no_change_password_option(): void
+    {
+        foreach (['talkehr' => 'talkEHR', 'cch' => 'CareCloud'] as $source => $partner) {
+            [$user, , $practice] = $this->partnerClient();
+            $practice->update(['source_system' => $source]);
+            $user->update(['must_change_password' => true]);
+            $this->actingAs($user);
+
+            Livewire::test('account.security')
+                ->assertSee("{$partner} sign-in")
+                ->assertSeeHtml('data-password-managed-by-partner')
+                ->assertSee("your password is managed in {$partner}")
+                ->assertDontSeeHtml('data-password-toggle')
+                ->assertDontSeeHtml('data-password-row')
+                ->assertDontSee('Change password')
+                ->assertDontSeeHtml('data-temporary-password')
+                ->assertSeeHtml("Where you're signed in");
+
+            // Two-step verification is theirs too: no controls, and no way to turn it on by hand.
+            $this->assertStringNotContainsString('Turn on', Livewire::test('account.security')->html());
+            Livewire::test('account.security')->assertSeeHtml('data-two-factor-managed-by-partner')->assertSee("Managed in {$partner}");
+            Livewire::test('account.two-factor')->call('start', 'enable')->assertForbidden();
+
+            // Even a hand-made request is refused.
+            Livewire::test('auth.change-password-form')
+                ->set('currentPassword', 'whatever')->set('password', 'New-Password-123!')->set('password_confirmation', 'New-Password-123!')
+                ->call('updatePassword')
+                ->assertForbidden();
+        }
     }
 
     // --- Payment receipts (still linked from emails and the portal) ---

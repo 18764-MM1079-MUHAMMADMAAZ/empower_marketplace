@@ -43,6 +43,9 @@ new class extends Component
 
     public function updatePassword(): void
     {
+        // A talkEHR / CareCloud client's password lives with the partner.
+        abort_if(Auth::user()?->partnerName() !== null, 403);
+
         $this->validate();
 
         $user = Auth::user();

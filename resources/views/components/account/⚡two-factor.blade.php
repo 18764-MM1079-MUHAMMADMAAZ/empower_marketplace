@@ -41,6 +41,9 @@ new class extends Component
             return;
         }
 
+        // A talkEHR / CareCloud client's sign-in belongs to the partner: no new two-step setup here.
+        abort_if($action === 'enable' && auth()->user()->partnerName() !== null, 403);
+
         $this->resetErrorBag();
 
         if ($this->passwordRecentlyConfirmed()) {
