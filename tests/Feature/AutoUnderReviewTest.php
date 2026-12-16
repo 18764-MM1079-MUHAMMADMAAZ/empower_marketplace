@@ -70,6 +70,48 @@ class AutoUnderReviewTest extends TestCase
             ->assertHasNoErrors();
     }
 
+    /** Essential reviews the documents the client already has, so "Skip for now" on the documents screen
+     *  must not let it be submitted empty. Other packages don't depend on them. */
+    public function test_an_essential_intake_with_no_documents_cannot_be_submitted(): void
+    {
+        [$user, $order] = $this->clientSubmitting('essential');
+        $order->intakeSubmission->intakeUploads()->delete();
+
+        Livewire::actingAs($user)->test('portal')
+            ->assertSet('step', 3)
+            ->assertSee('Needs documents')
+            ->assertSeeHtml('data-missing-documents')
+            ->assertSeeHtml('disabled')
+            ->set('certifiedByName', 'Jane Provider')->set('certifiedByTitle', 'Owner')->set('certifiedSignature', 'Jane Provider')->set('certifyChecked', true)
+            ->call('finalizeIntake')
+            ->assertHasErrors(['documents']);
+
+        $this->assertSame(IntakeSubmissionStatus::Draft, $order->intakeSubmission->fresh()->status);
+    }
+
+    public function test_an_essential_intake_with_a_document_is_ready_and_can_be_submitted(): void
+    {
+        [$user, $order] = $this->clientSubmitting('essential');
+
+        Livewire::actingAs($user)->test('portal')
+            ->assertDontSee('Needs documents')
+            ->assertDontSeeHtml('data-missing-documents');
+
+        $this->submit($user);
+
+        $this->assertNotSame(IntakeSubmissionStatus::Draft, $order->intakeSubmission->fresh()->status);
+    }
+
+    public function test_a_professional_intake_does_not_need_documents_to_be_submitted(): void
+    {
+        [$user, $order] = $this->clientSubmitting('professional');
+        $order->intakeSubmission->intakeUploads()->delete();
+
+        $this->submit($user);
+
+        $this->assertNotSame(IntakeSubmissionStatus::Draft, $order->intakeSubmission->fresh()->status);
+    }
+
     /** Submitting moves it to Under Review, but AI document generation waits for the admin's
      *  "Generate Documents" click on the submission page. */
     public function test_a_professional_submission_goes_straight_to_under_review_without_generating_documents(): void

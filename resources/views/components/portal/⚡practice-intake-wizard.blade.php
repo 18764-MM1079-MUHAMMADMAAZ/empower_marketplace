@@ -462,6 +462,13 @@ new class extends Component
             ->get();
     }
 
+    /** The Essential package is the one that must have at least one existing document to submit. */
+    #[Computed]
+    public function isEssentialPackage(): bool
+    {
+        return $this->batchOrders->contains(fn ($order) => $order->package?->tier() === \App\Enums\PackageTier::Essential);
+    }
+
     #[Computed]
     public function billingAddressLine(): string
     {
@@ -4950,6 +4957,12 @@ new class extends Component
             </div>
             <h2 class="text-[28px] font-extrabold text-[#0e1b30] mb-1.5">You're through the intake</h2>
             <p class="text-sm text-[#5d6e7f] mb-6">Next, review your answers and documents, then certify and submit.</p>
+            @if($this->isEssentialPackage && $this->existingDocuments->isEmpty())
+            <p class="mb-6 rounded-xl bg-[#fdf3e0] px-3.5 py-2.5 text-xs leading-relaxed text-[#8a5a0f]" data-missing-documents>
+                You haven&rsquo;t uploaded any documents yet. Your package reviews the documents you already have, so you&rsquo;ll need to upload at least one before you can submit.
+                <button type="button" wire:click="jumpToScreen('documents')" class="font-bold underline hover:no-underline">Go to Your documents</button>
+            </p>
+            @endif
 
             <button type="button" wire:click="continueToConfirm" wire:target="continueToConfirm"
                 wire:loading.attr="disabled"

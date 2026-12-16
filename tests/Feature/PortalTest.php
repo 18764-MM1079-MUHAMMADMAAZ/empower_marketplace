@@ -2831,11 +2831,13 @@ class PortalTest extends TestCase
             'payment_status' => PaymentStatus::SimulatedPaid,
             'status' => OrderStatus::Paid,
         ]);
-        IntakeSubmission::factory()->create([
+        $submission = IntakeSubmission::factory()->create([
             'order_id' => $order->id,
             'status' => IntakeSubmissionStatus::Draft,
             'wizard_screen' => 'done',
         ]);
+        // Essential can't be submitted without at least one document of its own.
+        IntakeUpload::factory()->create(['intake_submission_id' => $submission->id, 'upload_type' => IntakeUploadType::ClientDocumentForReview]);
 
         Livewire::actingAs($user)
             ->test('portal')

@@ -810,6 +810,24 @@ new class extends Component
         return compact('answered', 'policyDefault', 'open');
     }
 
+    /**
+     * The Essential package reviews and updates the practice's own documents, so it can't go to review
+     * without at least one of them: "Skip for now" on the documents screen lets the client carry on with
+     * the intake, but not submit it empty.
+     */
+    #[Computed]
+    public function missingRequiredDocuments(): bool
+    {
+        $submission = $this->primarySubmission;
+
+        // Essential only: the other packages don't depend on the documents the client already has.
+        if (! $submission || ! $this->batchOrders->contains(fn (Order $o) => $o->package?->tier() === \App\Enums\PackageTier::Essential)) {
+            return false;
+        }
+
+        return ! $submission->intakeUploads()->where('upload_type', IntakeUploadType::ClientDocumentForReview)->exists();
+    }
+
     private function intakeSubmissionStatusLabel(?IntakeSubmissionStatus $status): string
     {
         return match ($status) {
@@ -2937,6 +2955,12 @@ new class extends Component
             return;
         }
 
+        if ($this->missingRequiredDocuments) {
+            $this->addError('documents', 'Please upload at least one existing document before submitting – your package reviews and updates the documents you already have.');
+
+            return;
+        }
+
         $this->applyPartnerCertifier();
 
         $this->validate([
@@ -4421,8 +4445,12 @@ $progressPct = match (true) {
             </div>
             <div class="rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-4 py-3">
                 <p class="text-[10px] font-extrabold uppercase tracking-wide text-[#8592a1] mb-1">Status</p>
+                @if(! $isSubmitted && $this->missingRequiredDocuments)
+                <p class="text-base font-bold text-[#a3690f]" data-intake-status="needs-documents">Needs documents</p>
+                @else
                 <p class="text-base font-bold text-[#173045]">{{
                     $this->intakeSubmissionStatusLabel($primarySub?->status) }}</p>
+                @endif
             </div>
             @endif
         </div>
@@ -4708,6 +4736,13 @@ $progressPct = match (true) {
             </label>
             @error('certifyChecked') <p class="mb-3 text-xs text-red-600">{{ $message }}</p> @enderror
             @error('payment') <p class="mb-3 text-xs text-red-600">{{ $message }}</p> @enderror
+            @if(! $isSubmitted && $this->missingRequiredDocuments)
+            <div class="mb-3 rounded-xl bg-[#fdf3e0] px-3.5 py-2.5 text-xs leading-relaxed text-[#8a5a0f]" data-missing-documents>
+                Upload at least one existing document to submit for review. Your package reviews and updates the documents you already have.
+                <button type="button" wire:click="goToStep(2)" class="font-bold underline hover:no-underline">Back to your documents</button>
+            </div>
+            @endif
+            @error('documents') <p class="mb-3 text-xs text-red-600" data-documents-error>{{ $message }}</p> @enderror
 
             <div class="flex justify-between mt-3">
                 <button wire:click="goToStep(2)" wire:target="goToStep(2)" wire:loading.attr="disabled"
@@ -4727,8 +4762,9 @@ $progressPct = match (true) {
                 </button>
                 @else
                 <button wire:click="finalizeIntake" wire:target="finalizeIntake" wire:loading.attr="disabled"
-                    wire:loading.class="opacity-70 cursor-not-allowed"
-                    class="inline-flex items-center gap-1 rounded bg-[#12304f] px-5 py-2 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors">
+                    wire:loading.class="opacity-70 cursor-not-allowed" @disabled($this->missingRequiredDocuments)
+                    @if($this->missingRequiredDocuments) title="Upload at least one existing document first" @endif
+                    class="inline-flex items-center gap-1 rounded bg-[#12304f] px-5 py-2 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
                     <span wire:loading.remove wire:target="finalizeIntake">Submit for Review &rarr;</span>
                     <span wire:loading.inline-flex wire:target="finalizeIntake"
                         class="inline-flex items-center gap-1.5">

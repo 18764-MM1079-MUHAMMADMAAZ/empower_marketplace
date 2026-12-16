@@ -1205,13 +1205,15 @@ class AdminPanelTest extends TestCase
         Practice::factory()->locked()->create(['user_id' => $user->id]);
         $package = Package::factory()->create();
         $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id]);
-        IntakeSubmission::factory()->create([
+        $submission = IntakeSubmission::factory()->create([
             'order_id' => $order->id,
             'status' => IntakeSubmissionStatus::Rejected,
             'reviewer_notes' => 'Fix the signature.',
             'submitted_at' => now()->subDay(),
             'wizard_screen' => 'done',
         ]);
+
+        IntakeUpload::factory()->create(['intake_submission_id' => $submission->id, 'upload_type' => IntakeUploadType::ClientDocumentForReview]);
 
         Livewire::actingAs($user)
             ->test('portal')
