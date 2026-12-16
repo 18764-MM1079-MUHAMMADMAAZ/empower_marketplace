@@ -457,6 +457,9 @@ class PortalTest extends TestCase
             ->call('continuePartnerCheckout')
             ->assertHasNoErrors()
             ->assertSee('Your subscription is connected')
+            // The linked card names the cycle the way the rest of the portal does ("Annual"/"Monthly"), not "year"/"month".
+            ->assertSee('Annual · 4 billable providers')
+            ->assertDontSee('year · 4 billable providers')
             ->assertDontSee('Payment Details');
 
         $order = Order::where('user_id', $user->id)->firstOrFail();

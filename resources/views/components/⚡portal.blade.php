@@ -3440,7 +3440,7 @@ $progressPct = match (true) {
                     class="flex items-center justify-between gap-3 rounded-xl border border-empower-border bg-[#f8fbfd] p-3 mb-2">
                     <div>
                         <p class="text-sm font-semibold text-[#173045]">{{ $order->package?->name }}</p>
-                        <p class="text-xs text-empower-muted">{{ $order->billing_cycle?->period() }} · {{
+                        <p class="text-xs text-empower-muted">{{ $order->billing_cycle?->label() }} · {{
                             auth()->user()->practice?->billable_providers_count }} billable provider{{
                             auth()->user()->practice?->billable_providers_count === 1 ? '' : 's' }}</p>
                     </div>
