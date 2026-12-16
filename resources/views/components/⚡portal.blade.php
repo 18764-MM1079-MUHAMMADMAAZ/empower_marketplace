@@ -3605,6 +3605,18 @@ $progressPct = match (true) {
         $totalPaidAmount = (float) $this->batchOrders->sum('amount_paid');
         $cardEnding = $firstBatchOrder?->card_last_four;
         $paidProviders = auth()->user()?->practice?->billable_providers_count;
+        // Partner-billed (talkEHR/CCH) orders take no card payment here: the amount is charged on the partner invoice.
+        // An order priced above $0 with nothing collected is never "paid $0": show what is actually due.
+        $notCollected = fn ($o) => $o->payment_status === PaymentStatus::ExternallyBilled
+            || ($o->payment_status !== PaymentStatus::Trialing && (float) $o->amount_paid == 0.0 && (float) $o->original_price > 0);
+        $batchPartnerBilled = $this->batchOrders->isNotEmpty() && $this->batchOrders->every($notCollected);
+        $batchPartnerName = match (auth()->user()?->practice?->source_system) { 'talkehr' => 'talkEHR', 'cch' => 'CCH', default => null };
+        $batchInvoiceTotal = (float) $this->batchOrders->sum(fn ($o) => max(0, (float) $o->original_price - (float) $o->discount_amount));
+        if (! $paidProviders && $firstBatchOrder?->package) {
+            // Not saved on the practice: work it out from what the order was priced at.
+            $unit = (float) ($firstBatchOrder->package->priceForCycle($firstBatchOrder->billing_cycle) ?? 0);
+            $paidProviders = $unit > 0 ? (int) round((float) $firstBatchOrder->original_price / $unit) : null;
+        }
         @endphp
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
             <div
@@ -3621,7 +3633,10 @@ $progressPct = match (true) {
                 @php
                 $orderIsTrial = $order->payment_status === PaymentStatus::Trialing;
                 $orderPrice = (float) $order->original_price;
-                $orderPaid = (float) $order->amount_paid;
+                $orderPartnerBilled = $notCollected($order);
+                $orderPaid = $orderPartnerBilled
+                    ? max(0, $orderPrice - (float) $order->discount_amount)
+                    : (float) $order->amount_paid;
                 @endphp
                 <div class="flex items-center justify-between gap-3 py-2.5 border-b border-[#eef2f6] mb-2">
                     <div>
@@ -3633,7 +3648,7 @@ $progressPct = match (true) {
                     <div class="flex flex-col items-end gap-1">
                         <span
                             class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#d7f3ea] text-[#117a51] text-[0.68rem] font-extrabold tracking-wide uppercase">
-                            {{ $orderIsTrial ? 'Trial' : 'Paid' }}
+                            {{ $orderIsTrial ? 'Trial' : ($orderPartnerBilled ? ($order->finance_processed_at ? 'Paid' : 'Pending') : 'Paid') }}
                         </span>
                         <a href="{{ route('orders.receipt', $order) }}" target="_blank"
                             class="text-xs font-semibold text-[#1a7aad] hover:underline">View Receipt</a>
@@ -3655,7 +3670,7 @@ $progressPct = match (true) {
 
                 <div
                     class="flex items-center justify-between pt-2 {{ !$loop->last ? 'border-b border-[#eef2f6] mb-2 pb-2.5' : '' }}">
-                    <span class="text-sm font-semibold text-[#173045]">{{ $orderIsTrial ? 'Due Today' : 'Paid'
+                    <span class="text-sm font-semibold text-[#173045]">{{ $orderIsTrial ? 'Due Today' : ($orderPartnerBilled ? 'Total charged' : 'Paid')
                         }}</span>
                     <span class="text-lg font-extrabold text-navy">${{ number_format($orderPaid, $orderPaid ==
                         floor($orderPaid) ? 0 : 2) }}</span>
@@ -3677,8 +3692,7 @@ $progressPct = match (true) {
                         <p class="text-xs text-empower-muted mt-0.5 max-w-sm">Physicians and non-physician
                             practitioners billing under your group NPI.</p>
                     </div>
-                    <p class="text-sm font-semibold text-navy flex-shrink-0">{{ $paidProviders }} provider{{
-                        $paidProviders === 1 ? '' : 's' }}</p>
+                    <p class="text-sm font-semibold text-navy flex-shrink-0">{{ $paidProviders ? $paidProviders.' provider'.($paidProviders === 1 ? '' : 's') : '—' }}</p>
                 </div>
             </div>
 
@@ -3696,6 +3710,12 @@ $progressPct = match (true) {
                         Your free trial has started{{ $firstBatchOrder?->paid_at ? ' on
                         '.$firstBatchOrder->paid_at->format('M j, Y') : '' }}{{ $cardEnding ? " (card ending
                         {$cardEnding})" : '' }}.
+                        @elseif($batchPartnerBilled)
+                        @if($batchPartnerName)
+                        No card payment was taken. ${{ number_format($batchInvoiceTotal, $batchInvoiceTotal == floor($batchInvoiceTotal) ? 0 : 2) }} will be charged with your {{ $batchPartnerName }} invoice.
+                        @else
+                        No payment has been collected yet. ${{ number_format($batchInvoiceTotal, $batchInvoiceTotal == floor($batchInvoiceTotal) ? 0 : 2) }} is due for this order.
+                        @endif
                         @else
                         Payment of ${{ number_format($totalPaidAmount, $totalPaidAmount == floor($totalPaidAmount) ?
                         0

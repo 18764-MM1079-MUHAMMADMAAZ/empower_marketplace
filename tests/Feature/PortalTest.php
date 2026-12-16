@@ -414,6 +414,24 @@ class PortalTest extends TestCase
             ->assertSee('Payment Details');
     }
 
+    public function test_step_1_never_says_payment_of_zero_received_for_a_priced_order_with_nothing_collected(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => null, 'billable_providers_count' => 3]);
+        $package = Package::factory()->create(['slug' => 'advanced', 'monthly_price' => 169, 'is_active' => true]);
+        $order = Order::factory()->create([
+            'user_id' => $user->id, 'package_id' => $package->id, 'billing_cycle' => 'monthly',
+            'original_price' => 507, 'amount_paid' => 0, 'discount_amount' => 0, 'status' => OrderStatus::Paid,
+            'payment_status' => PaymentStatus::Paid, 'paid_at' => now(),
+        ]);
+
+        Livewire::actingAs($user)->test('portal')->set('orderIds', [$order->id])->set('step', 1)
+            ->assertDontSee('Payment of $0')
+            ->assertSee('No payment has been collected yet. $507 is due for this order.')
+            ->assertSee('Pending')
+            ->assertSee('3 providers');
+    }
+
     public function test_carecloud_client_can_enroll_without_payment_and_sends_the_order_form(): void
     {
         Mail::fake();
@@ -445,6 +463,7 @@ class PortalTest extends TestCase
         $this->assertSame(PaymentStatus::ExternallyBilled, $order->payment_status);
         $this->assertSame(OrderStatus::Paid, $order->status);
         $this->assertEquals(3996, (float) $order->original_price);
+
         $this->assertEquals(0, (float) $order->amount_paid);
         $this->assertNotNull($order->paid_at);
         $this->assertTrue($order->isPaid());
