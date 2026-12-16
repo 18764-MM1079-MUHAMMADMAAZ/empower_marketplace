@@ -23,7 +23,11 @@ class ReceiptDownloadTest extends TestCase
         $response = $this->withoutVite()->actingAs($user)->get(route('orders.receipt', $order));
 
         $response->assertOk();
-        $response->assertSee('Order Form');
+        $response->assertSee('Receipt');
+        $response->assertDontSeeHtml('uppercase">Order Form</h1>');
+        $response->assertSee('Payment Date: ');
+        $response->assertSee('Created By: '.$user->name);
+        $response->assertDontSee('Created By: Admin');
         $response->assertSee('Essential Compliance');
         $response->assertSee('PAID');
     }
@@ -43,14 +47,22 @@ class ReceiptDownloadTest extends TestCase
             ->assertSee('PENDING')
             ->assertDontSee('SIMULATED')
             ->assertSee('(will be charged with talkEHR invoice)')
-            ->assertSee('$1,500.00');
+            ->assertSee('$1,500.00')
+            // Nothing is paid yet: the amount is due, and the date is the order's, not a payment date.
+            ->assertSee('Amount Due')
+            ->assertDontSee('Total Paid')
+            ->assertDontSee('Payment Date')
+            ->assertSee('Order Date: '.$order->created_at->format('F j, Y'));
 
         $order->update(['finance_processed_at' => now()]);
 
         $this->withoutVite()->actingAs($user)->get(route('orders.receipt', $order))
             ->assertOk()
             ->assertSee('PAID', false)
-            ->assertSee('with talkEHR invoice');
+            ->assertSee('with talkEHR invoice')
+            ->assertSee('Total Paid')
+            ->assertSee('Payment Date: '.now()->format('F j, Y'))
+            ->assertDontSee('Amount Due');
     }
 
     public function test_receipt_falls_back_to_account_name_when_practice_has_no_name_yet(): void

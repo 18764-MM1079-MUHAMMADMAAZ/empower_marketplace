@@ -41,7 +41,8 @@
             onerror="this.style.display='none'">
 
         <div class="mt-4 bg-[#1a9bd7] px-8 py-7 print:rounded-none">
-            <h1 class="text-3xl font-extrabold tracking-wide text-white uppercase">Order Form</h1>
+            @php $summary = $order->receiptSummary($practice); @endphp
+            <h1 class="text-3xl font-extrabold tracking-wide text-white uppercase">Receipt</h1>
 
             <div class="mt-6 flex items-start justify-between">
                 <div>
@@ -50,12 +51,12 @@
                 </div>
                 <div class="text-right text-sm text-white/90 leading-relaxed">
                     <p>Order #: {{ $order->id }}</p>
-                    <p class="mt-1">Payment Date: {{ $order->paid_at?->format('F j, Y') ?? '—' }}</p>
+                    <p class="mt-1" data-receipt-date>{{ $summary['date_label'] }}: {{ $summary['date']?->format('F j, Y') ?? '—' }}</p>
                     @if($order->next_bill_date)
                     <p class="mt-1">Next Renewal: {{ $order->next_bill_date->format('F j, Y') }}</p>
                     @endif
                     <p class="mt-1">Receipt #: {{ str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) }}</p>
-                    <p class="mt-1">Created By: Admin</p>
+                    <p class="mt-1">Created By: {{ $order->user->name }}</p>
                 </div>
             </div>
         </div>
@@ -81,7 +82,6 @@
                 </div>
                 <div class="grid grid-cols-2 gap-x-4 px-4 py-2.5">
                     <span class="text-sm text-gray-600">Payment Status:</span>
-                    @php $summary = $order->receiptSummary($practice); @endphp
                     <span class="text-sm font-bold {{ $summary['tone'] === 'paid' ? 'text-[#0f7a4f]' : 'text-[#b45309]' }}">{{ $summary['status'] }}</span>
                 </div>
             </div>
@@ -111,7 +111,7 @@
                 </tr>
                 @endif
                 <tr>
-                    <td class="py-3 text-base font-bold text-[#12304f]">Total Paid @if($summary['partner']) <span class="text-xs font-normal text-gray-600">(will be charged with {{ $summary['partner'] }} invoice)</span>@endif</td>
+                    <td class="py-3 text-base font-bold text-[#12304f]">{{ $summary['total_label'] }} @if($summary['partner']) <span class="text-xs font-normal text-gray-600">(will be charged with {{ $summary['partner'] }} invoice)</span>@endif</td>
                     <td class="py-3 text-base font-bold text-[#12304f] text-right">${{ number_format($summary['total'], 2) }}</td>
                 </tr>
             </tbody>

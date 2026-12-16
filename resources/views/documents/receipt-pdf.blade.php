@@ -6,10 +6,11 @@
     </tr>
 </table>
 
+@php $summary = $order->receiptSummary($practice); @endphp
 <table width="100%" cellpadding="10" cellspacing="0" style="margin-top: 16px;">
     <tr>
         <td colspan="2" style="background-color: #1a9bd7;">
-            <span style="color: #ffffff; font-size: 22px; font-weight: bold;">ORDER FORM</span>
+            <span style="color: #ffffff; font-size: 22px; font-weight: bold;">RECEIPT</span>
         </td>
     </tr>
     <tr>
@@ -19,12 +20,12 @@
         </td>
         <td width="50%" style="background-color: #1a9bd7; text-align: right; vertical-align: top;">
             <p style="color: #ffffff; font-size: 9px; margin: 0;">Order #: {{ $order->id }}</p>
-            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Payment Date: {{ $order->paid_at?->format('F j, Y') ?? '—' }}</p>
+            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">{{ $summary['date_label'] }}: {{ $summary['date']?->format('F j, Y') ?? '—' }}</p>
             @if($order->next_bill_date)
             <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Next Renewal: {{ $order->next_bill_date->format('F j, Y') }}</p>
             @endif
             <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Receipt #: {{ str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) }}</p>
-            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Created By: Admin</p>
+            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Created By: {{ $order->user->name }}</p>
         </td>
     </tr>
 </table>
@@ -49,7 +50,6 @@
     </tr>
     <tr>
         <td style="font-size: 9px; color: #6b7280;">Payment Status:</td>
-        @php $summary = $order->receiptSummary($practice); @endphp
         <td style="font-size: 9px; color: {{ $summary['tone'] === 'paid' ? '#0f7a4f' : '#b45309' }}; font-weight: bold;">{{ $summary['status'] }}</td>
     </tr>
 </table>
@@ -72,7 +72,7 @@
     </tr>
     @endif
     <tr>
-        <td style="font-size: 11px; font-weight: bold; color: #12304f;">Total Paid @if($summary['partner']) <span style="font-size: 8px; font-weight: normal; color: #4b5563;">(will be charged with {{ $summary['partner'] }} invoice)</span>@endif</td>
+        <td style="font-size: 11px; font-weight: bold; color: #12304f;">{{ $summary['total_label'] }} @if($summary['partner']) <span style="font-size: 8px; font-weight: normal; color: #4b5563;">(will be charged with {{ $summary['partner'] }} invoice)</span>@endif</td>
         <td style="font-size: 11px; font-weight: bold; color: #12304f; text-align: right;">${{ number_format($summary['total'], 2) }}</td>
     </tr>
 </table>

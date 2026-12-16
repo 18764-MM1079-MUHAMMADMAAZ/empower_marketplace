@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
@@ -219,7 +220,10 @@ class Order extends Model
      * nothing here: it is PENDING until finance processes it, then PAID with the partner's invoice, and
      * its total is the real amount "charged with the partner invoice".
      *
-     * @return array{status: string, tone: string, partner: ?string, total: float}
+     * It also says whether anything has actually been paid: only then is there a payment date and a "Total Paid"; until
+     * then the receipt shows the order date and an "Amount Due".
+     *
+     * @return array{status: string, tone: string, partner: ?string, total: float, paid: bool, total_label: string, date_label: string, date: ?Carbon}
      */
     public function receiptSummary(?Practice $practice = null): array
     {
@@ -238,6 +242,7 @@ class Order extends Model
                 'tone' => $processed ? 'paid' : 'pending',
                 'partner' => $partner,
                 'total' => max(0, (float) ($this->original_price ?? $this->amount_paid) - (float) ($this->discount_amount ?? 0)),
+                ...$this->receiptDates($processed, $this->finance_processed_at ?? $this->paid_at),
             ];
         }
 
@@ -248,6 +253,14 @@ class Order extends Model
             default => ['PAID', 'paid'],
         };
 
-        return ['status' => $status, 'tone' => $tone, 'partner' => null, 'total' => (float) $this->amount_paid];
+        return ['status' => $status, 'tone' => $tone, 'partner' => null, 'total' => (float) $this->amount_paid, ...$this->receiptDates($tone === 'paid', $this->paid_at)];
+    }
+
+    /** @return array{paid: bool, total_label: string, date_label: string, date: ?Carbon} */
+    private function receiptDates(bool $paid, ?Carbon $paidOn): array
+    {
+        return $paid
+            ? ['paid' => true, 'total_label' => 'Total Paid', 'date_label' => 'Payment Date', 'date' => $paidOn ?? $this->created_at]
+            : ['paid' => false, 'total_label' => 'Amount Due', 'date_label' => 'Order Date', 'date' => $this->created_at];
     }
 }
