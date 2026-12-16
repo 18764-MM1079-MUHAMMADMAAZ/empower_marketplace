@@ -3022,7 +3022,9 @@ new class extends Component
                     @endphp
                     {{-- Each row: the type and its actions, then (on wide screens, in its own column in
                     front of the row) the files given that type. --}}
-                    <li class="px-4 py-3 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] lg:items-center lg:gap-5"
+                    {{-- The two-column grid is only for rows that have files: an empty second column left the
+                    title and its badge only a third of the row, so a long title wrapped its badge below it. --}}
+                    <li @class(['px-4 py-3', 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] lg:items-center lg:gap-5' => $rowDocuments->isNotEmpty()])
                         wire:key="doc-row-{{ $key }}" data-document-row="{{ $key }}">
                         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                             <span class="text-sm font-semibold text-[#173045]">

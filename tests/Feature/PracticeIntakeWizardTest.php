@@ -567,6 +567,23 @@ class PracticeIntakeWizardTest extends TestCase
         $component->assertSeeHtmlInOrder(['data-document-row="hipaa_privacy"', 'HIPAA Privacy', 'Add another', 'data-row-files="hipaa_privacy"', 'Notice of Privacy Practices.pdf', 'Privacy forms.pdf', 'data-document-row="hipaa_security"']);
     }
 
+    public function test_document_rows_without_files_all_share_the_same_single_column_layout(): void
+    {
+        $component = $this->documentsScreen();
+        foreach (['compliance_ethics', 'hipaa_privacy', 'hipaa_security', 'training_materials'] as $key) {
+            $component->call('toggleDocumentMissing', $key);
+        }
+
+        // With no files, no row reserves a second column, so a long title can't push its badge below it.
+        $html = $component->html();
+        preg_match_all('/<li[^>]*data-document-row="(?!other)[^"]+"/', $html, $rows);
+
+        $this->assertNotEmpty($rows[0]);
+        foreach ($rows[0] as $row) {
+            $this->assertStringNotContainsString('lg:grid', $row);
+        }
+    }
+
     public function test_a_row_upload_for_a_row_this_package_does_not_have_is_ignored(): void
     {
         $this->documentsScreen()
