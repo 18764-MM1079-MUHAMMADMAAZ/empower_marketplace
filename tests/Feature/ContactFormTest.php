@@ -122,6 +122,28 @@ class ContactFormTest extends TestCase
         }
     }
 
+    public function test_decimal_billable_providers_are_rejected_not_silently_truncated(): void
+    {
+        foreach (['2.5', '2.9', '0.5', '1.99'] as $bad) {
+            Livewire::test('contact-dialog')->call('openWith', 'general')
+                ->set('name', 'Jane Doe')->set('email', 'jane@example.com')->set('practiceName', 'Clinic')
+                ->set('billableProviders', $bad)
+                ->call('submit')
+                ->assertHasErrors(['billableProviders'])
+                ->assertSee('Billable providers must be a whole number.');
+        }
+
+        $this->assertDatabaseCount('leads', 0);
+
+        Livewire::test('contact-dialog')->call('openWith', 'general')
+            ->set('name', 'Jane Doe')->set('email', 'jane@example.com')->set('practiceName', 'Clinic')
+            ->set('billableProviders', '4')
+            ->call('submit')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('leads', ['email' => 'jane@example.com', 'billable_providers' => 4]);
+    }
+
     public function test_guests_details_are_left_blank(): void
     {
         Livewire::test('contact-dialog')

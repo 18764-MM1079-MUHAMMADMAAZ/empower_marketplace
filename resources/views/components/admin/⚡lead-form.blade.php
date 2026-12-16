@@ -18,7 +18,8 @@ new class extends Component
 
     public string $practiceName = '';
 
-    public ?int $billableProviders = null;
+    // Not typed ?int: Livewire would silently truncate 2.5 to 2 before validation ever saw it.
+    public string|int|null $billableProviders = null;
 
     public string $topic = '';
 
@@ -77,6 +78,7 @@ new class extends Component
             'packageInterest' => 'nullable|string|max:150',
             'adminNotes' => 'nullable|string|max:2000',
         ], [
+            'billableProviders.integer' => 'Billable providers must be a whole number.',
             'name.regex' => 'Please enter a valid name using letters only.',
             'message.not_regex' => 'Please remove the < and > characters.',
             'practiceName.not_regex' => 'Please remove the < and > characters.',
@@ -89,7 +91,7 @@ new class extends Component
             'phone' => $this->phone ?: null,
             'message' => $this->message ?: null,
             'practice_name' => $this->practiceName ?: null,
-            'billable_providers' => $this->billableProviders,
+            'billable_providers' => filled($this->billableProviders) ? (int) $this->billableProviders : null,
             'topic' => $this->topic ?: null,
             'package_interest' => $this->packageInterest ?: null,
             'admin_notes' => $this->adminNotes ?: null,
@@ -145,7 +147,7 @@ new class extends Component
 
             <div>
                 <label class="block text-sm font-semibold text-[#173a59] mb-1.5">Billable providers</label>
-                <input wire:model="billableProviders" type="number" min="1" max="100000"
+                <input wire:model="billableProviders" type="number" min="1" max="100000" step="1"
                     class="w-full rounded-xl border border-empower-border bg-page px-4 py-2.5 text-sm text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
                 @error('billableProviders') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
