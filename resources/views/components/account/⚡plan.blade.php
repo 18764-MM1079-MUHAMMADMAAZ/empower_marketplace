@@ -224,8 +224,10 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
 
 <section id="plan" data-account-section aria-labelledby="h-plan" x-data="{ payments: false, forms: false }" x-on:keydown.escape.window="payments = false; forms = false"
     class="scroll-mt-32 lg:scroll-mt-24 bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5 sm:p-6">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    {{-- Title and invoice amounts on the left, the buttons at the top right (stacked below on narrower screens),
+         however many invoice pills there are. --}}
+    <div class="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div class="min-w-0">
             <h2 id="h-plan" class="text-lg font-semibold text-[#12304f]">Plan: {{ $title ?: '—' }}</h2>
             @if($providers > 0 || $orders->isNotEmpty())
             <div class="mt-2.5 flex flex-wrap gap-2">
@@ -239,7 +241,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
             </div>
             @endif
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2 xl:shrink-0 xl:justify-end" data-plan-actions>
             @if($this->canRequest && ! $requesting)
             <button type="button" wire:click="startRequest" data-request-plan-change class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Request a change</button>
             @endif
