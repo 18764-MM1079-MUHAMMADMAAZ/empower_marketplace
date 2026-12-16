@@ -921,6 +921,39 @@ class PracticeIntakeWizardTest extends TestCase
             ->assertDontSee('Same as my billing address');
     }
 
+    public function test_a_partner_practices_legal_name_and_first_location_cannot_be_changed_in_the_wizard(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create([
+            'user_id' => $user->id, 'source_system' => 'talkehr', 'name' => 'talkEHR Clinic',
+            'legal_practice_name' => null, 'address' => '7 Clyde Road, Somerset, NJ, 088730004',
+        ]);
+        $order = $this->makeEssentialOrder($user);
+
+        $component = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 't_practice')
+            ->assertSeeHtml('data-partner-locked="legal_practice_name"')
+            ->assertSeeHtml('data-partner-locked="location_1"')
+            ->assertDontSee('+ Add another location')
+            ->call('addLocation')
+            ->assertCount('practiceLocations', 1)
+            ->set('legalPracticeName', 'talkEHR Clinic QA-EDIT')
+            ->set('dbaName', 'QA-DBA')
+            ->set('practiceLocations', ['7 Clyde Road, Somerset, NJ, 088730004 QA-EDIT', 'Second site'])
+            ->set('mainPhone', '(732) 873-5133')
+            ->set('mainEmail', 'office@practice.com')
+            ->call('removeLocation', 0)
+            ->assertSet('practiceLocations.0', '7 Clyde Road, Somerset, NJ, 088730004 QA-EDIT')
+            ->call('continueFromPractice');
+
+        $this->assertDatabaseHas('practices', [
+            'user_id' => $user->id, 'legal_practice_name' => 'talkEHR Clinic',
+        ]);
+        $this->assertSame(['7 Clyde Road, Somerset, NJ, 088730004'], $user->practice->fresh()->practice_locations);
+        $this->assertNull($user->practice->fresh()->dba_name);
+    }
+
     public function test_a_signed_out_visitor_saving_the_profile_is_sent_home_instead_of_hitting_a_database_error(): void
     {
         $user = User::factory()->create();
@@ -978,7 +1011,8 @@ class PracticeIntakeWizardTest extends TestCase
     {
         $user = User::factory()->create();
         Practice::factory()->create([
-            'user_id' => $user->id, 'source_system' => 'talkehr', 'dba_name' => 'My Breeze Clinic', 'phone' => '3453453561', 'main_email' => 'office@clinic.test',
+            'user_id' => $user->id, 'source_system' => 'talkehr', 'name' => 'Breeze Clinic', 'legal_practice_name' => null,
+            'dba_name' => 'My Breeze Clinic', 'phone' => '3453453561', 'main_email' => 'office@clinic.test',
         ]);
         $order = $this->makeEssentialOrder($user);
 
@@ -998,7 +1032,7 @@ class PracticeIntakeWizardTest extends TestCase
 
         $this->assertDatabaseHas('practices', [
             'user_id' => $user->id,
-            'legal_practice_name' => 'Clinic LLC',
+            'legal_practice_name' => 'Breeze Clinic', // locked to the partner's name, not "Clinic LLC"
             'dba_name' => 'My Breeze Clinic',
             'main_phone' => '(345) 345-3561',
             'main_email' => 'office@clinic.test',
@@ -1034,13 +1068,13 @@ class PracticeIntakeWizardTest extends TestCase
             ->call('continueFromPractice')
             ->assertHasNoErrors();
 
-        // Blank at first: the client fills them in.
+        // Phone and email are blank at first: the client fills them in. The DBA is the partner's: never typed here.
         $fill('Typed By Client', '(555) 555-5555', 'typed@clinic.test');
-        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'dba_name' => 'Typed By Client', 'main_phone' => '(555) 555-5555', 'main_email' => 'typed@clinic.test']);
+        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'dba_name' => null, 'main_phone' => '(555) 555-5555', 'main_email' => 'typed@clinic.test']);
 
         // Filled now: a later change is ignored.
         $fill('Second Try', '(777) 777-7777', 'second@clinic.test');
-        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'dba_name' => 'Typed By Client', 'main_phone' => '(555) 555-5555', 'main_email' => 'typed@clinic.test']);
+        $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'dba_name' => null, 'main_phone' => '(555) 555-5555', 'main_email' => 'typed@clinic.test']);
     }
 
     public function test_profile_screen_requires_practice_name_and_specialty(): void

@@ -286,6 +286,9 @@ new class extends Component
         $this->mainPhone = $practice?->main_phone ?: ($fromPartner ? ($practice->phone ?? '') : '');
         $this->mainEmail = $practice?->main_email ?: (auth()->user()?->email ?? '');
         $this->practiceLocations = ($practice?->practice_locations ?: null) ?? [$practice?->address ?: $this->billingAddressLine];
+        if (($partnerAddress = $this->partnerAddress) !== null) {
+            $this->practiceLocations = [$partnerAddress];
+        }
 
         $this->complianceOfficerName = $practice?->compliance_officer_name ?? '';
         $this->complianceOfficerPhone = $practice?->compliance_officer_phone ?? '';
@@ -484,6 +487,25 @@ new class extends Component
         }
 
         return filled($this->practice->address) ? $this->practice->address : (($line = $this->billingAddressLine) !== '' ? $line : null);
+    }
+
+    /** A talkEHR / CareCloud practice's legal name is theirs to set, not the client's: the name the
+     *  partner sent. Null for Marketplace sign-ups or when the partner sent none. */
+    #[Computed]
+    public function partnerLegalName(): ?string
+    {
+        if (! in_array($this->practice?->source_system, ['cch', 'talkehr'], true) || blank($this->practice->name)) {
+            return null;
+        }
+
+        return $this->practice->legal_practice_name ?: $this->practice->name;
+    }
+
+    /** talkEHR / CareCloud practices: the DBA and the location list belong to the partner. */
+    #[Computed]
+    public function isPartnerPractice(): bool
+    {
+        return in_array($this->practice?->source_system, ['cch', 'talkehr'], true);
     }
 
     #[Computed]
@@ -1741,11 +1763,21 @@ new class extends Component
 
     public function addLocation(): void
     {
+        // A partner practice has the one address the partner holds; extra sites are not added here.
+        if ($this->isPartnerPractice && $this->partnerAddress !== null) {
+            return;
+        }
+
         $this->practiceLocations[] = '';
     }
 
     public function removeLocation(int $index): void
     {
+        // The first location is the partner's address, which can't be removed or changed here.
+        if ($this->isPartnerPractice && $this->partnerAddress !== null) {
+            return;
+        }
+
         unset($this->practiceLocations[$index]);
         $this->practiceLocations = array_values($this->practiceLocations) ?: [''];
     }
@@ -1768,6 +1800,16 @@ new class extends Component
         $this->justSaved = false;
 
         // A partner practice's details that already have a value cannot be changed here, even by a tampered request.
+        if ($this->partnerLegalName !== null) {
+            $this->legalPracticeName = $this->partnerLegalName;
+        }
+        if ($this->partnerAddress !== null) {
+            $this->practiceLocations = [$this->partnerAddress];
+        }
+        if ($this->isPartnerPractice) {
+            $this->dbaName = (string) $this->practice->dba_name;
+        }
+
         if ($partnerPractice = $this->practice) {
             if ($partnerPractice->isPartnerLocked('dba_name')) {
                 $this->dbaName = (string) $partnerPractice->dba_name;
@@ -3659,8 +3701,11 @@ new class extends Component
                 <div>
                     <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Legal practice name <span
                             class="text-red-500">*</span></label>
-                    <input wire:model="legalPracticeName" type="text" required maxlength="200"
-                        class="w-full rounded-xl border {{ $errors->has('legalPracticeName') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                    <input wire:model="legalPracticeName" type="text" required maxlength="200" @readonly($this->partnerLegalName !== null)
+                        class="w-full rounded-xl border {{ $errors->has('legalPracticeName') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->partnerLegalName !== null ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                    @if($this->partnerLegalName !== null)
+                    <p class="mt-1 text-xs text-[#5d6e7f]" data-partner-locked="legal_practice_name">From your {{ $this->practice->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }} account. To change it, update it there.</p>
+                    @endif
                     @error('legalPracticeName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
 
@@ -3668,8 +3713,8 @@ new class extends Component
                     <div>
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">DBA <span
                                 class="text-xs font-normal text-[#8592a1]">(if any)</span></label>
-                        <input wire:model="dbaName" type="text" maxlength="255" @readonly($this->practice?->isPartnerLocked('dba_name'))
-                            class="w-full rounded-xl border border-[#dbe4ee] {{ $this->practice?->isPartnerLocked('dba_name') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                        <input wire:model="dbaName" type="text" maxlength="255" @readonly($this->isPartnerPractice)
+                            class="w-full rounded-xl border border-[#dbe4ee] {{ $this->isPartnerPractice ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                     </div>
                     <div>
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Other entities <span
@@ -3712,11 +3757,13 @@ new class extends Component
                     <p class="text-xs text-[#8592a1] mb-2">Legal address first, then each additional site.</p>
                     @foreach($practiceLocations as $i => $location)
                     <div class="flex gap-2 mb-2">
-                        <input wire:model="practiceLocations.{{ $i }}" type="text" maxlength="255"
+                        @php $locationLocked = $i === 0 && $this->partnerAddress !== null; @endphp
+                        <input wire:model="practiceLocations.{{ $i }}" type="text" maxlength="255" @readonly($locationLocked)
+                            @if($locationLocked) data-partner-locked="location_1" @endif
                             placeholder="{{ $i ? 'Location '.($i + 1).' address' : 'Legal / main address' }}"
-                            class="flex-1 rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-4 py-2 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                            class="flex-1 rounded-xl border border-[#dbe4ee] {{ $locationLocked ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                         <button type="button" wire:click="removeLocation({{ $i }})" @disabled(count($practiceLocations)
-                            < 2)
+                            < 2 || $locationLocked)
                             class="flex-shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#dbe4ee] text-[#5d6e7f] hover:bg-[#f4f7fb] transition-colors disabled:opacity-40">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
                                 <path d="M6 18L18 6M6 6l12 12" stroke="currentColor" stroke-width="2"
@@ -3726,8 +3773,12 @@ new class extends Component
                     </div>
                     @endforeach
                     @error('practiceLocations') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    @if($this->isPartnerPractice && $this->partnerAddress !== null)
+                    <p class="text-xs text-[#5d6e7f]" data-partner-locked="locations">Synced from your {{ $this->practice->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }} account. To change your locations, update them there.</p>
+                    @else
                     <button type="button" wire:click="addLocation"
                         class="text-xs font-bold text-[#1a7aad] hover:underline">+ Add another location</button>
+                    @endif
                 </div>
 
                 @if($justSaved)
