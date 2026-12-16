@@ -2091,9 +2091,35 @@ new class extends Component
         }
     }
 
+    /** A client who already has a package can't buy another one beside it: that is a package change,
+     *  requested from My Account and approved by an admin. Server-side twin of the redirect in mount(). */
+    private function refuseSecondPackage(): bool
+    {
+        $user = auth()->user();
+
+        if (! $user || ! $this->selectedPackageId || ! $user->hasLivePackage()
+            || $user->orders()->where('package_id', $this->selectedPackageId)->exists()) {
+            return false;
+        }
+
+        if ($user->canRequestPlanChange()) {
+            $package = Package::find($this->selectedPackageId);
+            $this->dispatch('toast', message: 'You already have a package. To switch, send a package change request.', type: 'error');
+            $this->redirect(route('account', array_filter(['change' => 1, 'package' => $package?->slug])).'#plan', navigate: true);
+        } else {
+            $this->dispatch('toast', message: 'You already have a package. Only your practice administrator can request a package change.', type: 'error');
+        }
+
+        return true;
+    }
+
     public function continuePartnerCheckout(): void
     {
         abort_unless($this->isSsoClient(), 403);
+
+        if ($this->refuseSecondPackage()) {
+            return;
+        }
 
         // A provider count the partner sent is used as sent, whatever this request carries.
         $this->providersLockedByPartner();
@@ -2215,7 +2241,7 @@ new class extends Component
             return;
         }
 
-        if ($this->refuseWhileGated()) {
+        if ($this->refuseWhileGated() || $this->refuseSecondPackage()) {
             return;
         }
 
@@ -2516,7 +2542,7 @@ new class extends Component
             return;
         }
 
-        if ($this->refuseWhileGated()) {
+        if ($this->refuseWhileGated() || $this->refuseSecondPackage()) {
             return;
         }
 

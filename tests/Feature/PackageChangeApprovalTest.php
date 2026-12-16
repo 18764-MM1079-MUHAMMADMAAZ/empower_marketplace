@@ -110,4 +110,34 @@ class PackageChangeApprovalTest extends TestCase
         $page->call('approvePackageChange')->assertNotFound();
         $this->assertSame(1, Order::where('package_id', $advanced->id)->count());
     }
+
+    public function test_approving_replaces_every_live_package_not_just_one(): void
+    {
+        [$admin, $account, $old, $advanced, $request, $owner] = $this->setUpAccount();
+        // The account also holds a second live package: both are replaced, only the new one stays live.
+        $professional = Package::factory()->create(['slug' => 'professional', 'annual_price' => 700, 'is_active' => true]);
+        $second = Order::factory()->create(['user_id' => $owner->id, 'package_id' => $professional->id, 'payment_status' => PaymentStatus::Paid, 'status' => OrderStatus::Approved]);
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $account])->call('approvePackageChange');
+
+        $this->assertSame(OrderStatus::Cancelled, $old->fresh()->status);
+        $this->assertSame(OrderStatus::Cancelled, $second->fresh()->status);
+        $this->assertNotNull($second->fresh()->cancelled_at);
+        $this->assertSame(1, Order::where('user_id', $owner->id)->where('status', '!=', OrderStatus::Cancelled)->whereNull('cancelled_at')->count());
+    }
+
+    public function test_a_subscribed_client_cannot_buy_a_second_package_directly(): void
+    {
+        [, , , $advanced, , $owner] = $this->setUpAccount();
+        $essentialOrders = Order::where('user_id', $owner->id)->count();
+
+        Livewire::actingAs($owner)->test('portal')
+            ->set('selectedPackageId', $advanced->id)
+            ->call('pay', 'Jane Doe', '4242424242424242', '12/34', '123', true)
+            ->assertRedirect()
+            ->call('payFreeTrial', 'Jane Doe', '4242424242424242', '12/34', '123', true)
+            ->assertRedirect();
+
+        $this->assertSame($essentialOrders, Order::where('user_id', $owner->id)->count());
+    }
 }

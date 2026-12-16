@@ -31,11 +31,17 @@ class PackageChangeOrders
     /** The newest live order of the account, which sets its plan and billing. */
     public function currentOrder(PlanChangeRequest $request): ?Order
     {
+        return $this->liveOrders($request)->first();
+    }
+
+    /** Every live order of the account, newest first. A package change replaces all of them. @return \Illuminate\Database\Eloquent\Collection<int, Order> */
+    private function liveOrders(PlanChangeRequest $request)
+    {
         return $request->account->orders()
             ->whereIn('payment_status', Order::PAID_STATUSES)
             ->where('status', '!=', OrderStatus::Cancelled)->whereNull('cancelled_at')
             ->with(['package', 'user.practice', 'intakeSubmission.intakeUploads', 'intakeSubmission.intakeAnswers'])
-            ->latest('orders.id')->first();
+            ->latest('orders.id')->get();
     }
 
     public function approve(PlanChangeRequest $request, User $admin): Order
@@ -56,7 +62,9 @@ class PackageChangeOrders
             throw ValidationException::withMessages(['pkg' => 'This account has no live order to change.']);
         }
 
-        if ($current->package_id === $to->id) {
+        $live = $this->liveOrders($request);
+
+        if ($live->contains('package_id', $to->id)) {
             throw ValidationException::withMessages(['pkg' => 'The account is already on this package.']);
         }
 
@@ -74,7 +82,7 @@ class PackageChangeOrders
         $price = (float) $to->priceForCycle($cycle) * $providers;
         $hadLms = $this->hadLms($current);
 
-        $new = DB::transaction(function () use ($request, $admin, $current, $to, $cycle, $price) {
+        $new = DB::transaction(function () use ($request, $admin, $current, $live, $to, $cycle, $price) {
             $trial = $current->payment_status === PaymentStatus::Trialing;
             $partner = $current->payment_status === PaymentStatus::ExternallyBilled;
             $old = $current->intakeSubmission;
@@ -125,6 +133,16 @@ class PackageChangeOrders
                 'cancelled_at' => now(),
                 'notes' => trim(($current->notes ? $current->notes."\n" : '')."Replaced by order #{$new->id} (package change approved by {$admin->name})."),
             ]);
+
+            // Any other package on the account (e.g. Professional + Advanced) is replaced too, so only
+            // the new base package stays active and nothing keeps billing.
+            foreach ($live->where('id', '!=', $current->id) as $other) {
+                $other->update([
+                    'status' => OrderStatus::Cancelled,
+                    'cancelled_at' => now(),
+                    'notes' => trim(($other->notes ? $other->notes."\n" : '')."Replaced by order #{$new->id} (package change approved by {$admin->name})."),
+                ]);
+            }
 
             $this->requests->resolve($request, PlanChangeRequest::DONE, $admin);
 
