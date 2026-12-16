@@ -91,6 +91,19 @@ class ContactFormTest extends TestCase
             ->assertSet('practiceName', 'Provider Family Medicine');
     }
 
+    public function test_billable_providers_is_prefilled_from_the_account_and_stays_editable(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'billable_providers_count' => 5]);
+
+        Livewire::actingAs($user)
+            ->test('contact-dialog')
+            ->call('openWith', 'general')
+            ->assertSet('billableProviders', 5)
+            ->set('billableProviders', 7)
+            ->assertSet('billableProviders', 7);
+    }
+
     public function test_guests_details_are_left_blank(): void
     {
         Livewire::test('contact-dialog')

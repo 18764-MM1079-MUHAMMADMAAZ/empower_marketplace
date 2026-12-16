@@ -96,9 +96,9 @@ new class extends Component
         $this->submitted = false;
         $this->topic = array_key_exists($topic, self::TOPICS) ? $topic : 'general';
         $this->message = '';
-        $this->billableProviders = 1;
-
         $user = auth()->user();
+        // Pre-fill from the account's saved provider count (still editable); 1 only for guests/unset.
+        $this->billableProviders = max(1, (int) ($user?->practice?->billable_providers_count ?? 1));
         $this->name = $user?->name ?? '';
         $this->email = $user?->email ?? '';
         $this->practiceName = $user?->practice?->name ?? '';
