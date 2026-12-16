@@ -1284,6 +1284,17 @@ class AuthTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'practice.partner_synced']);
     }
 
+    public function test_sso_and_log_in_buttons_have_accessible_names(): void
+    {
+        $this->enableCarecloud();
+
+        Livewire::test('auth.login-form')
+            ->assertSeeHtml('aria-label="Sign in with talkEHR"')
+            ->assertSeeHtml('aria-label="Sign in with CareCloud"')
+            ->call('selectSsoProvider', 'carecloud')
+            ->assertSeeHtml('aria-label="Log In"');
+    }
+
     public function test_the_carecloud_form_asks_for_an_email_and_rejects_a_non_email(): void
     {
         $this->enableCarecloud();

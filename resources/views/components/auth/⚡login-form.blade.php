@@ -774,9 +774,11 @@ new class extends Component
     @php $ssoLogos = ['talkehr' => 'talk-logo.png', 'carecloud' => 'carcloud-logo.png']; @endphp
     <div class="grid {{ count($this->ssoProviders) > 1 ? 'grid-cols-2' : 'grid-cols-1' }} gap-2.5 mb-5">
         @foreach($this->ssoProviders as $provider)
+        @php $ssoName = ['talkehr' => 'talkEHR', 'carecloud' => 'CareCloud'][$provider] ?? ucfirst($provider); @endphp
         <button type="button" wire:click="selectSsoProvider('{{ $provider }}')" wire:key="sso-provider-{{ $provider }}"
+            aria-label="Sign in with {{ $ssoName }}" data-sso-provider="{{ $provider }}"
             class="flex items-center justify-center gap-1.5 rounded-xl border border-[#d4e5f1] bg-white px-3 py-2.5 text-xs font-semibold text-[#173a59] hover:border-[#0b9ed0] hover:bg-[#f4f9fc] transition-colors">
-            <img src="{{ asset('images/'.$ssoLogos[$provider]) }}" alt="" class="flex-shrink-0" style="width: 12rem;">
+            <img src="{{ asset('images/'.$ssoLogos[$provider]) }}" alt="{{ $ssoName }}" class="flex-shrink-0" style="width: 12rem;">
         </button>
         @endforeach
     </div>
@@ -872,7 +874,7 @@ new class extends Component
                 <span>Back</span>
             </button>
 
-            <button type="submit"
+            <button type="submit" aria-label="Log In"
                 class="inline-flex items-center gap-1 rounded bg-[#2299dd] px-5 py-2 text-sm font-bold text-white hover:bg-[#087fa9] transition-colors"
                 wire:loading.attr="disabled" wire:loading.class="opacity-70 cursor-not-allowed">
                 <span wire:loading.remove>Log In &rarr;</span>
@@ -917,7 +919,7 @@ new class extends Component
         </div>
 
         <div class="flex justify-end">
-            <button type="submit"
+            <button type="submit" aria-label="Log In"
                 class="inline-flex items-center gap-1 rounded bg-[#2299dd] px-5 py-2 text-sm font-bold text-white hover:bg-[#087fa9] transition-colors"
                 wire:loading.attr="disabled" wire:loading.class="opacity-70 cursor-not-allowed">
                 <span wire:loading.remove>Log In &rarr;</span>
