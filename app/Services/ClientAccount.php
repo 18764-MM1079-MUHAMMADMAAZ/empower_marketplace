@@ -95,8 +95,17 @@ class ClientAccount
     /** Documents across every order, in a stable order for the documents table. */
     public function documents(): Collection
     {
-        return $this->orders()
-            ->flatMap(fn (Order $order) => $order->generatedDocuments->each->setRelation('order', $order))
+        $documents = $this->orders()
+            ->flatMap(fn (Order $order) => $order->generatedDocuments->each->setRelation('order', $order));
+
+        // A package change cancels the old order and starts a new one with its own set of documents.
+        // Showing both lists every manual twice, so a cancelled order's copy is dropped when a live
+        // order has the same document. A client with only cancelled orders still sees their records.
+        $key = fn (GeneratedDocument $d) => $d->document_type->value.'|'.$d->osha_location_id.'|'.$d->intake_upload_id;
+        $liveKeys = $documents->filter(fn (GeneratedDocument $d) => $d->order->status !== OrderStatus::Cancelled)->map($key)->flip();
+
+        return $documents
+            ->reject(fn (GeneratedDocument $d) => $d->order->status === OrderStatus::Cancelled && $liveKeys->has($key($d)))
             ->sortBy(fn (GeneratedDocument $doc) => [$doc->order_id, $doc->document_type->label(), $doc->id])
             ->values();
     }

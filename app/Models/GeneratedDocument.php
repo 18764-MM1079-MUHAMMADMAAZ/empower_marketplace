@@ -7,6 +7,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use Database\Factories\GeneratedDocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -48,6 +49,19 @@ class GeneratedDocument extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    /**
+     * Documents that a change to the practice's details can actually make outdated: an AI file that
+     * exists and isn't flagged yet. A document nobody has generated yet has nothing to be out of
+     * date, and the manual-upload reports (SRA, Exclusions, Mini Audit) are Empower's own files that
+     * don't print the practice's details, so neither is flagged.
+     */
+    public function scopeFlaggableOnDetailChange(Builder $query): Builder
+    {
+        return $query->where('is_stale', false)
+            ->whereNotIn('document_type', collect(DocumentType::cases())->filter->isManualUploadOnly()->map->value->all())
+            ->where(fn (Builder $q) => $q->whereNotNull('pdf_storage_path')->orWhereNotNull('docx_storage_path'));
     }
 
     public function oshaLocation(): BelongsTo

@@ -60,7 +60,7 @@ class OshaLocation extends Model
             }
 
             $location->generatedDocuments()
-                ->where('is_stale', false)
+                ->flaggableOnDetailChange()
                 ->update(['is_stale' => true, 'stale_reason' => 'osha_location_updated']);
         });
     }

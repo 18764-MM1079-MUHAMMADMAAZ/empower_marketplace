@@ -129,7 +129,7 @@ new class extends Component
         // Only the manuals that print the hotline.
         $documents = GeneratedDocument::whereIn('order_id', $practice->user->orders()->pluck('id'))
             ->whereIn('document_type', collect(DocumentType::cases())->filter->printsHotline()->map->value)
-            ->where('is_stale', false)
+            ->flaggableOnDetailChange()
             ->get();
 
         $documents->each->markStale('hotline_updated');

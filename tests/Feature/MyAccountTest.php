@@ -6,6 +6,7 @@ use App\Enums\CardBrand;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\IntakeSubmissionStatus;
+use App\Enums\OrderStatus;
 use App\Enums\PackageTier;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
@@ -503,6 +504,24 @@ class MyAccountTest extends TestCase
 
         $this->assertSame(3, $count('in-review'));
         $this->assertSame(2, $count('outdated'));
+    }
+
+    public function test_a_replaced_order_does_not_list_its_documents_twice(): void
+    {
+        [$user, $order] = $this->client();
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::ComplianceEthicsManual]);
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::HipaaPrivacyPolicy]);
+        $order->update(['status' => OrderStatus::Cancelled]);
+
+        $replacement = Order::factory()->create(['user_id' => $user->id, 'package_id' => $order->package_id]);
+        GeneratedDocument::factory()->create(['order_id' => $replacement->id, 'document_type' => DocumentType::ComplianceEthicsManual, 'status' => DocumentStatus::Completed]);
+
+        $this->actingAs($user);
+
+        $rows = fn () => substr_count(Livewire::test('account.documents')->html(), 'data-document-row=');
+
+        // Ethics manual: only the live order's copy. Privacy policy has no live twin, so it stays.
+        $this->assertSame(2, $rows());
     }
 
     public function test_documents_show_the_tiles_and_approved_in_review_and_reference_rows(): void

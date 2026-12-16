@@ -202,7 +202,7 @@ class Practice extends Model
             $orderIds = $practice->user->orders()->pluck('id');
 
             GeneratedDocument::whereIn('order_id', $orderIds)
-                ->where('is_stale', false)
+                ->flaggableOnDetailChange()
                 ->update(['is_stale' => true, 'stale_reason' => 'practice_profile_updated']);
         });
     }

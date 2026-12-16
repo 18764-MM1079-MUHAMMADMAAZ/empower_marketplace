@@ -1128,9 +1128,18 @@ new class extends Component
                     default => 'bg-[#eef6fb] text-empower-muted',
                 };
             @endphp
-            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider {{ $badgeClasses }}">
-                {{ str_replace('_', ' ', $submission->status->value) }}
-            </span>
+            @php $outdatedCount = $this->documentsForReview->filter(fn ($d) => $d->is_stale)->count(); @endphp
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider {{ $badgeClasses }}">
+                    {{ str_replace('_', ' ', $submission->status->value) }}
+                </span>
+                {{-- The submission stays approved when a document later goes out of date; say so here. --}}
+                @if($outdatedCount > 0)
+                    <span data-outdated-documents class="inline-flex items-center px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-[#fde2e2] text-[#a53b3b]">
+                        {{ $outdatedCount }} {{ \Illuminate\Support\Str::plural('document', $outdatedCount) }} outdated
+                    </span>
+                @endif
+            </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">

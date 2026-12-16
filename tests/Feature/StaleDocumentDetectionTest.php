@@ -29,6 +29,25 @@ class StaleDocumentDetectionTest extends TestCase
         $this->assertSame('practice_profile_updated', $document->fresh()->stale_reason);
     }
 
+    public function test_only_generated_ai_documents_go_outdated_not_pending_or_manual_ones(): void
+    {
+        $user = User::factory()->create();
+        $practice = Practice::factory()->locked()->create(['user_id' => $user->id]);
+        $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => Package::factory()->create()->id]);
+        $generated = GeneratedDocument::factory()->completed()->create(['order_id' => $order->id, 'document_type' => 'hipaa_privacy_policy']);
+        $notGenerated = GeneratedDocument::factory()->create([
+            'order_id' => $order->id, 'document_type' => 'hipaa_security_manual',
+            'status' => 'pending', 'pdf_storage_path' => null, 'docx_storage_path' => null,
+        ]);
+        $manual = GeneratedDocument::factory()->completed()->create(['order_id' => $order->id, 'document_type' => 'security_risk_assessment']);
+
+        $practice->update(['address' => '999 New Address Ave']);
+
+        $this->assertTrue($generated->fresh()->is_stale);
+        $this->assertFalse($notGenerated->fresh()->is_stale);
+        $this->assertFalse($manual->fresh()->is_stale);
+    }
+
     public function test_editing_an_unlocked_practice_does_not_mark_documents_stale(): void
     {
         $user = User::factory()->create();

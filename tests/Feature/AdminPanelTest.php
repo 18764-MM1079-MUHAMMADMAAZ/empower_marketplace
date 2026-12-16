@@ -180,6 +180,21 @@ class AdminPanelTest extends TestCase
             ->assertDontSee('to review');
     }
 
+    public function test_an_approved_submission_detail_says_how_many_documents_are_outdated(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $submission = $this->makeSubmission(IntakeSubmissionStatus::Approved);
+
+        Livewire::actingAs($admin)->test('admin.submission-detail', ['submission' => $submission])
+            ->assertDontSeeHtml('data-outdated-documents');
+
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $submission->order_id, 'is_stale' => true]);
+
+        Livewire::actingAs($admin)->test('admin.submission-detail', ['submission' => $submission])
+            ->assertSeeHtml('data-outdated-documents')
+            ->assertSee('1 document outdated');
+    }
+
     public function test_submissions_list_flags_a_submission_whose_documents_are_out_of_date(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
