@@ -1843,7 +1843,7 @@ new class extends Component
                     'practiceLocations' => 'required|array|min:1',
                     'practiceLocations.*' => 'nullable|string|max:255',
                 ],
-                ['practiceLocations.required' => 'Add at least one location.', ...$this->contactMessages()],
+                $this->contactMessages(),
             );
 
             $validator->after(function ($validator) {
@@ -2159,7 +2159,7 @@ new class extends Component
                 $rules['itContactEmail'] = 'required|'.self::EMAIL_RULE;
             }
 
-            $this->validate($rules, ['itMode.required' => 'Choose one option.', 'itMode.in' => 'Choose one option.', ...$this->contactMessages()]);
+            $this->validate($rules, $this->contactMessages());
         }
 
         $this->practice?->update([
@@ -2200,7 +2200,7 @@ new class extends Component
                 $rules['hotlineContact'] = 'required|string|max:200';
             }
 
-            $this->validate($rules, ['usesEhcpHotline.required' => 'Choose one option.']);
+            $this->validate($rules);
         }
 
         // The poster count is no longer asked here; any count already saved (or set by an admin
@@ -2742,6 +2742,42 @@ new class extends Component
         }
 
         return $this->livewireUploadErrored($name, $errorsInJson, $isMultiple);
+    }
+
+    /**
+     * Display names for validation messages, so every required field reads "[Field name] is required."
+     * (the wording itself lives in lang/en/validation.php).
+     *
+     * @return array<string, string>
+     */
+    public function validationAttributes(): array
+    {
+        $names = [
+            'practiceName' => 'Practice name',
+            'specialty' => 'Specialty',
+            'practiceAddress' => 'Street address',
+            'legalPracticeName' => 'Legal practice name',
+            'dbaName' => 'DBA',
+            'mainPhone' => 'Main phone',
+            'mainEmail' => 'Main email',
+            'practiceLocations' => 'At least one location',
+            'itMode' => 'IT support option',
+            'itVendorName' => 'IT vendor name',
+            'itContactName' => 'IT contact name',
+            'itContactPhone' => 'IT contact phone',
+            'itContactEmail' => 'IT contact email',
+            'usesEhcpHotline' => 'Hotline option',
+            'hotlineContact' => 'Hotline contact',
+            'boardMode' => 'Oversight option',
+        ];
+
+        foreach (self::OFFICER_PREFIXES as $prefix => $label) {
+            $names["{$prefix}Name"] = "{$label} name";
+            $names["{$prefix}Phone"] = "{$label} phone";
+            $names["{$prefix}Email"] = "{$label} email";
+        }
+
+        return $names;
     }
 
     /**

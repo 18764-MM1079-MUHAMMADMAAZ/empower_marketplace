@@ -969,6 +969,34 @@ class PracticeIntakeWizardTest extends TestCase
             ->assertSeeHtml('Couldn&rsquo;t save');
     }
 
+    public function test_empty_required_fields_all_use_the_same_message_format_inline(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'name' => '', 'source_system' => null]);
+        $order = $this->makeEssentialOrder($user);
+
+        $wizard = fn (string $screen) => Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', $screen);
+
+        // Whitespace-only counts as empty.
+        $wizard('b_profile')->set('practiceName', '   ')->set('specialty', '')->call('continueFromProfile')
+            ->assertHasErrors(['practiceName' => 'required', 'specialty' => 'required'])
+            ->assertSee('Practice name is required.')
+            ->assertSee('Specialty is required.');
+
+        $wizard('t_practice')->set('legalPracticeName', ' ')->set('mainPhone', '')->set('mainEmail', '')->set('practiceLocations', [''])
+            ->call('continueFromPractice')
+            ->assertSee('Legal practice name is required.')
+            ->assertSee('Main phone is required.')
+            ->assertSee('Main email is required.')
+            ->assertDontSee('This field is required')
+            ->assertDontSee('Required');
+
+        $wizard('t_officers')->set('complianceOfficerName', '')->call('continueFromOfficers')
+            ->assertSee('Compliance Officer name is required.');
+    }
+
     public function test_a_signed_out_visitor_saving_the_profile_is_sent_home_instead_of_hitting_a_database_error(): void
     {
         $user = User::factory()->create();

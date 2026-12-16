@@ -27,11 +27,22 @@
         unhook: null,
         init() {
             const mine = (component) => component.el && component.el.contains(this.$el);
-            const stop = window.Livewire?.hook('commit', ({ component, respond, succeed, fail }) => {
+            const stop = window.Livewire?.hook('commit', ({ component, commit, respond, succeed, fail }) => {
                 if (! mine(component)) return;
                 this.saveState = 'saving';
                 respond(() => {});
-                succeed(() => { this.saveState = 'saved'; });
+                succeed(() => {
+                    this.saveState = 'saved';
+                    // After Continue / Save, put the cursor on the first field with an error.
+                    const submitted = (commit?.calls || []).some((c) => /^continueFrom/.test(c.method || ''));
+                    if (! submitted) return;
+                    setTimeout(() => {
+                        const msg = component.el.querySelector('p.text-red-600, p.text-red-500');
+                        const field = msg?.parentElement?.querySelector('input:not([type=hidden]), select, textarea');
+                        field?.focus({ preventScroll: false });
+                        field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    }, 50);
+                });
                 fail(() => { this.saveState = 'error'; });
             });
             const root = this.$root.closest('[wire\\:id]');
