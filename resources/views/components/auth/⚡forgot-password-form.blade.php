@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
@@ -22,13 +23,21 @@ new class extends Component
     {
         $this->validate();
 
-        $status = Password::sendResetLink(['email' => $this->email]);
+        // Throttled per visitor, whatever email is typed, so the limit itself says nothing about accounts.
+        $key = 'forgot-password:'.request()->ip();
 
-        if ($status !== Password::RESET_LINK_SENT) {
-            $this->addError('email', __($status));
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            $this->addError('email', 'Too many attempts. Please wait a minute and try again.');
 
             return;
         }
+
+        RateLimiter::hit($key, 60);
+
+        // The same answer for every email. The account lookup and the email happen after the response,
+        // so neither the message nor the response time shows whether the address has an account.
+        $email = $this->email;
+        defer(fn () => Password::sendResetLink(['email' => $email]));
 
         $this->sent = true;
     }
@@ -40,7 +49,7 @@ new class extends Component
         <div class="text-center py-6">
             <div class="w-14 h-14 rounded-full bg-[#eef8f3] text-[#117a51] inline-flex items-center justify-center text-2xl mb-3 mx-auto">&#10003;</div>
             <h4 class="text-base font-semibold text-[#173a59] mb-1">Check your email</h4>
-            <p class="text-sm text-[#5c778d]">We've sent a password reset link to {{ $email }}.</p>
+            <p class="text-sm text-[#5c778d]">If an account exists for {{ $email }}, you will receive a password reset link shortly.</p>
         </div>
     @else
         <form wire:submit="sendResetLink" novalidate>

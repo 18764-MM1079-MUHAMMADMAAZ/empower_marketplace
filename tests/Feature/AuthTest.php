@@ -556,6 +556,8 @@ class AuthTest extends TestCase
     public function test_forgot_password_sends_reset_link_for_existing_user(): void
     {
         Mail::fake();
+        // The reset email goes out after the response; run it now.
+        $this->withoutDefer();
 
         $user = User::factory()->create();
 
@@ -568,16 +570,33 @@ class AuthTest extends TestCase
         $this->assertDatabaseHas('password_reset_tokens', ['email' => $user->email]);
     }
 
-    public function test_forgot_password_shows_error_for_unknown_email(): void
+    public function test_forgot_password_gives_the_same_answer_for_an_unknown_email(): void
+    {
+        Mail::fake();
+        // The reset email goes out after the response; run it now.
+        $this->withoutDefer();
+        $user = User::factory()->create();
+
+        $known = Livewire::test('auth.forgot-password-form')->set('email', $user->email)->call('sendResetLink');
+        $unknown = Livewire::test('auth.forgot-password-form')->set('email', 'nobody@example.com')->call('sendResetLink');
+
+        // Neither shows an error, and both show the same generic confirmation (no "not found" message).
+        $known->assertHasNoErrors()->assertSet('sent', true)->assertSee('If an account exists for');
+        $unknown->assertHasNoErrors()->assertSet('sent', true)->assertSee('If an account exists for')->assertDontSee("couldn't find");
+
+        Mail::assertSent(ResetPasswordMail::class, 1);
+        Mail::assertNotSent(ResetPasswordMail::class, fn ($mail) => $mail->hasTo('nobody@example.com'));
+    }
+
+    public function test_forgot_password_is_rate_limited_per_visitor(): void
     {
         Mail::fake();
 
-        Livewire::test('auth.forgot-password-form')
-            ->set('email', 'nobody@example.com')
-            ->call('sendResetLink')
-            ->assertHasErrors(['email']);
+        foreach (range(1, 5) as $i) {
+            Livewire::test('auth.forgot-password-form')->set('email', "user{$i}@example.com")->call('sendResetLink')->assertHasNoErrors();
+        }
 
-        Mail::assertNotSent(ResetPasswordMail::class);
+        Livewire::test('auth.forgot-password-form')->set('email', 'another@example.com')->call('sendResetLink')->assertHasErrors(['email']);
     }
 
     public function test_reset_password_page_renders(): void
