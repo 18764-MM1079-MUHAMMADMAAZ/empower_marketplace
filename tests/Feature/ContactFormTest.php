@@ -104,6 +104,24 @@ class ContactFormTest extends TestCase
             ->assertSet('billableProviders', 7);
     }
 
+    public function test_practice_name_rejects_special_characters_only_but_accepts_real_names(): void
+    {
+        foreach (['@#$%^&*', '!!!---', '@@##$$%%'] as $bad) {
+            Livewire::test('contact-dialog')->call('openWith', 'general')
+                ->set('name', 'Jane Doe')->set('email', 'jane@example.com')->set('practiceName', $bad)
+                ->call('submit')
+                ->assertHasErrors(['practiceName'])
+                ->assertSee('Please enter a valid practice name.');
+        }
+
+        foreach (['Smith & Sons Clinic', "St. Mary's Practice", 'ABC-Health', 'Clínica Niño 24', 'St. Mary’s (North)'] as $good) {
+            Livewire::test('contact-dialog')->call('openWith', 'general')
+                ->set('name', 'Jane Doe')->set('email', 'jane@example.com')->set('practiceName', $good)
+                ->call('submit')
+                ->assertHasNoErrors(['practiceName']);
+        }
+    }
+
     public function test_guests_details_are_left_blank(): void
     {
         Livewire::test('contact-dialog')

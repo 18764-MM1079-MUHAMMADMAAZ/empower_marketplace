@@ -842,6 +842,23 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertDatabaseHas('practices', ['user_id' => $user->id, 'name' => 'CCH Clinic', 'specialty' => 'Cardiology']);
     }
 
+    public function test_practice_name_cannot_be_special_characters_only(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->makeEssentialOrder($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'b_profile')
+            ->set('practiceName', '@@##$$%%')
+            ->set('specialty', 'Family Medicine')
+            ->call('continueFromProfile')
+            ->assertHasErrors(['practiceName'])
+            ->set('practiceName', "Smith & Sons Clinic, St. Mary's")
+            ->call('continueFromProfile')
+            ->assertHasNoErrors(['practiceName']);
+    }
+
     public function test_a_partner_practice_address_cannot_be_changed_in_the_wizard(): void
     {
         $user = User::factory()->create();

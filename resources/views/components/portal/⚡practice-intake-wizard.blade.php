@@ -1528,7 +1528,7 @@ new class extends Component
     private function profileRules(): array
     {
         return [
-            'practiceName' => 'required|string|max:150',
+            'practiceName' => ['required', 'string', 'max:150', "regex:/^(?=.*[\p{L}\p{N}])[\p{L}\p{N}\s&'’.,()\/#-]+$/u"],
             'specialty' => 'required|string|max:100',
         ];
     }
@@ -2687,6 +2687,7 @@ new class extends Component
     public function messages(): array
     {
         return [
+            'practiceName.regex' => 'Please enter a valid practice name.',
             'callPhone.regex' => 'Please enter a valid international phone number, digits only (e.g. +15551234567).',
             'logoFile.mimes' => 'The logo must be a PNG or JPG image.',
             'logoFile.max' => 'The logo is too large. Use an image under 2 MB.',

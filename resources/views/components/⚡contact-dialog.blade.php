@@ -34,7 +34,7 @@ new class extends Component
     #[Validate('required|email:rfc,filter|max:150')]
     public string $email = '';
 
-    #[Validate('required|string|max:150|not_regex:/[<>]/')]
+    #[Validate(['required', 'string', 'max:150', "regex:/^(?=.*[\p{L}\p{N}])[\p{L}\p{N}\s&'’.,()\/#-]+$/u"])]
     public string $practiceName = '';
 
     #[Validate('nullable|integer|min:1|max:100000')]
@@ -54,7 +54,7 @@ new class extends Component
             'email.required' => 'Required',
             'email.email' => 'Enter a valid email',
             'practiceName.required' => 'Required',
-            'practiceName.not_regex' => 'Please remove the < and > characters.',
+            'practiceName.regex' => 'Please enter a valid practice name.',
             'message.not_regex' => 'Please remove the < and > characters.',
         ];
     }
