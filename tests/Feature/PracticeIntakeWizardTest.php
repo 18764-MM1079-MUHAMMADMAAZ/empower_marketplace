@@ -1311,7 +1311,7 @@ class PracticeIntakeWizardTest extends TestCase
             ->set('screen', 't_practice')
             ->set('mainEmail', 'office@practice')
             ->assertHasErrors(['mainEmail' => 'email'])
-            ->assertSee('Enter a valid email address, like name@practice.com.')
+            ->assertSee('Please enter a valid email address.')
             ->set('mainEmail', ' office@practice.com ')
             ->assertSet('mainEmail', 'office@practice.com')
             ->assertHasNoErrors(['mainEmail'])

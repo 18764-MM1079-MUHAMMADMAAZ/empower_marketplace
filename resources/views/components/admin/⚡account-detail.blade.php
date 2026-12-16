@@ -235,7 +235,7 @@ new class extends Component
             'uRole' => ['required', 'in:admin,client'],
         ], [
             'uName.required' => 'Enter a name.', 'uName.regex' => 'Please enter a valid name using letters only.',
-            'uEmail.required' => 'Enter an email address.', 'uEmail.email' => 'Enter a valid email address.', 'uEmail.unique' => 'A user with this email already exists.',
+            'uEmail.required' => 'Email is required.', 'uEmail.email' => 'Please enter a valid email address.', 'uEmail.unique' => 'A user with this email already exists.',
         ]);
 
         $user = $users->add($this->account, $this->uName, $this->uEmail, $this->uRole === 'admin', auth()->user());
@@ -280,12 +280,12 @@ new class extends Component
         $ok = true;
         foreach ($this->ct['off'] as $i => $o) {
             if (filled($o['email']) && ! filter_var($o['email'], FILTER_VALIDATE_EMAIL)) {
-                $this->addError("ct.off.{$i}.email", 'Enter a valid email address.');
+                $this->addError("ct.off.{$i}.email", 'Please enter a valid email address.');
                 $ok = false;
             }
         }
         if (filled($this->ct['hemail']) && ! filter_var($this->ct['hemail'], FILTER_VALIDATE_EMAIL)) {
-            $this->addError('ct.hemail', 'Enter a valid email address.');
+            $this->addError('ct.hemail', 'Please enter a valid email address.');
             $ok = false;
         }
         if (! $ok || ! $this->practice) {

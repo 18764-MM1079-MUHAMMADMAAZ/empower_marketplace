@@ -418,10 +418,10 @@ new class extends Component
                     : ['required', 'string', 'max:100'],
                 'ssoPassword' => 'required|string',
             ], [
-                'ssoUsername.required' => $this->ssoProvider === 'carecloud' ? 'Enter your email address.' : 'Enter your username.',
-                'ssoUsername.email' => 'Enter a valid email address with a domain extension, like name@example.com.',
+                'ssoUsername.required' => $this->ssoProvider === 'carecloud' ? 'Email is required.' : 'Username is required.',
+                'ssoUsername.email' => 'Please enter a valid email address.',
                 'ssoUsername.regex' => 'An email address cannot contain spaces.',
-                'ssoPassword.required' => 'Enter your password.',
+                'ssoPassword.required' => 'Password is required.',
             ]);
         } catch (ValidationException $e) {
             $carecloud = $this->ssoProvider === 'carecloud';

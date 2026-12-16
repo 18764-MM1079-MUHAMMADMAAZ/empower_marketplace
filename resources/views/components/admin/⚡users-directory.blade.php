@@ -167,7 +167,7 @@ new class extends Component
             'nType' => ['required', 'in:actual,dummy'],
         ], [
             'nName.required' => 'Enter a name.', 'nName.regex' => 'Please enter a valid name using letters only.',
-            'nEmail.required' => 'Enter an email address.', 'nEmail.email' => 'Enter a valid email address.', 'nEmail.unique' => 'A user with this email already exists.',
+            'nEmail.required' => 'Email is required.', 'nEmail.email' => 'Please enter a valid email address.', 'nEmail.unique' => 'A user with this email already exists.',
             'nAccount.required' => 'Pick the account this user belongs to.',
         ]);
 

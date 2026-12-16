@@ -49,12 +49,8 @@ new class extends Component
     public function messages(): array
     {
         return [
-            'name.required' => 'Required',
-            'name.regex' => 'Please enter a valid name using letters only.',
-            'email.required' => 'Required',
-            'email.email' => 'Enter a valid email',
-            'practiceName.required' => 'Required',
-            'practiceName.regex' => 'Please enter a valid practice name.',
+                        'name.regex' => 'Please enter a valid name using letters only.',
+                                                'practiceName.regex' => 'Please enter a valid practice name.',
             'message.not_regex' => 'Please remove the < and > characters.',
         ];
     }

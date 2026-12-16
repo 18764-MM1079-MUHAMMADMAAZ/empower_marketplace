@@ -208,7 +208,7 @@ new class extends Component
      *  like "jane@practice". */
     private const EMAIL_RULE = 'email:rfc,filter|max:150';
 
-    private const EMAIL_MESSAGE = 'Enter a valid email address, like name@practice.com.';
+    private const EMAIL_MESSAGE = 'Please enter a valid email address.';
 
     /** Puts every phone into (XXX) XXX-XXXX where it can be read as a US number, and trims emails. */
     private function tidyContactFields(): void
@@ -3232,7 +3232,7 @@ new class extends Component
         class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)]">
         @include('components.portal._intake-wizard-chapter-header', $chapterHeaderData)
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] lg:items-start gap-8 p-6 lg:p-10">
-            <form wire:submit="continueFromProfile" class="max-w-xl w-full">
+            <form wire:submit="continueFromProfile" novalidate class="max-w-xl w-full">
                 <p class="text-xs font-extrabold uppercase tracking-widest text-[#1a7aad] mb-1.5">Practice basics
                     &middot; 1 of 4</p>
                 <h2 class="text-lg font-semibold text-[#12304f] mb-1">Let's start with your practice</h2>
@@ -3384,7 +3384,7 @@ new class extends Component
         class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)]">
         @include('components.portal._intake-wizard-chapter-header', $chapterHeaderData)
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] lg:items-start gap-8 p-6 lg:p-10">
-            <form wire:submit="continueFromAddress" class="max-w-xl w-full">
+            <form wire:submit="continueFromAddress" novalidate class="max-w-xl w-full">
                 <p class="text-xs font-extrabold uppercase tracking-widest text-[#1a7aad] mb-1.5">Practice basics
                     &middot; 3 of 4</p>
                 <h2 class="text-lg font-semibold text-[#12304f] mb-1">Where is your practice located?</h2>
@@ -3621,7 +3621,7 @@ new class extends Component
         class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)]">
         @include('components.portal._intake-wizard-chapter-header', $chapterHeaderData)
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] lg:items-start gap-8 p-6 lg:p-10">
-            <form wire:submit="continueFromPractice" class="max-w-xl w-full space-y-5">
+            <form wire:submit="continueFromPractice" novalidate class="max-w-xl w-full space-y-5">
                 <div>
                     <p class="text-xs font-extrabold uppercase tracking-wide text-[#1a7aad] mb-1">Your team &middot; 1
                         of 5</p>
@@ -3743,7 +3743,7 @@ new class extends Component
         class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)]">
         @include('components.portal._intake-wizard-chapter-header', $chapterHeaderData)
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] lg:items-start gap-8 p-6 lg:p-10">
-            <form wire:submit="continueFromOfficers" class="max-w-xl w-full space-y-5">
+            <form wire:submit="continueFromOfficers" novalidate class="max-w-xl w-full space-y-5">
                 <div>
                     <p class="text-xs font-extrabold uppercase tracking-wide text-[#1a7aad] mb-1">Your team &middot; 2
                         of 5</p>
@@ -3860,7 +3860,7 @@ new class extends Component
         class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)]">
         @include('components.portal._intake-wizard-chapter-header', $chapterHeaderData)
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] lg:items-start gap-8 p-6 lg:p-10">
-            <form wire:submit="continueFromIt" class="max-w-xl w-full space-y-5">
+            <form wire:submit="continueFromIt" novalidate class="max-w-xl w-full space-y-5">
                 <div>
                     <p class="text-xs font-extrabold uppercase tracking-wide text-[#1a7aad] mb-1">Your team &middot; 3
                         of 5</p>
@@ -4017,7 +4017,7 @@ new class extends Component
         class="bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)]">
         @include('components.portal._intake-wizard-chapter-header', $chapterHeaderData)
         <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] lg:items-start gap-8 p-6 lg:p-10">
-            <form wire:submit="continueFromHotline" class="max-w-xl w-full space-y-5">
+            <form wire:submit="continueFromHotline" novalidate class="max-w-xl w-full space-y-5">
                 <div>
                     <p class="text-xs font-extrabold uppercase tracking-wide text-[#1a7aad] mb-1">Your team &middot; 4
                         of 5</p>

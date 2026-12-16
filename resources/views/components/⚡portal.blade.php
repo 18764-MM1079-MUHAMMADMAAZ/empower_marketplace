@@ -1782,11 +1782,11 @@ new class extends Component
             'accountEmail.unique' => self::EMAIL_TAKEN,
             'cardName.regex' => 'Please enter a valid name using letters only.',
             'cardName.required' => 'Enter the name on the card.',
-            'accountName.required' => 'Enter your name.',
+            'accountName.required' => 'Name is required.',
             'accountName.min' => 'Your name must be at least 2 characters.',
             'accountName.max' => 'Your name can be up to 100 characters.',
-            'accountEmail.required' => 'Enter your email address.',
-            'accountEmail.email' => 'Enter a valid email address with a domain extension, like name@example.com.',
+            'accountEmail.required' => 'Email is required.',
+            'accountEmail.email' => 'Please enter a valid email address.',
             'accountEmail.regex' => 'An email address cannot contain spaces.',
             'accountEmail.max' => 'Your email address can be up to 150 characters.',
             'billableProviders.required' => 'Enter how many billable providers you have.',
@@ -3354,7 +3354,7 @@ $progressPct = match (true) {
                 <p class="text-sm font-semibold text-[#117a51]">&#10003; Thanks — we'll email you as soon as this
                     package is available.</p>
                 @else
-                <form wire:submit="signUpForUpdates" class="flex flex-col sm:flex-row gap-2.5 max-w-md">
+                <form wire:submit="signUpForUpdates" novalidate class="flex flex-col sm:flex-row gap-2.5 max-w-md">
                     <input wire:model="updatesEmail" type="email" required placeholder="you@practice.com"
                         class="flex-1 rounded-xl border {{ $errors->has('updatesEmail') ? 'border-red-400' : 'border-empower-border' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
                     <button type="submit" wire:loading.attr="disabled" wire:target="signUpForUpdates"

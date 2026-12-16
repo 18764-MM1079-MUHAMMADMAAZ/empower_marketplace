@@ -137,11 +137,11 @@ new class extends Component
             'pid.regex' => 'Marketplace IDs are 4 to 10 digits; a partner ID is 4 to 64 letters, digits or dashes.',
             'npi.regex' => 'A group NPI has 10 digits.',
             'ein.regex' => 'Use the format 12-3456789.',
-            'email.email' => 'Enter a valid email address.',
+            'email.email' => 'Please enter a valid email address.',
             'adminName.required' => 'Add a name for the first admin.',
             'adminName.regex' => 'Please enter a valid name using letters only.',
             'adminEmail.required' => 'Add an email so they can be invited.',
-            'adminEmail.email' => 'Enter a valid email address.',
+            'adminEmail.email' => 'Please enter a valid email address.',
             'adminEmail.unique' => 'A user with this email already exists.',
         ]);
 
@@ -177,7 +177,7 @@ new class extends Component
             'pid.regex' => 'Marketplace IDs are 4 to 10 digits; a partner ID is 4 to 64 letters, digits or dashes.',
             'npi.regex' => 'A group NPI has 10 digits.',
             'ein.regex' => 'Use the format 12-3456789.',
-            'email.email' => 'Enter a valid email address.',
+            'email.email' => 'Please enter a valid email address.',
         ]);
 
         $creator->update($account, $d, auth()->user());

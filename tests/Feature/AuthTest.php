@@ -51,7 +51,7 @@ class AuthTest extends TestCase
             ->set('ssoPassword', '')
             ->call('loginViaSso')
             ->assertHasErrors(['ssoUsername', 'ssoPassword'])
-            ->assertSee('Enter your email address.');
+            ->assertSee('Email is required.');
 
         Livewire::test('auth.login-form')
             ->call('selectSsoProvider', 'talkehr')
@@ -59,7 +59,7 @@ class AuthTest extends TestCase
             ->set('ssoPassword', 'secret')
             ->call('loginViaSso')
             ->assertHasErrors(['ssoUsername'])
-            ->assertSee('Enter your username.');
+            ->assertSee('Username is required.');
 
         Http::assertNothingSent();
     }
