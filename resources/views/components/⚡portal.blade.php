@@ -4830,7 +4830,8 @@ $progressPct = match (true) {
             $isApproved = $status === IntakeSubmissionStatus::Approved;
             $isRejected = $status === IntakeSubmissionStatus::Rejected;
             $subAt = $submission?->submitted_at ?? now();
-            $dueBy = $subAt->copy()->addWeekdays(5);
+            $dueBy = $subAt->copy()->addWeekdays(\App\Models\IntakeSubmission::REVIEW_BUSINESS_DAYS);
+            $isOverdue = $submission?->isOverdue() ?? false;
             $reviewerQuestions = $submission?->reviewerQuestions ?? collect();
             $hasQuestion = $reviewerQuestions->isNotEmpty();
             $pendingQuestion = $reviewerQuestions->contains(fn ($q) => ! $q->isAnswered());
@@ -4879,7 +4880,7 @@ $progressPct = match (true) {
                         }
                         }
                         if ($i === 4 && ! $isApproved) {
-                        $desc = "{$desc} Expected by {$dueBy->format('D, M j')}.";
+                        $desc = $isOverdue ? "{$desc} Taking longer than expected." : "{$desc} Expected by {$dueBy->format('D, M j')}.";
                         }
                         }
                         $stageRows[] = ['title' => $title, 'desc' => $desc, 'cls' => $cls, 'note' => $note];
@@ -4967,8 +4968,12 @@ $progressPct = match (true) {
                                     <path d="M12 11v5M12 8v.01" stroke="currentColor" stroke-width="1.6"
                                         stroke-linecap="round" />
                                 </svg>
+                                @if($isOverdue)
+                                <span data-review-overdue>This is taking longer than the usual <strong>3–5 business days</strong>. Our team has been alerted and we&rsquo;ll email you as soon as it&rsquo;s done. Questions? <a href="mailto:support@empowerhci.com" class="font-semibold underline">support@empowerhci.com</a></span>
+                                @else
                                 <span>Reviews typically take <strong>3–5 business days</strong>. We expect to finish by
                                     <strong>{{ $dueBy->format('D, M j') }}</strong>.</span>
+                                @endif
                             </div>
                             @endif
 

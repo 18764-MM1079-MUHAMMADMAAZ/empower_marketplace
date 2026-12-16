@@ -57,7 +57,8 @@ new class extends Component
                     ->whereNull('reviewed_at')
                     ->where('is_stale', false),
             ])
-            ->when($this->status !== 'all', fn ($q) => $q->where('status', $this->status))
+            ->when($this->status === 'overdue', fn ($q) => $q->overdue())
+            ->when(! in_array($this->status, ['all', 'overdue'], true), fn ($q) => $q->where('status', $this->status))
             ->when($this->search !== '', function ($q) {
                 $search = $this->search;
                 $q->whereHas('order.user.practice', fn ($q) => $q->where('name', 'like', "%{$search}%"))
@@ -70,12 +71,15 @@ new class extends Component
     #[Computed]
     public function statusCounts(): array
     {
-        return IntakeSubmission::query()
-            ->where('status', '!=', IntakeSubmissionStatus::Draft)
-            ->selectRaw('status, count(*) as aggregate')
-            ->groupBy('status')
-            ->pluck('aggregate', 'status')
-            ->all();
+        return [
+            ...IntakeSubmission::query()
+                ->where('status', '!=', IntakeSubmissionStatus::Draft)
+                ->selectRaw('status, count(*) as aggregate')
+                ->groupBy('status')
+                ->pluck('aggregate', 'status')
+                ->all(),
+            'overdue' => IntakeSubmission::query()->overdue()->count(),
+        ];
     }
 };
 ?>
@@ -90,8 +94,9 @@ new class extends Component
             IntakeSubmissionStatus::UnderReview->value => 'Under Review',
             IntakeSubmissionStatus::Approved->value => 'Approved',
             IntakeSubmissionStatus::Rejected->value => 'Rejected',
+            'overdue' => 'Overdue',
         ] as $value => $label)
-            @php $count = $value === 'all' ? array_sum($this->statusCounts) : ($this->statusCounts[$value] ?? 0); @endphp
+            @php $count = $value === 'all' ? array_sum(\Illuminate\Support\Arr::except($this->statusCounts, ['overdue'])) : ($this->statusCounts[$value] ?? 0); @endphp
             <button type="button" wire:click="$set('status', '{{ $value }}')" wire:target="$set('status', '{{ $value }}')"
                 wire:loading.attr="disabled" wire:target="$set('status', '{{ $value }}')"
                 class="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors {{ $status === $value ? 'bg-navy text-white' : 'bg-white border border-empower-border text-empower-muted hover:border-navy/40' }}">
@@ -142,6 +147,13 @@ new class extends Component
                                 <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[0.68rem] font-extrabold uppercase tracking-wider {{ $badgeClasses }}">
                                     {{ str_replace('_', ' ', $submission->status->value) }}
                                 </span>
+                                @if($submission->isOverdue())
+                                <span data-overdue title="Past the {{ \App\Models\IntakeSubmission::REVIEW_BUSINESS_DAYS }} business day review time promised to the client (due {{ $submission->reviewDueAt()->format('M j') }})"
+                                    class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[0.65rem] font-extrabold uppercase tracking-wider bg-[#fde2e2] text-[#a53b3b]">
+                                    <span class="h-1.5 w-1.5 rounded-full bg-[#a53b3b]"></span>
+                                    Overdue
+                                </span>
+                                @endif
                                 @if($pendingDocumentCount > 0)
                                 <span title="{{ $pendingDocumentCount }} document(s) generated and waiting on your review"
                                     class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[0.65rem] font-extrabold uppercase tracking-wider bg-[#fff3cd] text-[#9a6700]">

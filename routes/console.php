@@ -45,3 +45,9 @@ Schedule::command('intake:send-reminders')
     ->dailyAt('09:30')
     ->withoutOverlapping()
     ->onOneServer();
+
+// Submissions still waiting for review after the 5 business days promised to the client: tell the admins once.
+Schedule::command('submissions:flag-overdue')
+    ->dailyAt('08:00')
+    ->withoutOverlapping()
+    ->onOneServer();

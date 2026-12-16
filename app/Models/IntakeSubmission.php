@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Enums\IntakeSubmissionStatus;
 use Database\Factories\IntakeSubmissionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 #[Fillable([
     'order_id', 'status', 'handbook_answers',
@@ -16,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'documents_generation_started_at', 'documents_generation_started_by',
     'certified_by_name', 'certified_by_title', 'certified_signature', 'certified_at',
     'wizard_screen', 'wizard_reached_screens', 'wizard_skipped_question_ids', 'wizard_missing_document_categories',
-    'wizard_selected_services', 'wizard_section_gates', 'wizard_skipped_section_ids', 'wizard_skipped_screens',
+    'wizard_selected_services', 'wizard_section_gates', 'wizard_skipped_section_ids', 'wizard_skipped_screens', 'overdue_notified_at',
 ])]
 class IntakeSubmission extends Model
 {
@@ -44,12 +46,39 @@ class IntakeSubmission extends Model
             'wizard_section_gates' => 'array',
             'wizard_skipped_section_ids' => 'array',
             'wizard_skipped_screens' => 'array',
+            'overdue_notified_at' => 'datetime',
         ];
     }
+
+    /** The review time promised to the client ("3–5 business days"): the last day of it. */
+    public const REVIEW_BUSINESS_DAYS = 5;
+
+    /** The statuses of a submission that has been sent and is waiting for the compliance team. */
+    private const WAITING = [IntakeSubmissionStatus::Pending, IntakeSubmissionStatus::Submitted, IntakeSubmissionStatus::UnderReview];
 
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    /** When the promised review time runs out, counted in weekdays from the day it was submitted. */
+    public function reviewDueAt(): ?Carbon
+    {
+        return $this->submitted_at?->copy()->addWeekdays(self::REVIEW_BUSINESS_DAYS);
+    }
+
+    /** Still waiting for the compliance team after the time promised to the client. */
+    public function isOverdue(): bool
+    {
+        return in_array($this->status, self::WAITING, true) && ($this->reviewDueAt()?->isPast() ?? false);
+    }
+
+    /** @param Builder<IntakeSubmission> $query */
+    public function scopeOverdue($query)
+    {
+        return $query->whereIn('status', self::WAITING)
+            ->whereNotNull('submitted_at')
+            ->where('submitted_at', '<=', now()->subWeekdays(self::REVIEW_BUSINESS_DAYS));
     }
 
     public function reviewer(): BelongsTo
