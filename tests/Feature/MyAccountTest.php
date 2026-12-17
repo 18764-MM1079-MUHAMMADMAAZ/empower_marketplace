@@ -732,7 +732,8 @@ class MyAccountTest extends TestCase
             ->call('save')
             ->assertHasNoErrors()
             ->assertSee('(555) 555-0100')
-            ->assertSee('Hotline saved. Your compliance manuals will be regenerated with the new details.');
+            ->assertSee('Hotline saved.')
+            ->assertSee('Your compliance manuals will be regenerated with the new details.');
 
         $this->assertSame('(555) 555-0100', $practice->fresh()->compliance_hotline_number);
         $this->assertTrue($document->fresh()->is_stale);
@@ -845,6 +846,31 @@ class MyAccountTest extends TestCase
         Livewire::test('account.hotline')->assertSeeHtml('data-hotline-edit');
     }
 
+    /** QA: the regeneration warning and notice must only appear when documents will really be flagged. */
+    public function test_the_regeneration_warning_and_notice_appear_only_when_documents_are_flagged(): void
+    {
+        [$user, $order] = $this->client(practiceAttributes: ['uses_ehcp_hotline' => false, 'compliance_hotline_number' => '(555) 555-0100']);
+        $this->actingAs($user);
+
+        // No manual has been generated yet: nothing to flag, so no warning and no promise of regeneration.
+        Livewire::test('account.hotline')->call('edit')
+            ->assertSeeHtml('flaggable: 0')
+            ->assertSeeHtml("current: '5555550100'")
+            ->assertDontSeeHtml('wire:confirm')
+            ->set('draft', '5555550199')->call('save')
+            ->assertSee('Hotline saved.')
+            ->assertDontSee('will be regenerated');
+        $this->assertSame([], ActivityLog::where('event_type', 'practice.hotline_updated')->sole()->metadata['flagged_documents']);
+
+        // With a manual that prints the hotline: the warning (and the Empower switch's) is back, and so is the notice.
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::EmergencyOperationsPlan]);
+        Livewire::test('account.hotline')->call('edit')
+            ->assertSeeHtml('flaggable: 1')
+            ->assertSeeHtml('wire:confirm="Switch to the Empower Compliance Hotline')
+            ->set('draft', '5555550123')->call('save')
+            ->assertSee('Your compliance manuals will be regenerated with the new details.');
+    }
+
     public function test_a_hotline_change_asks_for_confirmation_and_logs_old_and_new(): void
     {
         [$user] = $this->client(practiceAttributes: ['uses_ehcp_hotline' => true]);
@@ -852,7 +878,7 @@ class MyAccountTest extends TestCase
 
         Livewire::test('account.hotline')
             ->call('edit')
-            ->assertSeeHtml('wire:confirm="Documents that show the hotline number will be marked for regeneration')
+            ->assertSeeHtml('Documents that show the hotline number will be marked for regeneration')
             ->set('draft', '5555550100')
             ->call('save');
 

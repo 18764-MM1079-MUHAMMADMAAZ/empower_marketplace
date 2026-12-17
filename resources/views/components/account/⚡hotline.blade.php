@@ -22,6 +22,9 @@ new class extends Component
 
     public bool $saved = false;
 
+    /** Whether the last save actually flagged documents (the notice only promises regeneration then). */
+    public bool $flagged = false;
+
     #[Computed]
     public function practice(): Practice
     {
@@ -39,6 +42,27 @@ new class extends Component
         $user = auth()->user();
 
         return $user->is_practice_admin || ! in_array($this->practice->source_system, ['talkehr', 'cch'], true);
+    }
+
+    /** The manuals a hotline change would flag right now: the ones that print it and were generated. */
+    private function flaggableDocuments(Practice $practice)
+    {
+        return GeneratedDocument::whereIn('order_id', $practice->user->orders()->pluck('id'))
+            ->whereIn('document_type', collect(DocumentType::cases())->filter->printsHotline()->map->value)
+            ->flaggableOnDetailChange();
+    }
+
+    #[Computed]
+    public function flaggableCount(): int
+    {
+        return $this->flaggableDocuments($this->practice)->count();
+    }
+
+    /** The practice's own number as 10 digits (empty on the Empower hotline), to tell a real change from the same number. */
+    #[Computed]
+    public function currentDigits(): string
+    {
+        return $this->practice->uses_ehcp_hotline ? '' : (self::digits((string) $this->practice->compliance_hotline_number) ?? '');
     }
 
     /** The 10 digits of a US number ("1" country code dropped), or null when it isn't one. */
@@ -96,10 +120,10 @@ new class extends Component
         if ($changed) {
             $old = $this->currentLabel($practice);
             $practice->update(['uses_ehcp_hotline' => false, 'compliance_hotline_number' => $number]);
-            $this->flagDocuments($practice, "Compliance hotline changed: {$old} → {$number}", $old, $number);
+            $flagged = $this->flagDocuments($practice, "Compliance hotline changed: {$old} → {$number}", $old, $number);
         }
 
-        $this->finish($changed);
+        $this->finish($changed, $flagged ?? 0);
     }
 
     /** Switches back to the shared Empower Compliance Hotline, the other choice the sign-up wizard offers. */
@@ -113,10 +137,10 @@ new class extends Component
         if ($changed) {
             $old = $this->currentLabel($practice);
             $practice->update(['uses_ehcp_hotline' => true, 'compliance_hotline_number' => null]);
-            $this->flagDocuments($practice, "Compliance hotline changed: {$old} → Empower Compliance Hotline ".Practice::EMPOWER_HOTLINE_PHONE, $old, Practice::EMPOWER_HOTLINE_PHONE);
+            $flagged = $this->flagDocuments($practice, "Compliance hotline changed: {$old} → Empower Compliance Hotline ".Practice::EMPOWER_HOTLINE_PHONE, $old, Practice::EMPOWER_HOTLINE_PHONE);
         }
 
-        $this->finish($changed);
+        $this->finish($changed, $flagged ?? 0);
     }
 
     private function currentLabel(Practice $practice): string
@@ -124,27 +148,28 @@ new class extends Component
         return $practice->uses_ehcp_hotline ? "Empower Compliance Hotline ".Practice::EMPOWER_HOTLINE_PHONE : ($practice->compliance_hotline_number ?: "no number");
     }
 
-    private function flagDocuments(Practice $practice, string $activity, string $old, string $new): void
+    /** @return int how many documents were flagged */
+    private function flagDocuments(Practice $practice, string $activity, string $old, string $new): int
     {
         // Only the manuals that print the hotline.
-        $documents = GeneratedDocument::whereIn('order_id', $practice->user->orders()->pluck('id'))
-            ->whereIn('document_type', collect(DocumentType::cases())->filter->printsHotline()->map->value)
-            ->flaggableOnDetailChange()
-            ->get();
+        $documents = $this->flaggableDocuments($practice)->get();
 
         $documents->each->markStale('hotline_updated');
 
         ActivityLog::record('practice.hotline_updated', $activity, user: auth()->user(), order: auth()->user()->orders()->latest('id')->first(), subject: $practice, metadata: [
             'old' => $old, 'new' => $new, 'flagged_documents' => $documents->map(fn ($d) => $d->document_type->label())->all(),
         ]);
+
+        return $documents->count();
     }
 
-    private function finish(bool $changed): void
+    private function finish(bool $changed, int $flagged = 0): void
     {
         $this->editing = false;
         $this->draft = '';
         $this->resetErrorBag();
         $this->saved = $changed;
+        $this->flagged = $flagged > 0;
         unset($this->practice);
     }
 };
@@ -171,8 +196,8 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
     </div>
 
     @if($editing)
-    <form wire:submit="save" wire:confirm="Documents that show the hotline number will be marked for regeneration. Save this number?" novalidate class="mt-4.5" data-hotline-form
-        x-data="{ draft: $wire.entangle('draft'), get digits() { let d = (this.draft || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d }, get valid() { return this.digits.length === 10 }, get bad() { return (this.draft || '').length > 0 && ! this.valid && this.digits.length >= 10 } }">
+    <form wire:submit="save" novalidate class="mt-4.5" data-hotline-form
+        x-data="{ current: @js($this->currentDigits), flaggable: {{ $this->flaggableCount }}, draft: $wire.entangle('draft'), get digits() { let d = (this.draft || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d }, get valid() { return this.digits.length === 10 }, get changed() { return this.digits !== current }, get bad() { return (this.draft || '').length > 0 && ! this.valid && this.digits.length >= 10 } }">
         <label class="flex max-w-xs flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Hotline number
             <input type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 555-0100" x-model="draft" aria-describedby="hotline-help"
                 x-bind:class="bad || {{ $errors->has('draft') ? 'true' : 'false' }} ? 'border-[#c62828]' : 'border-[#cbd5e1]'"
@@ -181,13 +206,14 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
         <p id="hotline-help" class="mt-1.5 text-xs" x-bind:class="bad || {{ $errors->has('draft') ? 'true' : 'false' }} ? 'text-[#b42318]' : 'text-[#5d6e7f]'"
             x-text="bad || {{ $errors->has('draft') ? 'true' : 'false' }} ? 'Enter a 10-digit US phone number.' : 'US number, 10 digits.'">US number, 10 digits.</p>
         <div class="mt-3.5 flex flex-wrap gap-2">
-            <button type="submit" x-bind:disabled="! valid" x-bind:class="valid ? '' : 'opacity-50 cursor-not-allowed'"
+            {{-- Asks only when saving would change the number and there are manuals to flag. --}}
+            <button type="submit" x-bind:disabled="! valid" x-on:click="if (changed && flaggable > 0 && ! confirm('Documents that show the hotline number will be marked for regeneration. Save this number?')) $event.preventDefault()" x-bind:class="valid ? '' : 'opacity-50 cursor-not-allowed'"
                 class="{{ $button }} border-[#2299dd] bg-[#2299dd] text-white hover:bg-[#087fa9]" wire:loading.attr="disabled" wire:target="save">Save</button>
             <button type="button" wire:click="cancel" class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Cancel</button>
         </div>
         @unless($usesEmpower)
         <p class="mt-3 text-[13px] text-[#5d6e7f]">Don't have a hotline of your own?
-            <button type="button" wire:click="useEmpowerHotline" wire:confirm="Switch to the Empower Compliance Hotline? Your compliance manuals will be marked for regeneration." data-hotline-use-empower
+            <button type="button" wire:click="useEmpowerHotline" @if($this->flaggableCount > 0) wire:confirm="Switch to the Empower Compliance Hotline? Your compliance manuals will be marked for regeneration." @endif data-hotline-use-empower
                 class="font-semibold text-[#0b7fb3] hover:underline">Use the Empower Compliance Hotline</button>
             (included in your package).</p>
         @endunless
@@ -207,7 +233,7 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
         <span class="rounded-full bg-[#fdf0d8] px-2.5 py-0.5 text-xs font-semibold text-[#7a4a00]">Not added yet</span>
         @endif
         @if($this->canChange && ! $usesEmpower)
-        <button type="button" wire:click="useEmpowerHotline" wire:confirm="Switch to the Empower Compliance Hotline? Your compliance manuals will be marked for regeneration." data-hotline-use-empower
+        <button type="button" wire:click="useEmpowerHotline" @if($this->flaggableCount > 0) wire:confirm="Switch to the Empower Compliance Hotline? Your compliance manuals will be marked for regeneration." @endif data-hotline-use-empower
             class="text-[13px] font-semibold text-[#0b7fb3] hover:underline">Use the Empower Compliance Hotline</button>
         @endif
     </div>
@@ -227,7 +253,7 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
         </a>
     </div>
     @if($saved)
-    <p role="status" class="mt-3 text-[13px] text-[#146c43]">Hotline saved. Your compliance manuals will be regenerated with the new details.</p>
+    <p role="status" class="mt-3 text-[13px] text-[#146c43]">Hotline saved.@if($flagged) Your compliance manuals will be regenerated with the new details.@endif</p>
     @endif
     @endif
 </section>
