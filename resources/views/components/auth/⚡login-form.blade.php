@@ -101,6 +101,23 @@ new class extends Component
         $this->dispatch('toast', message: $message, type: 'error');
     }
 
+    /**
+     * Records a refused sign-in (Activity Log, Security). Shown on the account's own log when we know
+     * whose it is; otherwise (an email or username nobody has) only the admin Activity Log lists it, with
+     * what was typed. The on-screen message stays the same either way, so it doesn't reveal which exist.
+     */
+    private function logFailedSignIn(?User $user, string $what, ?string $typed = null): void
+    {
+        $typed = filled($typed) ? mb_substr(trim($typed), 0, 100) : null;
+
+        ActivityLog::record(
+            'auth.login_failed',
+            "Sign-in attempt: {$what}".($user === null && $typed !== null ? " (\"{$typed}\")" : ''),
+            user: $user,
+            metadata: array_filter(['attempted' => $typed]),
+        );
+    }
+
     /** Where to send a freshly signed-in user, and whether they're now in the "buy a package" flow.
      *  Admins go to their dashboard; a client mid-purchase carries on to that package's checkout; a
      *  client who has nothing yet is sent to the pricing section to choose a package first.
@@ -187,10 +204,12 @@ new class extends Component
         if (! Auth::validate(['email' => $this->email, 'password' => $this->password])) {
             RateLimiter::hit($this->throttleKey(), self::LOGIN_DECAY_SECONDS);
 
-            // Shown in that account's Activity Log (My Account). Only for a registered email, and the
-            // message below stays the same either way, so it doesn't reveal which emails exist.
-            if ($attempted = User::where('email', $this->email)->first()) {
-                ActivityLog::record('auth.login_failed', 'Sign-in attempt: incorrect password', user: $attempted);
+            $attempted = User::where('email', $this->email)->first();
+            $this->logFailedSignIn($attempted, $attempted ? 'incorrect password' : 'unknown email', $attempted ? null : $this->email);
+
+            // The attempt that locks the sign-in is worth its own entry (once, not for every blocked try).
+            if (RateLimiter::tooManyAttempts($this->throttleKey(), self::MAX_LOGIN_ATTEMPTS)) {
+                $this->logFailedSignIn($attempted, 'locked after too many incorrect attempts', $attempted ? null : $this->email);
             }
 
             $this->failWith('email', 'These credentials do not match our records.');
@@ -204,6 +223,7 @@ new class extends Component
         $user = Auth::getLastAttempted();
 
         if (($blocked = $user->signInBlockMessage()) !== null) {
+            $this->logFailedSignIn($user, 'account is suspended, inactive or deactivated');
             $this->failWith('email', $blocked);
 
             return;
@@ -357,6 +377,7 @@ new class extends Component
 
         if (! $valid) {
             RateLimiter::hit($key, self::LOGIN_DECAY_SECONDS);
+            $this->logFailedSignIn($user, $this->useRecoveryCode ? 'incorrect two-step recovery code' : 'incorrect two-step code');
             $this->failWith('twoFactorCode', $this->useRecoveryCode ? "That recovery code didn't work." : "That code didn't work. Check your authenticator app and try again.");
 
             return;
@@ -455,6 +476,11 @@ new class extends Component
 
         if (! $result->success) {
             RateLimiter::hit($this->ssoThrottleKey(), self::LOGIN_DECAY_SECONDS);
+            // CareCloud signs in with the email; a talkEHR username isn't stored here, so those attempts
+            // are only attributed when the username is also an Empower email.
+            $partner = $this->ssoProviderLabel();
+            $attempted = User::where('email', $this->ssoUsername)->first();
+            $this->logFailedSignIn($attempted, "incorrect {$partner} username or password", $attempted ? null : $this->ssoUsername);
             $this->failWith('ssoPassword', $this->ssoProvider === 'carecloud' && ($result->declineMessage ?? 'Invalid username or password.') === 'Invalid username or password.' ? 'Invalid email or password.' : ($result->declineMessage ?? 'Invalid username or password.'));
 
             return;
@@ -701,6 +727,7 @@ new class extends Component
         }
 
         if (($blocked = $user->signInBlockMessage()) !== null) {
+            $this->logFailedSignIn($user, 'account is suspended, inactive or deactivated');
             $this->failWith('ssoPassword', $blocked);
 
             return;

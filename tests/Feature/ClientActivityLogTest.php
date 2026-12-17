@@ -12,7 +12,9 @@ use App\Models\Practice;
 use App\Models\User;
 use App\Services\ClientActivity;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -178,14 +180,63 @@ class ClientActivityLogTest extends TestCase
             ->call('login')
             ->assertHasErrors(['email']);
 
-        $this->assertSame(1, ActivityLog::where('event_type', 'auth.login_failed')->count());
+        // The unknown email is logged too, but on no account: only the admin Activity Log lists it.
+        $this->assertSame(2, ActivityLog::where('event_type', 'auth.login_failed')->count());
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'auth.login_failed', 'user_id' => $user->id]);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'auth.login_failed', 'user_id' => null, 'description' => 'Sign-in attempt: unknown email ("nobody@practice.com")']);
 
         $this->actingAs($user);
         Livewire::test('account.activity-log')
             ->assertSee('Sign-in attempt: incorrect password')
+            ->assertDontSee('nobody@practice.com')
             ->assertSee('Failed')
             ->assertSeeHtml('data-activity-row="security"');
+    }
+
+    public function test_every_kind_of_refused_sign_in_is_logged_for_the_client_and_the_admin(): void
+    {
+        [$user] = $this->client();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        config(['services.empower_sso_api.providers' => ['talkehr' => 'https://talkehr.test', 'carecloud' => 'https://cch.test']]);
+        Http::fake(['*' => Http::response(['success' => false, 'message' => 'Invalid username or password.', 'data' => null], 401)]);
+
+        // A partner (CareCloud) sign-in with the account's email, and a talkEHR username nobody here has.
+        Livewire::test('auth.login-form')->call('selectSsoProvider', 'carecloud')
+            ->set('ssoUsername', 'wayne@practice.com')->set('ssoPassword', 'nope')->call('loginViaSso')->assertHasErrors(['ssoPassword']);
+        Livewire::test('auth.login-form')->call('selectSsoProvider', 'talkehr')
+            ->set('ssoUsername', '1163testing')->set('ssoPassword', 'nope')->call('loginViaSso')->assertHasErrors(['ssoPassword']);
+
+        // A suspended / deactivated account that has the right password.
+        $user->forceFill(['is_active' => false])->save();
+        Livewire::test('auth.login-form')->set('email', 'wayne@practice.com')->set('password', 'Secret-Pass-123!')->call('login')->assertHasErrors(['email']);
+        $user->forceFill(['is_active' => true])->save();
+
+        $this->assertSame('Sign-in attempt: incorrect CareCloud username or password', ActivityLog::where('user_id', $user->id)->orderBy('id')->first()->description);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'auth.login_failed', 'user_id' => null, 'description' => 'Sign-in attempt: incorrect talkEHR username or password ("1163testing")']);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'auth.login_failed', 'user_id' => $user->id, 'description' => 'Sign-in attempt: account is suspended, inactive or deactivated']);
+
+        // The client sees theirs (Security, failed); the other attempt is not on their log. The admin sees all.
+        Livewire::actingAs($user)->test('account.activity-log')->set('type', 'security')
+            ->assertSee('incorrect CareCloud username or password')->assertSee('account is suspended')->assertDontSee('1163testing');
+        Livewire::actingAs($admin)->test('admin.activity-log-list')
+            ->assertSee('incorrect CareCloud username or password')->assertSee('1163testing')->assertSee('account is suspended');
+    }
+
+    public function test_a_wrong_two_step_code_and_the_lockout_are_logged(): void
+    {
+        [$user] = $this->client();
+        app(EnableTwoFactorAuthentication::class)($user);
+        $user->forceFill(['two_factor_confirmed_at' => now()])->save();
+
+        $form = Livewire::test('auth.login-form')->set('email', 'wayne@practice.com')->set('password', 'Secret-Pass-123!')->call('login');
+        $form->set('twoFactorCode', '000000')->call('verifyTwoFactor');
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'auth.login_failed', 'user_id' => $user->id, 'description' => 'Sign-in attempt: incorrect two-step code']);
+
+        for ($i = 0; $i < 6; $i++) {
+            Livewire::test('auth.login-form')->set('email', 'wayne@practice.com')->set('password', 'wrong')->call('login');
+        }
+
+        $this->assertSame(1, ActivityLog::where('description', 'Sign-in attempt: locked after too many incorrect attempts')->count());
     }
 
     public function test_signing_in_is_logged_and_remembered_on_the_session(): void
