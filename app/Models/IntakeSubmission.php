@@ -18,7 +18,7 @@ use Illuminate\Support\Carbon;
     'documents_generation_started_at', 'documents_generation_started_by',
     'certified_by_name', 'certified_by_title', 'certified_signature', 'certified_at',
     'wizard_screen', 'wizard_reached_screens', 'wizard_skipped_question_ids', 'wizard_missing_document_categories',
-    'wizard_selected_services', 'wizard_section_gates', 'wizard_skipped_section_ids', 'wizard_skipped_screens', 'overdue_notified_at',
+    'wizard_selected_services', 'wizard_section_gates', 'wizard_skipped_section_ids', 'wizard_skipped_screens', 'wizard_unlocked', 'overdue_notified_at',
 ])]
 class IntakeSubmission extends Model
 {
@@ -46,6 +46,7 @@ class IntakeSubmission extends Model
             'wizard_section_gates' => 'array',
             'wizard_skipped_section_ids' => 'array',
             'wizard_skipped_screens' => 'array',
+            'wizard_unlocked' => 'boolean',
             'overdue_notified_at' => 'datetime',
         ];
     }

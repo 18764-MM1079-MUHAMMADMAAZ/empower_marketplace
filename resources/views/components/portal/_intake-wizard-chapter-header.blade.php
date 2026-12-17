@@ -91,7 +91,7 @@
         @foreach($chapters as $chapter)
         @php
             $isChCurrent = $chapter['key'] === $currentKey;
-            $isChReached = in_array($chapter['key'], $reachedScreens, true) || $isChCurrent;
+            $isChReached = ($unlocked ?? false) || in_array($chapter['key'], $reachedScreens, true) || $isChCurrent;
         @endphp
         <button type="button" @if($isChReached) wire:click="jumpToScreen('{{ $chapter['key'] }}')" @endif
             @disabled(! $isChReached)

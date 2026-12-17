@@ -1643,6 +1643,28 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertSame('info@or-and.com', $practice->fresh()->compliance_hotline_number);
     }
 
+    public function test_an_upgraded_intake_has_every_section_open_in_the_menu_while_a_normal_one_does_not(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+        // Opening the wizard creates the submission.
+        Livewire::actingAs($user)->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]]);
+        IntakeSubmission::first()->update(['wizard_screen' => 'b_logo', 'wizard_reached_screens' => ['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo']]);
+
+        // Normal: only screens already reached open (here Your team has not been reached).
+        Livewire::actingAs($user)->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->call('jumpToScreen', 't_hotline')->assertSet('screen', 'b_logo');
+
+        // After an upgrade that added these sections: open, without being counted as done.
+        IntakeSubmission::first()->update(['wizard_unlocked' => true]);
+        Livewire::actingAs($user)->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->call('jumpToScreen', 't_hotline')->assertSet('screen', 't_hotline')
+            ->assertSeeHtml("wire:click=\"jumpToScreen('team')\"")
+            ->assertSeeHtml("wire:click=\"jumpToScreen('services')\"");
+        $this->assertNotContains('t_hotline', IntakeSubmission::first()->wizard_reached_screens ?? []);
+    }
+
     public function test_team_hotline_screen_requires_hotline_contact_unless_using_the_shared_hotline(): void
     {
         $user = User::factory()->create();

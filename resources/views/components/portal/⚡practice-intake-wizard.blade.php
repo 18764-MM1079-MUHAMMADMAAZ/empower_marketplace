@@ -1456,7 +1456,7 @@ new class extends Component
             $questionId = (int) substr($key, strlen('question:'));
             $sectionId = IntakeQuestion::find($questionId)?->intake_section_id;
 
-            if ($sectionId === null || ! in_array('section:'.$sectionId, $this->reachedScreens, true)) {
+            if ($sectionId === null || (! $this->currentSubmission->wizard_unlocked && ! in_array('section:'.$sectionId, $this->reachedScreens, true))) {
                 return;
             }
 
@@ -1467,7 +1467,7 @@ new class extends Component
             return;
         }
 
-        if (! in_array($key, $this->reachedScreens, true) && $key !== $this->currentNavKey()) {
+        if (! $this->currentSubmission->wizard_unlocked && ! in_array($key, $this->reachedScreens, true) && $key !== $this->currentNavKey()) {
             return;
         }
 
@@ -2934,6 +2934,7 @@ new class extends Component
     'chapters' => $this->chapters,
     'currentKey' => $this->currentNavKey(),
     'reachedScreens' => $this->reachedScreens,
+    'unlocked' => (bool) $this->currentSubmission->wizard_unlocked,
     'doneItems' => $this->chapterProgress['doneItems'],
     'totalItems' => $this->chapterProgress['totalItems'],
     'minutesLeft' => $this->chapterProgress['minutesLeft'],

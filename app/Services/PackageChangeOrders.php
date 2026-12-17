@@ -176,6 +176,17 @@ class PackageChangeOrders
         $copy->documents_generation_started_at = null;
         $copy->documents_generation_started_by = null;
 
+        // An upgrade that adds the workflow questions (Essential → Professional and up): what was answered
+        // still counts, but the intake is no longer finished. It reopens at the first new section, and every
+        // section is open in the menu, so the client can go straight to the ones they still owe.
+        if ($new->package?->includesWorkflowQuestionnaire() && ! $old->order?->package?->includesWorkflowQuestionnaire()) {
+            $copy->wizard_unlocked = true;
+
+            if (! $started && $copy->wizard_screen === 'done') {
+                $copy->wizard_screen = 't_practice';
+            }
+        }
+
         // A started intake goes straight to the compliance team for the new package's documents; one
         // still being filled in keeps its progress so the client carries on where they were.
         if ($started) {

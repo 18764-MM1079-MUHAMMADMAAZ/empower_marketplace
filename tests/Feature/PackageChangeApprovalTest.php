@@ -116,6 +116,25 @@ class PackageChangeApprovalTest extends TestCase
             ->assertDontSeeHtml('data-plan-change-pending')->assertDontSeeHtml('data-plan-change-done');
     }
 
+    /** QA: Essential → Professional with an Essential intake that was "done" but never submitted. */
+    public function test_an_upgrade_that_adds_the_workflow_questions_reopens_the_intake_with_every_section_open(): void
+    {
+        [$admin, $account, $old, $advanced, $request, $owner] = $this->setUpAccount();
+        $old->intakeSubmission->update(['status' => IntakeSubmissionStatus::Draft, 'submitted_at' => null, 'wizard_screen' => 'done', 'wizard_reached_screens' => ['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo']]);
+        // The package being asked for adds the questionnaire (Advanced does; so does Professional).
+        $this->assertTrue($advanced->includesWorkflowQuestionnaire());
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $account])->call('approvePackageChange');
+
+        $copy = Order::where('package_id', $advanced->id)->firstOrFail()->intakeSubmission;
+        $this->assertSame('t_practice', $copy->wizard_screen, 'The intake is no longer finished: it reopens at the first new section.');
+        $this->assertTrue($copy->wizard_unlocked);
+        $this->assertSame(IntakeSubmissionStatus::Draft, $copy->status);
+        // What was answered is still there.
+        $this->assertSame(['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo'], $copy->wizard_reached_screens);
+        $this->assertLessThan(100, $copy->order->intakeProgressPercent);
+    }
+
     public function test_a_partner_clients_new_order_stays_partner_billed(): void
     {
         [$admin, $account, , $advanced] = $this->setUpAccount(PaymentStatus::ExternallyBilled);
