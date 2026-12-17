@@ -752,6 +752,11 @@ class MyAccountTest extends TestCase
             ->call('save')
             ->assertHasErrors(['draft']);
 
+        // 10 digits is not enough: it has to be a dialable US number.
+        foreach (['0544546564' => 'valid US phone number', '123-456-7890' => 'valid US phone number', '(555) 055-0100' => 'valid US phone number', '(411) 555-0100' => 'valid US phone number', '(555) 555-01ab' => 'digits only', '5555550100123' => '10-digit'] as $bad => $why) {
+            Livewire::test('account.hotline')->call('edit')->set('draft', $bad)->call('save')->assertHasErrors(['draft'])->assertSee($why);
+        }
+
         $this->assertNull($practice->fresh()->compliance_hotline_number);
     }
 

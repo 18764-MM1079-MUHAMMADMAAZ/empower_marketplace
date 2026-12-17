@@ -77,6 +77,30 @@ new class extends Component
         return strlen($digits) === 10 ? $digits : null;
     }
 
+    /**
+     * What's wrong with a typed number, or null when it's a dialable US (North American) number: only
+     * digits and the usual separators, 10 digits, and an area code and exchange that don't start with
+     * 0 or 1 or end in 11 (so "0544546564", "123-456-7890" and "911" style numbers are refused).
+     */
+    public static function problem(string $value): ?string
+    {
+        if (! preg_match('/^[\d\s().+-]+$/', $value)) {
+            return 'Use digits only. Spaces, dashes and brackets are fine.';
+        }
+
+        $digits = self::digits($value);
+
+        if ($digits === null) {
+            return 'Enter a 10-digit US phone number.';
+        }
+
+        if (! preg_match('/^[2-9]\d\d[2-9]\d\d\d{4}$/', $digits) || substr($digits, 1, 2) === '11' || substr($digits, 4, 2) === '11') {
+            return "Enter a valid US phone number. The area code and the next 3 digits can't start with 0 or 1.";
+        }
+
+        return null;
+    }
+
     public static function format(string $digits): string
     {
         return '('.substr($digits, 0, 3).') '.substr($digits, 3, 3).'-'.substr($digits, 6, 4);
@@ -105,13 +129,15 @@ new class extends Component
     {
         abort_unless($this->canChange, 403);
 
-        $digits = self::digits($this->draft);
+        $problem = self::problem($this->draft);
 
-        if ($digits === null) {
-            $this->addError('draft', 'Enter a 10-digit US phone number.');
+        if ($problem !== null) {
+            $this->addError('draft', $problem);
 
             return;
         }
+
+        $digits = self::digits($this->draft);
 
         $practice = $this->practice;
         $number = self::format($digits);
@@ -197,14 +223,14 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
 
     @if($editing)
     <form wire:submit="save" novalidate class="mt-4.5" data-hotline-form
-        x-data="{ current: @js($this->currentDigits), flaggable: {{ $this->flaggableCount }}, draft: $wire.entangle('draft'), get digits() { let d = (this.draft || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d }, get valid() { return this.digits.length === 10 }, get changed() { return this.digits !== current }, get bad() { return (this.draft || '').length > 0 && ! this.valid && this.digits.length >= 10 } }">
+        x-data="{ current: @js($this->currentDigits), flaggable: {{ $this->flaggableCount }}, draft: $wire.entangle('draft'), get digits() { let d = (this.draft || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d }, get chars() { return /^[\d\s().+-]*$/.test(this.draft || '') }, get nanp() { return /^[2-9]\d\d[2-9]\d\d\d{4}$/.test(this.digits) && this.digits.slice(1, 3) !== '11' && this.digits.slice(4, 6) !== '11' }, get valid() { return this.chars && this.digits.length === 10 && this.nanp }, get changed() { return this.digits !== current }, get message() { if (! this.chars) return 'Use digits only. Spaces, dashes and brackets are fine.'; if (this.digits.length > 10) return 'Enter a 10-digit US phone number.'; if (this.digits.length === 10 && ! this.nanp) return 'Enter a valid US phone number. The area code and the next 3 digits can\'t start with 0 or 1.'; return '' }, get bad() { return (this.draft || '').length > 0 && this.message !== '' } }">
         <label class="flex max-w-xs flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Hotline number
             <input type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 555-0100" x-model="draft" aria-describedby="hotline-help"
                 x-bind:class="bad || {{ $errors->has('draft') ? 'true' : 'false' }} ? 'border-[#c62828]' : 'border-[#cbd5e1]'"
                 class="h-10 rounded-lg border bg-white px-3 text-sm text-[#0f2a44] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0]">
         </label>
         <p id="hotline-help" class="mt-1.5 text-xs" x-bind:class="bad || {{ $errors->has('draft') ? 'true' : 'false' }} ? 'text-[#b42318]' : 'text-[#5d6e7f]'"
-            x-text="bad || {{ $errors->has('draft') ? 'true' : 'false' }} ? 'Enter a 10-digit US phone number.' : 'US number, 10 digits.'">US number, 10 digits.</p>
+            x-text="bad ? message : ({{ $errors->has('draft') ? 'true' : 'false' }} ? @js($errors->first('draft')) : 'US number, 10 digits.')">{{ $errors->first('draft') ?: 'US number, 10 digits.' }}</p>
         <div class="mt-3.5 flex flex-wrap gap-2">
             {{-- Asks only when saving would change the number and there are manuals to flag. --}}
             <button type="submit" x-bind:disabled="! valid" x-on:click="if (changed && flaggable > 0 && ! confirm('Documents that show the hotline number will be marked for regeneration. Save this number?')) $event.preventDefault()" x-bind:class="valid ? '' : 'opacity-50 cursor-not-allowed'"
