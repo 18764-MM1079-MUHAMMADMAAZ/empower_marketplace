@@ -764,6 +764,33 @@ new class extends Component
         return $rows;
     }
 
+    /**
+     * The intake sections that still have open questions, each with the screen that takes the client
+     * there, for the "finish the intake" message on Step 3. Sections with nothing to answer (0/0) and
+     * the removed-by-your-answers row are left out.
+     *
+     * @return array<int, array{label: string, progress: string, screen: string}>
+     */
+    #[Computed]
+    public function incompleteIntakeSections(): array
+    {
+        $reached = $this->primarySubmission?->wizard_reached_screens ?? [];
+
+        return collect($this->answerSummaryRows)
+            ->filter(fn (array $row) => isset($row['total']) && $row['total'] > 0 && $row['done'] < $row['total'])
+            ->map(function (array $row) use ($reached) {
+                $screen = match ($row['label']) {
+                    'Practice basics' => collect(self::BASICS_SUB_SCREENS)->first(fn (string $s) => ! in_array($s, $reached, true)) ?? self::BASICS_SUB_SCREENS[0],
+                    'Your team' => collect(self::TEAM_SUB_SCREENS)->first(fn (string $s) => ! in_array($s, $reached, true)) ?? self::TEAM_SUB_SCREENS[0],
+                    'Your services' => 'services',
+                    default => collect($row['details'])->first(fn (array $d) => ! ($d['done'] ?? true))['screen'] ?? null,
+                };
+
+                return $screen ? ['label' => $row['label'], 'progress' => $row['done'].'/'.$row['total'], 'screen' => $screen] : null;
+            })
+            ->filter()->values()->all();
+    }
+
     /** Step 3's Pro/Advanced summary boxes: how many workflow questions were answered with a
      *  documented process vs. left to the policy default, and how many are still unanswered. */
     #[Computed]
@@ -2973,7 +3000,7 @@ new class extends Component
         $orders = $this->batchOrders;
 
         if ($orders->isEmpty()) {
-            $this->addError('certifiedSignature', 'No active order found for this submission.');
+            $this->addError('intake', 'No active order found for this submission.');
 
             return;
         }
@@ -2982,13 +3009,15 @@ new class extends Component
         $primarySubmission = $primaryOrder->intakeSubmission;
 
         if (! $primarySubmission) {
-            $this->addError('certifiedSignature', 'No intake found for this submission.');
+            $this->addError('intake', 'No intake found for this submission.');
 
             return;
         }
 
         if ($primarySubmission->wizard_screen !== 'done') {
-            $this->addError('certifiedSignature', 'Please finish the intake questionnaire before submitting for review.');
+            // Not the signature's error: it is the questionnaire that is unfinished, and the message
+            // sits by Submit with a link to each section still open.
+            $this->addError('intake', 'Please finish the intake questionnaire before submitting for review.');
 
             return;
         }
@@ -4743,6 +4772,21 @@ $progressPct = match (true) {
             </div>
             @endif
             @error('documents') <p class="mb-3 text-xs text-red-600" data-documents-error>{{ $message }}</p> @enderror
+            @error('intake')
+            <div class="mb-3 rounded-xl bg-[#fdecec] px-3.5 py-2.5 text-xs leading-relaxed text-[#9b1c1c]" data-intake-incomplete role="alert">
+                <p class="font-semibold">{{ $message }}</p>
+                @if($this->incompleteIntakeSections !== [])
+                <p class="mt-1">Still to complete:</p>
+                <ul class="mt-0.5 list-disc pl-5">
+                    @foreach($this->incompleteIntakeSections as $section)
+                    <li><button type="button" wire:click="editIntakeAnswer('{{ $section['screen'] }}')" data-incomplete-section="{{ $section['label'] }}" class="font-bold underline hover:no-underline">{{ $section['label'] }}</button> ({{ $section['progress'] }})</li>
+                    @endforeach
+                </ul>
+                @else
+                <button type="button" wire:click="goToStep(2)" class="mt-1 font-bold underline hover:no-underline">Back to the intake</button>
+                @endif
+            </div>
+            @enderror
 
             <div class="flex justify-between mt-3">
                 <button wire:click="goToStep(2)" wire:target="goToStep(2)" wire:loading.attr="disabled"

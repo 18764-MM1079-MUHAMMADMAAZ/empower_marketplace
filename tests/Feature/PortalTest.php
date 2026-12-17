@@ -2775,6 +2775,34 @@ class PortalTest extends TestCase
             ->assertHasNoErrors(['certifiedByName', 'certifiedByTitle']);
     }
 
+    /** QA: the "finish the questionnaire" message is not the signature's error, and says what is left. */
+    public function test_submitting_with_an_unfinished_questionnaire_names_the_open_sections_and_leaves_the_signature_alone(): void
+    {
+        $user = User::factory()->create(['name' => 'Jon Abbey']);
+        Practice::factory()->locked()->create(['user_id' => $user->id, 'name' => 'Sunrise Family Medicine']);
+        $package = Package::factory()->create(['slug' => 'professional', 'annual_price' => 1299, 'is_active' => true]);
+        $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => PaymentStatus::SimulatedPaid, 'status' => OrderStatus::Paid]);
+        IntakeSubmission::factory()->create([
+            'order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'services',
+            'wizard_reached_screens' => ['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo', 't_practice', 't_officers', 't_it', 't_hotline', 't_leadership'],
+        ]);
+
+        $page = Livewire::actingAs($user)->test('portal')
+            ->set('step', 3)
+            ->set('certifiedByName', 'Jon Abbey')->set('certifiedByTitle', 'Owner')
+            ->set('certifiedSignature', 'Jon Abbey')->set('certifyChecked', true)
+            ->call('finalizeIntake')
+            ->assertHasErrors(['intake'])
+            ->assertHasNoErrors(['certifiedSignature'])
+            ->assertSeeHtml('data-intake-incomplete')
+            ->assertSee('Please finish the intake questionnaire before submitting for review.')
+            ->assertSeeHtml('data-incomplete-section="Your services"')
+            ->assertSee('(0/1)');
+
+        // The link takes them there, even though that section was never reached.
+        $page->call('editIntakeAnswer', 'services')->assertSet('step', 2)->assertSet('editIntakeScreen', 'services');
+    }
+
     /**
      * A client can type a custom name/title over the defaults, step back into the practice
      * intake wizard (e.g. to fix an answer), and return to Step 3 without losing what they typed

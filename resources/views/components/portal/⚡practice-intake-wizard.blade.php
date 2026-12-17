@@ -357,7 +357,8 @@ new class extends Component
         // Tells the parent to clear it once consumed, so a later plain "Back to intake" (which
         // also remounts this component fresh) doesn't replay the same stale jump.
         if ($editScreen !== null) {
-            $this->jumpToScreen($editScreen);
+            // From Step 3's "Edit" / "Still to complete" links: a section not reached yet opens too.
+            $this->jumpToScreen($editScreen, force: true);
             $this->dispatch('intake-edit-screen-consumed');
         }
     }
@@ -1450,13 +1451,13 @@ new class extends Component
 
     /** Jump to any already-reached nav entry — mirrors the prototype's "only already-reached
      *  sections are clickable" behavior. */
-    public function jumpToScreen(string $key): void
+    public function jumpToScreen(string $key, bool $force = false): void
     {
         if (str_starts_with($key, 'question:')) {
             $questionId = (int) substr($key, strlen('question:'));
             $sectionId = IntakeQuestion::find($questionId)?->intake_section_id;
 
-            if ($sectionId === null || (! $this->currentSubmission->wizard_unlocked && ! in_array('section:'.$sectionId, $this->reachedScreens, true))) {
+            if ($sectionId === null || (! $force && ! $this->currentSubmission->wizard_unlocked && ! in_array('section:'.$sectionId, $this->reachedScreens, true))) {
                 return;
             }
 
@@ -1467,7 +1468,7 @@ new class extends Component
             return;
         }
 
-        if (! $this->currentSubmission->wizard_unlocked && ! in_array($key, $this->reachedScreens, true) && $key !== $this->currentNavKey()) {
+        if (! $force && ! $this->currentSubmission->wizard_unlocked && ! in_array($key, $this->reachedScreens, true) && $key !== $this->currentNavKey()) {
             return;
         }
 
