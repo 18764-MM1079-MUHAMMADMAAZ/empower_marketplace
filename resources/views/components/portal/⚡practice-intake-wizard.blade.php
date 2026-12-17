@@ -516,6 +516,18 @@ new class extends Component
         return in_array($this->practice?->source_system, ['cch', 'talkehr'], true);
     }
 
+    /** The main email is the partner's, so it can't be changed here: a filled one from either partner, and for
+     *  talkEHR (which sends the practice's email) also when it is blank and starts from the email on the talkEHR
+     *  account the client signed in with. A blank CareCloud one is the client's to fill in (it sends none). */
+    #[Computed]
+    public function mainEmailLocked(): bool
+    {
+        $practice = $this->practice;
+
+        return $practice?->isPartnerLocked('main_email')
+            || ($practice?->source_system === 'talkehr' && filled(auth()->user()?->email));
+    }
+
     #[Computed]
     public function providerInvoiceHint(): string
     {
@@ -1853,8 +1865,8 @@ new class extends Component
             if ($partnerPractice->isPartnerLocked('main_phone') || $partnerPractice->isPartnerLocked('phone')) {
                 $this->mainPhone = (string) ($partnerPractice->main_phone ?: $partnerPractice->phone);
             }
-            if ($partnerPractice->isPartnerLocked('main_email')) {
-                $this->mainEmail = (string) $partnerPractice->main_email;
+            if ($this->mainEmailLocked) {
+                $this->mainEmail = (string) ($partnerPractice->main_email ?: auth()->user()?->email);
             }
         }
 
@@ -3829,12 +3841,15 @@ new class extends Component
                                 class="text-red-500">*</span></label>
                         <input wire:model.blur="mainEmail" type="email" autocomplete="email" required maxlength="150"
                             pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
-                            title="Please include a domain extension, e.g. name@example.com" @readonly($this->practice?->isPartnerLocked('main_email'))
-                            class="w-full rounded-xl border {{ $errors->has('mainEmail') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('main_email') ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                            title="Please include a domain extension, e.g. name@example.com" @readonly($this->mainEmailLocked)
+                            class="w-full rounded-xl border {{ $errors->has('mainEmail') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->mainEmailLocked ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                         @error('mainEmail') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        @if($this->mainEmailLocked)
+                        <p class="mt-1 text-xs text-[#5d6e7f]" data-partner-locked="main_email">From your {{ $this->practice->source_system === 'cch' ? 'CareCloud' : 'talkEHR' }} account. To change it, update it there.</p>
+                        @endif
                         {{-- Quick add: puts the account's email (entered at sign-up) back in one click. --}}
                         @php $accountEmail = auth()->user()?->email; @endphp
-                        @if($accountEmail && strcasecmp(trim($mainEmail), $accountEmail) !== 0 && ! $this->practice?->isPartnerLocked('main_email'))
+                        @if($accountEmail && strcasecmp(trim($mainEmail), $accountEmail) !== 0 && ! $this->mainEmailLocked)
                         <button type="button" wire:click="useAccountEmailAsMainEmail" data-use-account-email
                             class="mt-1.5 inline-flex max-w-full items-center gap-1 text-xs font-semibold text-[#0b7fb3] hover:underline">
                             <span aria-hidden="true">+</span>

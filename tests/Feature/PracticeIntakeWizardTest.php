@@ -1565,6 +1565,44 @@ class PracticeIntakeWizardTest extends TestCase
             ->assertSet('mainEmail', 'casey@practice.example');
     }
 
+    /** QA: a talkEHR / CareCloud practice's main email is the partner's, read-only like the phone and the name. */
+    public function test_a_partner_practices_main_email_is_read_only_and_cannot_be_changed(): void
+    {
+        foreach (['talkehr' => 'talkEHR'] as $source => $name) {
+            $user = User::factory()->create(['email' => "admin-{$source}@riverside.example"]);
+            $practice = Practice::factory()->create(['user_id' => $user->id, 'source_system' => $source, 'main_email' => null, 'main_phone' => '(732) 555-0148']);
+            $order = $this->makeProfessionalOrder($user);
+
+            $page = Livewire::actingAs($user)
+                ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+                ->set('screen', 't_practice')
+                ->assertSet('mainEmail', "admin-{$source}@riverside.example")
+                ->assertSeeHtml('data-partner-locked="main_email"')
+                ->assertSee("From your {$name} account. To change it, update it there.")
+                ->assertDontSeeHtml('data-use-account-email');
+            $this->assertMatchesRegularExpression('/wire:model\.blur="mainEmail"[^>]*readonly/s', $page->html());
+
+            // A tampered request is overwritten with the partner's email before anything is saved.
+            $page->set('mainEmail', 'QA-EDIT@elsewhere.example')->call('continueFromPractice', false, true);
+            $this->assertSame("admin-{$source}@riverside.example", $practice->fresh()->main_email);
+        }
+
+        // CareCloud sends no practice email: a blank one is the client's to fill in; once filled it is the partner's.
+        $cch = User::factory()->create(['email' => 'jane@cch.example']);
+        $cchPractice = Practice::factory()->create(['user_id' => $cch->id, 'source_system' => 'cch', 'main_email' => null]);
+        $cchPage = Livewire::actingAs($cch)->test('portal.practice-intake-wizard', ['orderIds' => [$this->makeProfessionalOrder($cch)->id]])->set('screen', 't_practice');
+        $this->assertStringNotContainsString('data-partner-locked="main_email"', $cchPage->html());
+        $cchPractice->update(['main_email' => 'office@cch.example']);
+        $this->assertStringContainsString('data-partner-locked="main_email"', Livewire::actingAs($cch->fresh())->test('portal.practice-intake-wizard', ['orderIds' => [$cch->orders()->first()->id]])->set('screen', 't_practice')->html());
+
+        // A direct sign-up can still type its own.
+        $direct = User::factory()->create(['email' => 'casey@practice.example']);
+        Practice::factory()->create(['user_id' => $direct->id, 'source_system' => null, 'main_email' => null]);
+        $html = Livewire::actingAs($direct)->test('portal.practice-intake-wizard', ['orderIds' => [$this->makeProfessionalOrder($direct)->id]])->set('screen', 't_practice')->html();
+        $this->assertDoesNotMatchRegularExpression('/wire:model\.blur="mainEmail"[^>]*readonly/s', $html);
+        $this->assertStringNotContainsString('data-partner-locked="main_email"', $html);
+    }
+
     public function test_main_email_has_a_quick_add_for_the_sign_up_email(): void
     {
         $user = User::factory()->create(['email' => 'casey@practice.example']);
