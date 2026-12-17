@@ -7,7 +7,8 @@ $account = \App\Services\ClientAccount::for($user);
 $isMember = $isClient && $user->isPracticeMember();
 $hasOrders = $isClient && ! $isMember && $account->orders()->isNotEmpty();
 $practice = $isClient ? $user->practice : null;
-$twoFactorOff = ! $user->hasEnabledTwoFactorAuthentication();
+// Two-step verification is the partner's (talkEHR / CareCloud) for their clients: nothing to turn on here.
+$twoFactorOff = $user->partnerName() === null && ! $user->hasEnabledTwoFactorAuthentication();
 $openQuestions = $hasOrders
     ? $account->orders()->map->intakeSubmission->filter()->unique('id')
         ->flatMap->reviewerQuestions->reject->isAnswered()->count()

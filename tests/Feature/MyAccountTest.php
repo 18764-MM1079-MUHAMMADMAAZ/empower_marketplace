@@ -393,6 +393,18 @@ class MyAccountTest extends TestCase
             ->assertDontSee('data-security-attention', false);
     }
 
+    public function test_talkehr_and_carecloud_clients_get_no_two_step_alert_or_menu_badge(): void
+    {
+        foreach (['talkehr', 'cch'] as $source) {
+            [$user, , $practice] = $this->client(practiceAttributes: ['source_system' => $source]);
+
+            $this->actingAs($user)->withoutVite()->get(route('account'))
+                ->assertDontSee('data-alert-two-factor', false)
+                ->assertDontSee('Two-step verification is off.')
+                ->assertDontSee('data-security-attention', false);
+        }
+    }
+
     public function test_open_reviewer_questions_show_the_answer_questions_alert(): void
     {
         [$user, $order] = $this->client();
