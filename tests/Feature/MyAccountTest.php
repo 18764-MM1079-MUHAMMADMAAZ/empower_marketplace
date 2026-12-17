@@ -626,14 +626,15 @@ class MyAccountTest extends TestCase
             ->assertSeeHtml('href="'.route('account.hotline-poster').'"');
     }
 
-    public function test_hotline_hides_the_poster_for_a_practice_with_its_own_number(): void
+    public function test_hotline_offers_the_poster_to_a_practice_with_its_own_number_too(): void
     {
         [$user, $order] = $this->client(practiceAttributes: ['uses_ehcp_hotline' => false, 'compliance_hotline_number' => '(555) 555-0100']);
         $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::Approved, 'submitted_at' => now()]);
         $this->actingAs($user);
 
         Livewire::test('account.hotline')
-            ->assertDontSee('Compliance Hotline Poster');
+            ->assertSeeHtml('data-hotline-poster')
+            ->assertSeeHtml('href="'.route('account.hotline-poster').'"');
     }
 
     public function test_generating_a_document_again_bumps_its_version(): void

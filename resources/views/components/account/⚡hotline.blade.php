@@ -211,8 +211,7 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
             class="text-[13px] font-semibold text-[#0b7fb3] hover:underline">Use the Empower Compliance Hotline</button>
         @endif
     </div>
-    {{-- The poster prints the Empower hotline number, so it's offered to practices using it (no approval needed). --}}
-    @if($usesEmpower)
+    {{-- The poster is offered to every practice, whichever hotline it uses (no approval needed). --}}
     <div class="mt-4.5 flex flex-wrap items-center gap-3 rounded-xl border border-[#e3e8ef] bg-[#f8fafc] p-3.5" data-hotline-poster>
         <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-white text-[#145a93] border border-[#e3e8ef]" aria-hidden="true">
             <svg class="h-4.5 w-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6" /></svg>
@@ -227,7 +226,6 @@ $button ='inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-
             Download
         </a>
     </div>
-    @endif
     @if($saved)
     <p role="status" class="mt-3 text-[13px] text-[#146c43]">Hotline saved. Your compliance manuals will be regenerated with the new details.</p>
     @endif
