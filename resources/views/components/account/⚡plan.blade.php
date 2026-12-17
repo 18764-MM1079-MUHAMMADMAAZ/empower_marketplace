@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Mail\PlanChangeRequestMail;
 use App\Models\ActivityLog;
 use App\Models\Order;
+use App\Models\PlanChangeRequest;
 use App\Models\User;
 use App\Notifications\PlanChangeRequestedNotification;
 use App\Services\ClientAccount;
@@ -69,6 +70,45 @@ new class extends Component
             ->where('created_at', '>=', now()->subDays(30))
             ->latest('id')
             ->first();
+    }
+
+    /**
+     * What became of the latest request: still waiting ('pending'), or already carried out ('done', with
+     * the package it moved to and when). A request the Empower team cancelled shows nothing. So the note
+     * under the button never claims a change is awaiting approval after it was applied.
+     *
+     * @return array{state: string, at: \Illuminate\Support\Carbon, package: ?string}|null
+     */
+    #[Computed]
+    public function lastRequestOutcome(): ?array
+    {
+        $log = $this->lastRequest;
+
+        if (! $log) {
+            return null;
+        }
+
+        // A package change is a request on the account; the team marks it done (or cancelled) when approving.
+        $resolved = PlanChangeRequest::where('account_id', auth()->user()->account?->id)
+            ->whereIn('status', [PlanChangeRequest::DONE, PlanChangeRequest::CANCELLED])
+            ->where('resolved_at', '>=', $log->created_at->copy()->subMinute())
+            ->latest('resolved_at')->first();
+
+        if ($resolved) {
+            return $resolved->status === PlanChangeRequest::DONE
+                ? ['state' => 'done', 'at' => $resolved->resolved_at, 'package' => $resolved->to?->name]
+                : null;
+        }
+
+        // A providers / billing-cycle request has no such record: the team's edit to the plan answers it.
+        $edited = ActivityLog::where('user_id', auth()->id())
+            ->whereIn('event_type', ['plan.providers_updated_by_admin', 'plan.billing_cycle_updated_by_admin'])
+            ->where('created_at', '>', $log->created_at)
+            ->latest('id')->first();
+
+        return $edited
+            ? ['state' => 'done', 'at' => $edited->created_at, 'package' => null]
+            : ['state' => 'pending', 'at' => $log->created_at, 'package' => null];
     }
 
     /** Other packages the client can ask for, cheapest first (a package with no list price ranks last). */
@@ -286,10 +326,16 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
             <button type="button" wire:click="cancelRequest" class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Cancel</button>
         </div>
     </form>
-    @elseif($this->canRequest && $this->lastRequest)
+    @elseif($this->canRequest && ($outcome = $this->lastRequestOutcome))
+    @if($outcome['state'] === 'pending')
     <p role="status" class="mt-4 rounded-lg bg-[#e8f1fa] px-3.5 py-2.5 text-[13px] text-[#145a93]" data-plan-change-pending>
-        Change requested on {{ $this->lastRequest->created_at->format('M j, Y') }}. The Empower team will update your plan and let you know.
+        Change requested on {{ $outcome['at']->format('M j, Y') }}. The Empower team will update your plan and let you know.
     </p>
+    @else
+    <p role="status" class="mt-4 rounded-lg bg-[#e7f5ee] px-3.5 py-2.5 text-[13px] text-[#146c43]" data-plan-change-done>
+        {{ $outcome['package'] ? "Your plan was changed to {$outcome['package']} on " : 'Your plan was updated on ' }}{{ $outcome['at']->format('M j, Y') }}.
+    </p>
+    @endif
     @endif
 
     @if($features->isNotEmpty())

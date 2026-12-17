@@ -6,6 +6,7 @@ use App\Enums\IntakeSubmissionStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
+use App\Models\ActivityLog;
 use App\Models\IntakeAnswer;
 use App\Models\IntakeQuestion;
 use App\Models\IntakeSection;
@@ -85,6 +86,34 @@ class PackageChangeApprovalTest extends TestCase
 
         $this->assertSame(PlanChangeRequest::DONE, $request->fresh()->status);
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'account.package_change_approved']);
+    }
+
+    public function test_the_plan_card_stops_saying_a_change_is_pending_once_it_is_approved(): void
+    {
+        [$admin, $account, , $advanced, $request, $owner] = $this->setUpAccount();
+        // What the client's own "Send request" records.
+        ActivityLog::record('plan.change_requested', 'Requested a plan change: Essential → Advanced', user: $owner);
+
+        Livewire::actingAs($owner)->test('account.plan')
+            ->assertSeeHtml('data-plan-change-pending')->assertDontSeeHtml('data-plan-change-done');
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $account])->call('approvePackageChange');
+
+        Livewire::actingAs($owner)->test('account.plan')
+            ->assertDontSeeHtml('data-plan-change-pending')
+            ->assertSeeHtml('data-plan-change-done')
+            ->assertSee('Your plan was changed to Advanced Compliance on '.now()->format('M j, Y').'.');
+    }
+
+    public function test_a_cancelled_request_shows_no_pending_note_either(): void
+    {
+        [$admin, , , , $request, $owner] = $this->setUpAccount();
+        ActivityLog::record('plan.change_requested', 'Requested a plan change', user: $owner);
+
+        app(PlanChangeRequests::class)->resolve($request->fresh(), PlanChangeRequest::CANCELLED, $admin);
+
+        Livewire::actingAs($owner)->test('account.plan')
+            ->assertDontSeeHtml('data-plan-change-pending')->assertDontSeeHtml('data-plan-change-done');
     }
 
     public function test_a_partner_clients_new_order_stays_partner_billed(): void
