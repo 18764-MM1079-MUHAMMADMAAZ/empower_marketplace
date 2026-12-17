@@ -65,6 +65,21 @@ class LmsOrderConfirmationButtonTest extends TestCase
             ->assertSee('Upgrade to Professional, Advanced or Complete to unlock training.');
     }
 
+    public function test_the_greyed_go_to_lms_buttons_for_essential_go_nowhere(): void
+    {
+        $user = User::factory()->create();
+        $this->assertFalse($user->hasLmsAccess());
+
+        $header = Livewire::actingAs($user)->test('header-lms-button')->assertSeeHtml('data-lms-button-locked')->html();
+        $this->assertStringNotContainsString('#pricing', $header);
+        $this->assertDoesNotMatchRegularExpression('/<a[^>]*data-lms-button-locked/', $header);
+        $this->assertStringContainsString('aria-disabled="true"', $header);
+
+        $order = $this->paidStep1('essential')->html();
+        $this->assertStringNotContainsString('#pricing', $order);
+        $this->assertDoesNotMatchRegularExpression('/<a[^>]*data-order-lms-button-locked/', $order);
+    }
+
     public function test_a_talkehr_subscription_confirmation_has_no_go_to_lms_button(): void
     {
         $this->paidStep1('complete', ['payment_status' => PaymentStatus::ExternallyBilled, 'amount_paid' => 0], ['source_system' => 'talkehr'])
