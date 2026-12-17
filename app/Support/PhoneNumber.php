@@ -32,6 +32,65 @@ final class PhoneNumber
         return sprintf('(%s) %s-%s', substr($digits, 0, 3), substr($digits, 3, 3), substr($digits, 6));
     }
 
+    /**
+     * What's wrong with a typed US number, or null when it's dialable: only digits and the usual
+     * separators, 10 digits (or 11 with the country code 1), and an area code and exchange that don't
+     * start with 0 or 1 or end in 11 (so "0544546564" and "123-456-7890" are refused).
+     */
+    public static function problem(string $value): ?string
+    {
+        if (! preg_match('/^[\d\s().+-]+$/', $value)) {
+            return 'Use digits only. Spaces, dashes and brackets are fine.';
+        }
+
+        $formatted = self::format($value);
+
+        if ($formatted === null) {
+            return 'Enter a 10-digit US phone number.';
+        }
+
+        $digits = preg_replace('/\D/', '', $formatted);
+
+        if (! preg_match('/^[2-9]\d\d[2-9]\d\d\d{4}$/', $digits) || substr($digits, 1, 2) === '11' || substr($digits, 4, 2) === '11') {
+            return "Enter a valid US phone number. The area code and the next 3 digits can't start with 0 or 1.";
+        }
+
+        return null;
+    }
+
+    /**
+     * The intake's hotline answer: a US phone number, an email, or both (separated by "/", ",", ";" or
+     * "and"/"or"). Returns the parts, phone numbers formatted, or the first problem found.
+     *
+     * @return array{parts: array<int, string>, error: ?string}
+     */
+    public static function parseHotlineContact(string $value): array
+    {
+        $parts = array_values(array_filter(array_map('trim', preg_split('/\s*[\/,;|]\s*|\s+(?:and|or)\s+/i', $value))));
+
+        if ($parts === []) {
+            return ['parts' => [], 'error' => 'Enter a hotline number, an email address, or both.'];
+        }
+
+        foreach ($parts as $i => $part) {
+            if (str_contains($part, '@')) {
+                if (! filter_var($part, FILTER_VALIDATE_EMAIL)) {
+                    return ['parts' => [], 'error' => "\"{$part}\" isn't a valid email address."];
+                }
+
+                continue;
+            }
+
+            if (($problem = self::problem($part)) !== null) {
+                return ['parts' => [], 'error' => $problem];
+            }
+
+            $parts[$i] = self::format($part);
+        }
+
+        return ['parts' => $parts, 'error' => null];
+    }
+
     /** The formatted number when possible, otherwise the value unchanged (trimmed). */
     public static function tidy(?string $value): string
     {

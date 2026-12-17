@@ -1622,6 +1622,27 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertNull($practice->fresh()->hotline_poster_count);
     }
 
+    public function test_the_hotline_answer_must_be_a_dialable_us_number_an_email_or_both(): void
+    {
+        $user = User::factory()->create();
+        $practice = Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+        $wizard = fn () => Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 't_hotline')->set('usesEhcpHotline', false);
+
+        foreach (['0544546564' => 'valid US phone number', '123-456-7890' => 'valid US phone number', 'call us' => 'digits only', '555 0100' => '10-digit', 'ethics@' => 'valid email', '(732) 555-0100 / nope@' => 'valid email'] as $bad => $why) {
+            $wizard()->set('hotlineContact', $bad)->call('continueFromHotline')->assertHasErrors(['hotlineContact'])->assertSee($why)->assertSet('screen', 't_hotline');
+        }
+
+        $wizard()->set('hotlineContact', '732.555.0100 and ethics@practice.com')->call('continueFromHotline')->assertHasNoErrors()->assertSet('screen', 't_leadership');
+        $this->assertSame('(732) 555-0100 / ethics@practice.com', $practice->fresh()->compliance_hotline_number);
+
+        // Words inside an email address are not separators.
+        $wizard()->set('hotlineContact', 'info@or-and.com')->call('continueFromHotline')->assertHasNoErrors();
+        $this->assertSame('info@or-and.com', $practice->fresh()->compliance_hotline_number);
+    }
+
     public function test_team_hotline_screen_requires_hotline_contact_unless_using_the_shared_hotline(): void
     {
         $user = User::factory()->create();

@@ -2239,6 +2239,19 @@ new class extends Component
             }
 
             $this->validate($rules);
+
+            // A US number, an email, or both: anything else is explained instead of saved.
+            if ($this->usesEhcpHotline === false) {
+                $contact = PhoneNumber::parseHotlineContact($this->hotlineContact);
+
+                if ($contact['error'] !== null) {
+                    $this->addError('hotlineContact', $contact['error']);
+
+                    return;
+                }
+
+                $this->hotlineContact = implode(' / ', $contact['parts']);
+            }
         }
 
         // The poster count is no longer asked here; any count already saved (or set by an admin
@@ -4209,9 +4222,9 @@ new class extends Component
                 <div class="reveal-in rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] p-4">
                     <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Hotline number and/or email <span
                             class="text-red-500">*</span></label>
-                    <input wire:model="hotlineContact" type="text" required maxlength="200"
+                    <input wire:model="hotlineContact" type="text" required maxlength="200" autocomplete="off" placeholder="(555) 555-0100 or hotline@practice.com" aria-describedby="hotline-contact-help"
                         class="w-full rounded-xl border {{ $errors->has('hotlineContact') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
-                    @error('hotlineContact') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    @error('hotlineContact') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @else <p id="hotline-contact-help" class="mt-1 text-xs text-[#5d6e7f]">A US phone number, an email address, or both separated by a slash.</p> @enderror
                 </div>
                 @endif
 

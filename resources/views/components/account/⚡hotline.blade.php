@@ -4,6 +4,7 @@ use App\Enums\DocumentType;
 use App\Models\ActivityLog;
 use App\Models\GeneratedDocument;
 use App\Models\Practice;
+use App\Support\PhoneNumber;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
@@ -77,28 +78,10 @@ new class extends Component
         return strlen($digits) === 10 ? $digits : null;
     }
 
-    /**
-     * What's wrong with a typed number, or null when it's a dialable US (North American) number: only
-     * digits and the usual separators, 10 digits, and an area code and exchange that don't start with
-     * 0 or 1 or end in 11 (so "0544546564", "123-456-7890" and "911" style numbers are refused).
-     */
+    /** What's wrong with a typed number, or null when it's a dialable US number (see PhoneNumber::problem). */
     public static function problem(string $value): ?string
     {
-        if (! preg_match('/^[\d\s().+-]+$/', $value)) {
-            return 'Use digits only. Spaces, dashes and brackets are fine.';
-        }
-
-        $digits = self::digits($value);
-
-        if ($digits === null) {
-            return 'Enter a 10-digit US phone number.';
-        }
-
-        if (! preg_match('/^[2-9]\d\d[2-9]\d\d\d{4}$/', $digits) || substr($digits, 1, 2) === '11' || substr($digits, 4, 2) === '11') {
-            return "Enter a valid US phone number. The area code and the next 3 digits can't start with 0 or 1.";
-        }
-
-        return null;
+        return PhoneNumber::problem($value);
     }
 
     public static function format(string $digits): string
