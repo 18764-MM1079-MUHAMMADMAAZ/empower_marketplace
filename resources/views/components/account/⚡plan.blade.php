@@ -119,6 +119,13 @@ new class extends Component
             ->sortBy(fn (\App\Models\Package $p) => [(float) $p->annual_price > 0 ? (float) $p->annual_price : INF, $p->sort_order])->values();
     }
 
+    /** A talkEHR / CareCloud practice's provider count comes from the partner: it can't be changed here. */
+    #[Computed]
+    public function providersLocked(): bool
+    {
+        return (bool) $this->account->user->practice?->isPartnerLocked('billable_providers_count');
+    }
+
     private function currentProviders(): int
     {
         return max(1, (int) ($this->account->user->practice?->billable_providers_count ?? 1));
@@ -167,6 +174,11 @@ new class extends Component
         abort_unless($this->canRequest, 403);
 
         $cycles = $this->order->package?->hasMonthlyPricing() ? ['annual', 'monthly'] : ['annual'];
+
+        // Whatever the page sends, a partner practice's count is the partner's.
+        if ($this->providersLocked) {
+            $this->requestedProviders = $this->currentProviders();
+        }
 
         $this->validate([
             'requestedProviders' => 'required|integer|min:1|max:9999',
@@ -305,7 +317,12 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
                 </select>
             </label>
             <label class="flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Billable providers
-                <input type="number" min="1" max="9999" wire:model="requestedProviders" class="{{ $field }}" data-requested-providers>
+                <input type="number" min="1" max="9999" wire:model="requestedProviders" data-requested-providers
+                    @if($this->providersLocked) readonly aria-readonly="true" data-partner-locked="billable_providers_count" @endif
+                    class="{{ $field }} {{ $this->providersLocked ? 'bg-[#f0f4f8] text-[#5d6e7f] cursor-not-allowed' : '' }}">
+                @if($this->providersLocked)
+                <span class="text-xs font-normal text-[#5d6e7f]">From your {{ $account->user->partnerName() }} account. To change it, update it there.</span>
+                @endif
             </label>
             <label class="flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Billing period
                 <select wire:model="requestedCycle" class="{{ $field }}" data-requested-cycle>

@@ -239,4 +239,44 @@ class PlanChangeRequestTest extends TestCase
 
         $this->assertSame(0, PlanChangeRequest::count());
     }
+
+    /** QA: a talkEHR / CareCloud practice's provider count is the partner's, in "Request a change" and "Upgrade Your Package". */
+    public function test_a_partner_practices_provider_count_is_read_only_in_the_change_request(): void
+    {
+        [$user, $order, $practice] = $this->client(['payment_status' => PaymentStatus::ExternallyBilled], ['source_system' => 'talkehr']);
+        $user->forceFill(['is_practice_admin' => true])->save();
+
+        foreach (['talkehr' => 'talkEHR', 'cch' => 'CareCloud'] as $source => $name) {
+            $practice->update(['source_system' => $source]);
+            $user = $user->fresh();
+
+            $form = Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+                ->assertSet('requestedProviders', 3)
+                ->assertSeeHtml('data-partner-locked="billable_providers_count"')
+                ->assertSee("From your {$name} account.");
+            $this->assertMatchesRegularExpression('/data-requested-providers[^>]*readonly/s', $form->html());
+
+            // A tampered request keeps the partner's count: changing only the count is "no change".
+            $form->set('requestedProviders', 9)->set('note', '')->call('sendRequest')
+                ->assertHasErrors(['requestedProviders']);
+            $this->assertSame(3, $practice->fresh()->billable_providers_count);
+            $this->assertDatabaseMissing('activity_logs', ['event_type' => 'plan.change_requested']);
+        }
+
+        // "Upgrade Your Package" opens the same form with the package chosen: still the partner's count.
+        $practice->update(['source_system' => 'talkehr']);
+        $other = Package::factory()->create(['slug' => 'advanced', 'name' => 'Advanced Compliance', 'annual_price' => 2000, 'is_active' => true]);
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $other->id)->set('requestedProviders', 8)->call('sendRequest')->assertHasNoErrors();
+        $this->assertSame(3, $practice->fresh()->billable_providers_count);
+        $this->assertSame(3, ActivityLog::where('event_type', 'plan.change_requested')->sole()->metadata['providers']);
+    }
+
+    public function test_a_direct_clients_provider_count_stays_editable(): void
+    {
+        [$user] = $this->client();
+
+        $form = Livewire::actingAs($user)->test('account.plan')->call('startRequest')->assertDontSeeHtml('data-partner-locked');
+        $this->assertDoesNotMatchRegularExpression('/data-requested-providers[^>]*readonly/s', $form->html());
+    }
 }
