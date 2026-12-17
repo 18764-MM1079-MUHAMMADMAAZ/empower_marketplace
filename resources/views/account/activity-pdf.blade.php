@@ -6,10 +6,10 @@ Exported {{ now(\App\Services\ClientActivity::timezone())->format('M j, Y g:i A'
         <tr style="background-color:#f1f5f9;color:#334155;font-weight:bold;">
             <th width="6%">Sr. No.</th>
             <th width="13%">When ({{ $tz }})</th>
-            <th width="35%">Activity</th>
+            <th width="{{ $hasFailures ? 35 : 45 }}%">Activity</th>
             <th width="22%">Device &amp; location</th>
             <th width="14%">Type</th>
-            <th width="10%">Result</th>
+            @if($hasFailures)<th width="10%">Result</th>@endif
         </tr>
     </thead>
     <tbody>
@@ -17,13 +17,13 @@ Exported {{ now(\App\Services\ClientActivity::timezone())->format('M j, Y g:i A'
         <tr style="{{ $row['failed'] ? 'background-color:#fff7f6;' : '' }}">
             <td width="6%">{{ $row['sr'] }}</td>
             <td width="13%">{{ $row['when']->format('M j, Y g:i A') }}</td>
-            <td width="35%">{{ $row['title'] }}<br><span style="color:#5d6e7f;">{{ $row['actor'] }}</span></td>
+            <td width="{{ $hasFailures ? 35 : 45 }}%">{{ $row['title'] }}<br><span style="color:#5d6e7f;">{{ $row['actor'] }}</span></td>
             <td width="22%">{{ $row['where'] }}@if($row['detail'])<br><span style="color:#5d6e7f;">{{ $row['detail'] }}</span>@endif</td>
             <td width="14%">{{ $row['type_label'] }}</td>
-            <td width="10%">{{ $row['failed'] ? 'Failed' : '' }}</td>
+            @if($hasFailures)<td width="10%">{{ $row['failed'] ? 'Failed' : '' }}</td>@endif
         </tr>
         @empty
-        <tr><td colspan="6">No activity matches these filters.</td></tr>
+        <tr><td colspan="{{ $hasFailures ? 6 : 5 }}">No activity matches these filters.</td></tr>
         @endforelse
     </tbody>
 </table>

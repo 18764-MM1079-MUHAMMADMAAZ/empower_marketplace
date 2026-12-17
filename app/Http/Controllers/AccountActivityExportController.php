@@ -25,17 +25,19 @@ class AccountActivityExportController extends Controller
         $rows = $activity->query($type, $range, $search)->limit(5000)->get()
             ->values()
             ->map(fn ($log, $i) => ['sr' => $i + 1, ...$activity->present($log)]);
+        // The Result column only matters when something failed (a failed sign-in); otherwise it would be an empty column.
+        $hasFailures = $rows->contains('failed', true);
         $tz = ClientActivity::timezoneLabel();
         $name = 'activity-log-'.now(ClientActivity::timezone())->format('Y-m-d');
 
         if ($format === 'csv') {
             $csv = fopen('php://temp', 'r+');
-            fputcsv($csv, ['Sr. No.', "When ({$tz})", 'Activity', 'By', 'Device & location', 'Details', 'Type', 'Result']);
+            fputcsv($csv, ['Sr. No.', "When ({$tz})", 'Activity', 'By', 'Device & location', 'Details', 'Type', ...($hasFailures ? ['Result'] : [])]);
 
             foreach ($rows as $row) {
                 fputcsv($csv, [
                     $row['sr'], $row['when']->format('Y-m-d H:i'), $row['title'], $row['actor'],
-                    $row['where'], $row['detail'], $row['type_label'], $row['failed'] ? 'Failed' : '',
+                    $row['where'], $row['detail'], $row['type_label'], ...($hasFailures ? [$row['failed'] ? 'Failed' : ''] : []),
                 ]);
             }
 
@@ -47,7 +49,7 @@ class AccountActivityExportController extends Controller
             ]);
         }
 
-        $html = view('account.activity-pdf', ['rows' => $rows, 'user' => $user, 'tz' => $tz])->render();
+        $html = view('account.activity-pdf', ['rows' => $rows, 'user' => $user, 'tz' => $tz, 'hasFailures' => $hasFailures])->render();
 
         $pdf = new CompliancePdf('L', 'mm', 'A4', true, 'UTF-8');
         $pdf->setCreator(config('app.name'));

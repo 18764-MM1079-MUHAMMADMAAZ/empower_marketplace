@@ -234,6 +234,21 @@ class ClientActivityLogTest extends TestCase
         $this->assertStringStartsWith('%PDF', $pdf->getContent());
     }
 
+    public function test_the_export_has_a_result_column_only_when_something_failed(): void
+    {
+        [$user] = $this->client();
+        ActivityLog::record('auth.login', 'Signed in with email & password', user: $user);
+
+        $csv = $this->actingAs($user)->get(route('account.activity.export', ['format' => 'csv']))->getContent();
+        $this->assertStringNotContainsString('Result', $csv);
+
+        ActivityLog::record('auth.login_failed', 'Failed sign-in attempt', user: $user);
+
+        $csv = $this->actingAs($user)->get(route('account.activity.export', ['format' => 'csv']))->getContent();
+        $this->assertStringContainsString('Result', $csv);
+        $this->assertStringContainsString('Failed', $csv);
+    }
+
     public function test_an_admin_sets_the_user_type_and_the_client_sees_it_in_their_activity(): void
     {
         [$user] = $this->client();
