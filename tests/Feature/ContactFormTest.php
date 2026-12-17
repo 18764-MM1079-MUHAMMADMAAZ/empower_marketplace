@@ -91,6 +91,24 @@ class ContactFormTest extends TestCase
             ->assertSet('practiceName', 'Provider Family Medicine');
     }
 
+    public function test_a_signed_in_clients_name_email_and_practice_are_locked_and_always_their_own(): void
+    {
+        $user = User::factory()->create(['name' => 'Jane Provider', 'email' => 'jane@practice.com']);
+        Practice::factory()->create(['user_id' => $user->id, 'name' => 'Provider Family Medicine']);
+
+        $dialog = Livewire::actingAs($user)->test('contact-dialog')->call('openWith', 'general');
+        $html = $dialog->html();
+        foreach (['cd-name', 'cd-email', 'cd-practice'] as $id) {
+            $this->assertMatchesRegularExpression('/id="'.$id.'"[^>]*readonly/', $html);
+        }
+        $this->assertDoesNotMatchRegularExpression('/id="cd-providers"[^>]*readonly/', $html);
+
+        // A tampered request can't change them: the account's own details are what is stored.
+        $dialog->set('name', 'Someone Else')->set('email', 'other@example.com')->set('practiceName', 'Another Clinic')
+            ->call('submit')->assertHasNoErrors();
+        $this->assertDatabaseHas('leads', ['name' => 'Jane Provider', 'email' => 'jane@practice.com', 'practice_name' => 'Provider Family Medicine']);
+    }
+
     public function test_billable_providers_is_prefilled_from_the_account_and_stays_editable(): void
     {
         $user = User::factory()->create();
@@ -106,7 +124,7 @@ class ContactFormTest extends TestCase
 
     public function test_practice_name_rejects_special_characters_only_but_accepts_real_names(): void
     {
-        foreach (['@#$%^&*', '!!!---', '@@##$$%%'] as $bad) {
+        foreach (['@#$%^&*', '!!!---', '@@##$$%%', '12344', '1234 5-6', '(555) 123'] as $bad) {
             Livewire::test('contact-dialog')->call('openWith', 'general')
                 ->set('name', 'Jane Doe')->set('email', 'jane@example.com')->set('practiceName', $bad)
                 ->call('submit')
@@ -146,6 +164,9 @@ class ContactFormTest extends TestCase
 
     public function test_guests_details_are_left_blank(): void
     {
+        // A guest's fields are open for typing.
+        $this->assertDoesNotMatchRegularExpression('/id="cd-name"[^>]*readonly/', Livewire::test('contact-dialog')->call('openWith', 'general')->html());
+
         Livewire::test('contact-dialog')
             ->call('openWith', 'general')
             ->assertSet('name', '')

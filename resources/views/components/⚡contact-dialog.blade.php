@@ -34,7 +34,7 @@ new class extends Component
     #[Validate('required|email:rfc,filter|max:150')]
     public string $email = '';
 
-    #[Validate(['required', 'string', 'max:150', "regex:/^(?=.*[\p{L}\p{N}])[\p{L}\p{N}\s&'’.,()\/#-]+$/u"])]
+    #[Validate(['required', 'string', 'max:150', "regex:/^(?=.*\p{L})[\p{L}\p{N}\s&'’.,()\/#-]+$/u"])]
     public string $practiceName = '';
 
     #[Validate('nullable|integer|min:1|max:100000')]
@@ -52,7 +52,7 @@ new class extends Component
         return [
                         'name.regex' => 'Please enter a valid name using letters only.',
                                                 'billableProviders.integer' => 'Billable providers must be a whole number.',
-            'practiceName.regex' => 'Please enter a valid practice name.',
+            'practiceName.regex' => 'Please enter a valid practice name. It must include letters, not only numbers.',
             'message.not_regex' => 'Please remove the < and > characters.',
         ];
     }
@@ -77,6 +77,22 @@ new class extends Component
     public function copy(): array
     {
         return self::TOPICS[$this->topic] ?? self::TOPICS['general'];
+    }
+
+    /** A signed-in client's own name, email and practice name are filled in and can't be changed here. */
+    public function lockedFields(): array
+    {
+        $user = auth()->user();
+
+        if (! $user) {
+            return [];
+        }
+
+        return array_filter([
+            'name' => $user->name,
+            'email' => $user->email,
+            'practiceName' => $user->practice?->name,
+        ], 'filled');
     }
 
     public function mount(): void
@@ -117,6 +133,11 @@ new class extends Component
             $this->addError('email', 'Too many requests. Please try again in a few minutes.');
 
             return;
+        }
+
+        // Whatever the page sends, a signed-in client's own details are the ones used.
+        foreach ($this->lockedFields() as $field => $value) {
+            $this->{$field} = $value;
         }
 
         $this->validate();
@@ -196,6 +217,7 @@ new class extends Component
                     class="rounded-full bg-[#3a9bd5] px-6 py-2 text-sm font-semibold text-white hover:bg-[#2b82b8] transition-colors">Done</button>
             </div>
             @else
+            @php($locked = $this->lockedFields())
             <form wire:submit="submit" novalidate>
                 <div class="px-6 py-5 space-y-4">
                     <div>
@@ -211,14 +233,14 @@ new class extends Component
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-bold text-[#31465b] mb-1.5" for="cd-name"><span class="text-red-600" aria-hidden="true">*</span> Full name</label>
-                            <input wire:model="name" id="cd-name" type="text" autocomplete="name" required
-                                class="w-full rounded-xl border {{ $errors->has('name') ? 'border-red-500' : 'border-[#c9d6e3]' }} bg-white px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#3a9bd5] focus:border-transparent">
+                            <input wire:model="name" id="cd-name" type="text" autocomplete="name" required @if(isset($locked['name'])) readonly aria-readonly="true" title="From your account" @endif
+                                class="w-full rounded-xl border {{ $errors->has('name') ? 'border-red-500' : 'border-[#c9d6e3]' }} {{ isset($locked['name']) ? 'bg-[#f1f5f9] text-[#5d6e7f] cursor-not-allowed' : 'bg-white' }} px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#3a9bd5] focus:border-transparent">
                             @error('name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-[#31465b] mb-1.5" for="cd-email"><span class="text-red-600" aria-hidden="true">*</span> Work email</label>
-                            <input wire:model="email" id="cd-email" type="email" autocomplete="email" required
-                                class="w-full rounded-xl border {{ $errors->has('email') ? 'border-red-500' : 'border-[#c9d6e3]' }} bg-white px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#3a9bd5] focus:border-transparent">
+                            <input wire:model="email" id="cd-email" type="email" autocomplete="email" required @if(isset($locked['email'])) readonly aria-readonly="true" title="From your account" @endif
+                                class="w-full rounded-xl border {{ $errors->has('email') ? 'border-red-500' : 'border-[#c9d6e3]' }} {{ isset($locked['email']) ? 'bg-[#f1f5f9] text-[#5d6e7f] cursor-not-allowed' : 'bg-white' }} px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#3a9bd5] focus:border-transparent">
                             @error('email') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                     </div>
@@ -226,8 +248,8 @@ new class extends Component
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-bold text-[#31465b] mb-1.5" for="cd-practice"><span class="text-red-600" aria-hidden="true">*</span> Practice name</label>
-                            <input wire:model="practiceName" id="cd-practice" type="text" autocomplete="organization" required
-                                class="w-full rounded-xl border {{ $errors->has('practiceName') ? 'border-red-500' : 'border-[#c9d6e3]' }} bg-white px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#3a9bd5] focus:border-transparent">
+                            <input wire:model="practiceName" id="cd-practice" type="text" autocomplete="organization" required @if(isset($locked['practiceName'])) readonly aria-readonly="true" title="From your account" @endif
+                                class="w-full rounded-xl border {{ $errors->has('practiceName') ? 'border-red-500' : 'border-[#c9d6e3]' }} {{ isset($locked['practiceName']) ? 'bg-[#f1f5f9] text-[#5d6e7f] cursor-not-allowed' : 'bg-white' }} px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#3a9bd5] focus:border-transparent">
                             @error('practiceName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
