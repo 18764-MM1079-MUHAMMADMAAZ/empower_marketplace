@@ -60,7 +60,10 @@ class AccountPlanChange
         $to = $package->name.', '.$cycle->label().', '.$providers.' '.($providers === 1 ? 'provider' : 'providers');
         $tail = ". Reason: {$reason}".(filled($note) ? ' ('.trim($note).')' : '').'.';
 
-        DB::transaction(function () use ($account, $order, $package, $cycle, $providers, $when, $practices, $currentCycle, $nowProviders, $from, $to, $tail, $by) {
+        $oldInvoice = $newInvoice = null;
+        $invoiceNote = '';
+
+        DB::transaction(function () use (&$oldInvoice, &$newInvoice, &$invoiceNote, $account, $order, $package, $cycle, $providers, $when, $practices, $currentCycle, $nowProviders, $from, $to, $tail, $by) {
             if ($when === 'now') {
                 $updates = ['package_id' => $package->id, 'billing_cycle' => $cycle, 'scheduled_package_id' => null, 'scheduled_billing_cycle' => null];
                 if ($order->payment_status === PaymentStatus::Trialing) {
@@ -69,8 +72,10 @@ class AccountPlanChange
                 }
                 $order->update($updates);
                 $practices->each(fn ($p) => $p->update(['billable_providers_count' => $providers, 'scheduled_billable_providers' => null]));
+                [$oldInvoice, $newInvoice] = $this->syncPartnerPrice($order, $providers);
+                $invoiceNote = $newInvoice !== null && $oldInvoice !== $newInvoice ? ' The invoice amount changed from $'.number_format($oldInvoice, 2).' to $'.number_format($newInvoice, 2).'.' : '';
 
-                ActivityLog::record('account.plan_changed', "Plan changed now: {$from} → {$to}. Nothing was charged; the new price applies from the next renewal{$tail}", user: $by, order: $order, subject: $account, metadata: ['account_id' => $account->id, 'to_package_id' => $package->id]);
+                ActivityLog::record('account.plan_changed', "Plan changed now: {$from} → {$to}. Nothing was charged; the new price applies from the next renewal.{$invoiceNote}{$tail}", user: $by, order: $order, subject: $account, metadata: ['account_id' => $account->id, 'to_package_id' => $package->id, 'invoice_from' => $oldInvoice, 'invoice_to' => $newInvoice]);
             } else {
                 $order->update([
                     'scheduled_package_id' => $package->id === $order->package_id ? null : $package->id,
@@ -87,6 +92,32 @@ class AccountPlanChange
         }
 
         return $when;
+    }
+
+    /**
+     * An order billed through talkEHR / CareCloud carries the amount of the partner invoice in original_price
+     * (the plan chip, the receipt and the finance report read it), so it follows the package, billing period
+     * and provider count. Card orders are charged at renewal from the package price and keep their own amounts.
+     */
+    public function syncPartnerPrice(Order $order, int $providers): array
+    {
+        $order->refresh();
+
+        if ($order->payment_status !== PaymentStatus::ExternallyBilled) {
+            return [null, null];
+        }
+
+        $old = (float) $order->original_price;
+        $price = $order->package?->priceForCycle($order->billing_cycle ?? BillingCycle::Annual);
+
+        if ($price === null) {
+            return [$old, null];
+        }
+
+        $new = $price * max(1, $providers);
+        $order->update(['original_price' => $new]);
+
+        return [$old, $new];
     }
 
     public function cancelScheduled(Account $account, Order $order, User $by): void

@@ -18,6 +18,13 @@ class ActivityLog extends Model
     /** @use HasFactory<ActivityLogFactory> */
     use HasFactory;
 
+    /** The log is the evidence trail: the app never edits or removes an entry (the database enforces it too). */
+    protected static function booted(): void
+    {
+        static::updating(fn () => throw new \LogicException('The activity log is append-only: entries cannot be edited.'));
+        static::deleting(fn () => throw new \LogicException('The activity log is append-only: entries cannot be deleted.'));
+    }
+
     /**
      * @return array<string, string>
      */

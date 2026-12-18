@@ -51,6 +51,34 @@ class AccountPlanChangeTest extends TestCase
         $this->assertTrue(ActivityLog::where('event_type', 'account.plan_changed')->where('description', 'like', '%Essential Compliance, Annual, 2 providers → Professional Compliance, Monthly, 5 providers%')->exists());
     }
 
+    public function test_a_partner_order_invoice_amount_follows_the_new_package_and_providers(): void
+    {
+        [$page, , $order, , $pro] = $this->setUpPage([
+            'payment_status' => PaymentStatus::ExternallyBilled, 'billing_cycle' => BillingCycle::Monthly, 'original_price' => 98,
+        ]);
+
+        $page->call('openPlan')->set('pkgTo', (string) $pro->id)->set('pkgCycle', 'monthly')->set('pkgProviders', 3)
+            ->set('reason', 'More providers joined')->call('savePlan')->assertHasNoErrors();
+
+        // Professional $99 x 3 providers: the invoice amount is no longer the Essential one.
+        $this->assertEquals(297, $order->fresh()->original_price);
+
+        // The evidence trail says what the invoice went from and to, and who did it.
+        $log = ActivityLog::where('event_type', 'account.plan_changed')->sole();
+        $this->assertStringContainsString('The invoice amount changed from $98.00 to $297.00.', $log->description);
+        $this->assertEquals([98, 297], [$log->metadata['invoice_from'], $log->metadata['invoice_to']]);
+        $this->assertNotNull($log->user_id);
+    }
+
+    public function test_a_card_order_keeps_its_own_amount_when_the_plan_changes(): void
+    {
+        [$page, , $order, , $pro] = $this->setUpPage(['original_price' => 98]);
+
+        $page->call('openPlan')->set('pkgTo', (string) $pro->id)->set('pkgProviders', 3)->set('reason', 'More providers joined')->call('savePlan')->assertHasNoErrors();
+
+        $this->assertEquals(98, $order->fresh()->original_price);
+    }
+
     public function test_changing_on_the_next_billed_date_only_schedules_it_and_the_daily_job_applies_it(): void
     {
         [$page, , $order, , $pro, $practice] = $this->setUpPage(['next_bill_date' => now()->addDays(10)]);

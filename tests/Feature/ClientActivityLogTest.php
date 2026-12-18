@@ -128,8 +128,11 @@ class ClientActivityLogTest extends TestCase
         [$user] = $this->client();
         ActivityLog::record('auth.login', 'Signed in with email & password', user: $user);
         ActivityLog::record('document.downloaded', 'Downloaded HIPAA Security Manual', user: $user);
-        $old = ActivityLog::record('account.password_changed', 'Changed password', user: $user);
-        $old->forceFill(['created_at' => now()->subDays(20)])->save();
+        // Entries can't be edited once written, so the old one is inserted with its date.
+        ActivityLog::unguarded(fn () => ActivityLog::create([
+            'user_id' => $user->id, 'event_type' => 'account.password_changed', 'description' => 'Changed password',
+            'created_at' => now()->subDays(20), 'updated_at' => now()->subDays(20),
+        ]));
         $this->actingAs($user);
 
         Livewire::test('account.activity-log')

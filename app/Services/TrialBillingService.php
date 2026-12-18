@@ -132,6 +132,11 @@ class TrialBillingService
             $practice->update(['billable_providers_count' => $practice->scheduled_billable_providers, 'scheduled_billable_providers' => null]);
             ActivityLog::record('plan.providers_changed', "Billable providers changed from {$from} to {$practice->billable_providers_count} at renewal.", user: $order->user, order: $order, subject: $practice);
         }
+
+        [$oldInvoice, $newInvoice] = app(AccountPlanChange::class)->syncPartnerPrice($order, (int) ($practice?->billable_providers_count ?? 1));
+        if ($newInvoice !== null && $oldInvoice !== $newInvoice) {
+            ActivityLog::record('plan.invoice_amount_changed', 'The invoice amount changed from $'.number_format($oldInvoice, 2).' to $'.number_format($newInvoice, 2).' when the scheduled plan change took effect.', user: $order->user, order: $order, metadata: ['invoice_from' => $oldInvoice, 'invoice_to' => $newInvoice]);
+        }
     }
 
     /**
