@@ -2803,6 +2803,31 @@ class PortalTest extends TestCase
         $page->call('editIntakeAnswer', 'services')->assertSet('step', 2)->assertSet('editIntakeScreen', 'services');
     }
 
+    /** QA: screens moved past with "Skip for now" are not counted as done in Step 3's "Your answers". */
+    public function test_step_3_answers_do_not_count_skipped_screens_as_done(): void
+    {
+        $user = User::factory()->create(['name' => 'Jon Abbey']);
+        Practice::factory()->locked()->create(['user_id' => $user->id, 'name' => 'Sunrise Family Medicine']);
+        $package = Package::factory()->create(['slug' => 'professional', 'annual_price' => 1299, 'is_active' => true]);
+        $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => PaymentStatus::SimulatedPaid, 'status' => OrderStatus::Paid]);
+        IntakeSubmission::factory()->create([
+            'order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'services',
+            'wizard_reached_screens' => ['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo', 't_practice', 't_officers', 't_it', 't_hotline', 't_leadership'],
+            'wizard_skipped_screens' => ['t_officers', 't_it', 't_hotline'],
+        ]);
+
+        $rows = collect(Livewire::actingAs($user)->test('portal')->set('step', 3)->instance()->answerSummaryRows)->keyBy('label');
+
+        $this->assertSame(4, $rows['Practice basics']['done']);
+        $this->assertSame(2, $rows['Your team']['done']);
+        $this->assertSame(5, $rows['Your team']['total']);
+
+        $details = collect($rows['Your team']['details'])->keyBy('screen');
+        $this->assertTrue($details['t_practice']['done']);
+        $this->assertFalse($details['t_officers']['done']);
+        $this->assertFalse($details['t_it']['done']);
+    }
+
     /**
      * A client can type a custom name/title over the defaults, step back into the practice
      * intake wizard (e.g. to fix an answer), and return to Step 3 without losing what they typed

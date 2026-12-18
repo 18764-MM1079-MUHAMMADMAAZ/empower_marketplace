@@ -400,10 +400,18 @@ new class extends Component
         'wifi' => 'We have Wi-Fi at our office',
     ];
 
+    /** Intake screens the client finished: reached, and not moved past with "Skip for now". @return array<int, string> */
+    private function completedScreens(): array
+    {
+        $submission = $this->primarySubmission;
+
+        return array_values(array_diff($submission?->wizard_reached_screens ?? [], $submission?->wizard_skipped_screens ?? []));
+    }
+
     #[Computed]
     public function basicsCompletedCount(): int
     {
-        $reached = $this->primarySubmission?->wizard_reached_screens ?? [];
+        $reached = $this->completedScreens();
 
         return count(array_intersect(self::BASICS_SUB_SCREENS, $reached));
     }
@@ -494,7 +502,7 @@ new class extends Component
     private function basicsDetailRows(): array
     {
         $practice = $this->practice;
-        $reached = $this->primarySubmission?->wizard_reached_screens ?? [];
+        $reached = $this->completedScreens();
         $providers = $practice?->billable_providers_count ?? 0;
 
         return [
@@ -531,7 +539,7 @@ new class extends Component
     private function teamDetailRows(): array
     {
         $practice = $this->practice;
-        $reached = $this->primarySubmission?->wizard_reached_screens ?? [];
+        $reached = $this->completedScreens();
 
         $locations = collect($practice?->practice_locations ?? [])->filter()->implode('; ');
 
@@ -678,7 +686,7 @@ new class extends Component
             return $rows;
         }
 
-        $reached = $this->primarySubmission?->wizard_reached_screens ?? [];
+        $reached = $this->completedScreens();
         $rows[] = [
             'label' => 'Your team',
             'done' => count(array_intersect(self::TEAM_SUB_SCREENS, $reached)),
@@ -774,7 +782,7 @@ new class extends Component
     #[Computed]
     public function incompleteIntakeSections(): array
     {
-        $reached = $this->primarySubmission?->wizard_reached_screens ?? [];
+        $reached = $this->completedScreens();
 
         return collect($this->answerSummaryRows)
             ->filter(fn (array $row) => isset($row['total']) && $row['total'] > 0 && $row['done'] < $row['total'])
