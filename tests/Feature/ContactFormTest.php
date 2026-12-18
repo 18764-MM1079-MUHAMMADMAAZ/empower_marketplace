@@ -299,14 +299,32 @@ class ContactFormTest extends TestCase
         Mail::assertNotSent(NewLeadNotificationMail::class);
     }
 
-    public function test_only_required_fields_are_needed_to_submit(): void
+    public function test_billable_providers_is_required(): void
+    {
+        foreach (['', null] as $blank) {
+            Livewire::test('contact-dialog')
+                ->call('openWith', 'general')
+                ->set('name', 'Jane')
+                ->set('email', 'jane@practice.com')
+                ->set('practiceName', 'Provider Family Medicine')
+                ->set('billableProviders', $blank)
+                ->call('submit')
+                ->assertHasErrors(['billableProviders' => 'required'])
+                ->assertSee('Please enter the number of billable providers.')
+                ->assertSet('submitted', false);
+        }
+
+        $this->assertDatabaseMissing('leads', ['email' => 'jane@practice.com']);
+    }
+
+    public function test_message_is_optional_when_the_required_fields_are_filled(): void
     {
         Livewire::test('contact-dialog')
             ->call('openWith', 'general')
             ->set('name', 'Jane')
             ->set('email', 'jane@practice.com')
             ->set('practiceName', 'Provider Family Medicine')
-            ->set('billableProviders', '')
+            ->set('billableProviders', '2')
             ->set('message', '')
             ->call('submit')
             ->assertHasNoErrors()
@@ -315,7 +333,7 @@ class ContactFormTest extends TestCase
         $this->assertDatabaseHas('leads', [
             'email' => 'jane@practice.com',
             'practice_name' => 'Provider Family Medicine',
-            'billable_providers' => null,
+            'billable_providers' => 2,
         ]);
     }
 

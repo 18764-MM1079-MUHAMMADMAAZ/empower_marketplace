@@ -37,7 +37,7 @@ new class extends Component
     #[Validate(['required', 'string', 'max:150', "regex:/^(?=.*\p{L})[\p{L}\p{N}\s&'’.,()\/#-]+$/u"])]
     public string $practiceName = '';
 
-    #[Validate('nullable|integer|min:1|max:100000')]
+    #[Validate('required|integer|min:1|max:100000')]
     // Not typed ?int: Livewire would silently truncate 2.5 to 2 before validation ever saw it.
     public string|int|null $billableProviders = null;
 
@@ -51,6 +51,7 @@ new class extends Component
     {
         return [
                         'name.regex' => 'Please enter a valid name using letters only.',
+                                                'billableProviders.required' => 'Please enter the number of billable providers.',
                                                 'billableProviders.integer' => 'Billable providers must be a whole number.',
             'practiceName.regex' => 'Please enter a valid practice name. It must include letters, not only numbers.',
             'message.not_regex' => 'Please remove the < and > characters.',
@@ -253,8 +254,8 @@ new class extends Component
                             @error('practiceName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-[#31465b] mb-1.5" for="cd-providers">Billable providers</label>
-                            <input wire:model="billableProviders" id="cd-providers" type="number" min="1" step="1" inputmode="numeric"
+                            <label class="block text-xs font-bold text-[#31465b] mb-1.5" for="cd-providers"><span class="text-red-600" aria-hidden="true">*</span> Billable providers</label>
+                            <input wire:model="billableProviders" id="cd-providers" type="number" required min="1" step="1" inputmode="numeric"
                                 class="w-full rounded-xl border border-[#c9d6e3] bg-white px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#3a9bd5] focus:border-transparent">
                             @error('billableProviders') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
