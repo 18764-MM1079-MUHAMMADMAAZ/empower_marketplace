@@ -95,21 +95,21 @@ $downloadBtn = 'inline-flex h-8 items-center rounded-lg border border-[#cbd5e1] 
     <p class="text-sm text-[#5d6e7f] mt-0.5">Your compliance manuals, reviewed uploads and intake record.</p>
 
     <ul aria-label="Document status" class="mt-4.5 grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <li class="{{ $tile }} border-[#f3d9a4] bg-[#fff8eb]" data-doc-tile="in-review">
+        <li class="{{ $tile }} {{ $inReview->isNotEmpty() ? 'border-[#f3d9a4] bg-[#fff8eb]' : 'border-[#e3e8ef] bg-white' }}" data-doc-tile="in-review" data-highlight="{{ $inReview->isNotEmpty() ? 'on' : 'off' }}">
             <div class="flex items-center gap-2.5">
-                <span class="{{ $iconBox }} bg-[#fdf0d8] text-[#7a4a00]" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
-                <span class="text-[13px] font-semibold text-[#5c3a00]">In Review</span>
+                <span class="{{ $iconBox }} {{ $inReview->isNotEmpty() ? 'bg-[#fdf0d8] text-[#7a4a00]' : 'bg-[#eef2f6] text-[#64748b]' }}" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
+                <span class="text-[13px] font-semibold {{ $inReview->isNotEmpty() ? 'text-[#5c3a00]' : 'text-[#31465b]' }}">In Review</span>
             </div>
             <p class="{{ $count }}">{{ $inReview->count() }}</p>
-            <p class="text-xs text-[#5c3a00]">{{ $inReview->isEmpty() ? 'Nothing waiting on review' : $inReview->map(fn ($d) => $d->document_type->label())->unique()->implode(', ') }}</p>
+            <p class="text-xs {{ $inReview->isNotEmpty() ? 'text-[#5c3a00]' : 'text-[#5d6e7f]' }}">{{ $inReview->isEmpty() ? 'Nothing waiting on review' : $inReview->map(fn ($d) => $d->document_type->label())->unique()->implode(', ') }}</p>
         </li>
-        <li class="{{ $tile }} border-[#f0c9c9] bg-[#fff5f5]" data-doc-tile="outdated">
+        <li class="{{ $tile }} {{ $outdated->isNotEmpty() ? 'border-[#f0c9c9] bg-[#fff5f5]' : 'border-[#e3e8ef] bg-white' }}" data-doc-tile="outdated" data-highlight="{{ $outdated->isNotEmpty() ? 'on' : 'off' }}">
             <div class="flex items-center gap-2.5">
-                <span class="{{ $iconBox }} bg-[#fde2e2] text-[#a53b3b]" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg></span>
-                <span class="text-[13px] font-semibold text-[#a53b3b]">Outdated</span>
+                <span class="{{ $iconBox }} {{ $outdated->isNotEmpty() ? 'bg-[#fde2e2] text-[#a53b3b]' : 'bg-[#eef2f6] text-[#64748b]' }}" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg></span>
+                <span class="text-[13px] font-semibold {{ $outdated->isNotEmpty() ? 'text-[#a53b3b]' : 'text-[#31465b]' }}">Outdated</span>
             </div>
             <p class="{{ $count }}">{{ $outdated->count() }}</p>
-            <p class="text-xs text-[#a53b3b]">{{ $outdated->isEmpty() ? 'Nothing out of date' : 'Request an update below' }}</p>
+            <p class="text-xs {{ $outdated->isNotEmpty() ? 'text-[#a53b3b]' : 'text-[#5d6e7f]' }}">{{ $outdated->isEmpty() ? 'Nothing out of date' : 'Request an update below' }}</p>
         </li>
         <li class="{{ $tile }} border-[#e3e8ef] bg-white" data-doc-tile="approved">
             <div class="flex items-center gap-2.5">

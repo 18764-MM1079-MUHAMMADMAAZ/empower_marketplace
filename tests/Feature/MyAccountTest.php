@@ -560,6 +560,28 @@ class MyAccountTest extends TestCase
         $this->assertSame(2, $count('outdated'));
     }
 
+    public function test_in_review_and_outdated_tiles_are_highlighted_only_when_their_count_is_above_zero(): void
+    {
+        [$user, $order] = $this->client();
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::ComplianceEthicsManual]);
+        $this->actingAs($user);
+
+        $quiet = Livewire::test('account.documents')->html();
+        $this->assertStringContainsString('data-doc-tile="in-review" data-highlight="off"', $quiet);
+        $this->assertStringContainsString('data-doc-tile="outdated" data-highlight="off"', $quiet);
+        $this->assertStringNotContainsString('bg-[#fff8eb]', $quiet);
+        $this->assertStringNotContainsString('bg-[#fff5f5]', $quiet);
+
+        GeneratedDocument::factory()->create(['order_id' => $order->id, 'document_type' => DocumentType::HipaaSecurityManual, 'status' => DocumentStatus::Completed]);
+        GeneratedDocument::factory()->completed()->approved()->create(['order_id' => $order->id, 'document_type' => DocumentType::SecurityRiskAssessment, 'is_stale' => true]);
+
+        $busy = Livewire::test('account.documents')->html();
+        $this->assertStringContainsString('data-doc-tile="in-review" data-highlight="on"', $busy);
+        $this->assertStringContainsString('data-doc-tile="outdated" data-highlight="on"', $busy);
+        $this->assertStringContainsString('bg-[#fff8eb]', $busy);
+        $this->assertStringContainsString('bg-[#fff5f5]', $busy);
+    }
+
     public function test_a_replaced_order_does_not_list_its_documents_twice(): void
     {
         [$user, $order] = $this->client();
