@@ -70,7 +70,11 @@ class AccountPlanChange
                     $updates['original_price'] = $package->priceForCycle($cycle) * $providers;
                     $updates['discount_amount'] = $package->priceForCycle($cycle) * $providers;
                 }
+                $addsQuestions = $package->includesWorkflowQuestionnaire() && ! $order->package?->includesWorkflowQuestionnaire();
                 $order->update($updates);
+                if ($addsQuestions) {
+                    $order->intakeSubmission?->reopenForNewQuestions();
+                }
                 $practices->each(fn ($p) => $p->update(['billable_providers_count' => $providers, 'scheduled_billable_providers' => null]));
                 [$oldInvoice, $newInvoice] = $this->syncPartnerPrice($order, $providers);
                 $invoiceNote = $newInvoice !== null && $oldInvoice !== $newInvoice ? ' The invoice amount changed from $'.number_format($oldInvoice, 2).' to $'.number_format($newInvoice, 2).'.' : '';
@@ -143,7 +147,11 @@ class AccountPlanChange
 
         $from = $order->package?->name ?? 'No plan';
         $to = $order->scheduledPackage;
+        $addsQuestions = $to?->includesWorkflowQuestionnaire() && ! $order->package?->includesWorkflowQuestionnaire();
         $order->update(['package_id' => $order->scheduled_package_id, 'scheduled_package_id' => null]);
+        if ($addsQuestions) {
+            $order->refresh()->intakeSubmission?->reopenForNewQuestions();
+        }
 
         ActivityLog::record('plan.package_changed', "Package changed from {$from} to ".($to?->name ?? 'the scheduled package').' at the next billed date.', user: $order->user, order: $order);
     }

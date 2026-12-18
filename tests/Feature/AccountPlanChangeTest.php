@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Enums\BillingCycle;
+use App\Enums\IntakeSubmissionStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
 use App\Models\ActivityLog;
+use App\Models\IntakeSubmission;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PaymentLog;
@@ -68,6 +70,55 @@ class AccountPlanChangeTest extends TestCase
         $this->assertStringContainsString('The invoice amount changed from $98.00 to $297.00.', $log->description);
         $this->assertEquals([98, 297], [$log->metadata['invoice_from'], $log->metadata['invoice_to']]);
         $this->assertNotNull($log->user_id);
+    }
+
+    /** QA: Essential → Professional applied from the account page reopens the finished intake at the new sections. */
+    public function test_an_upgrade_that_adds_the_questions_reopens_the_finished_intake(): void
+    {
+        [$page, , $order, $essential, $pro] = $this->setUpPage();
+        $essential->update(['slug' => 'essential']);
+        $pro->update(['slug' => 'professional']);
+        $submission = IntakeSubmission::factory()->create([
+            'order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'done',
+            'wizard_reached_screens' => ['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo'],
+        ]);
+
+        $page->call('openPlan')->set('pkgTo', (string) $pro->id)->set('reason', 'More providers joined')->call('savePlan')->assertHasNoErrors();
+
+        $submission->refresh();
+        $this->assertSame('t_practice', $submission->wizard_screen);
+        $this->assertTrue($submission->wizard_unlocked);
+    }
+
+    public function test_a_downgrade_or_same_level_change_leaves_the_intake_alone(): void
+    {
+        [$page, , $order, $essential, $pro] = $this->setUpPage();
+        $essential->update(['slug' => 'essential']);
+        $pro->update(['slug' => 'professional']);
+        $order->update(['package_id' => $pro->id]);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'done']);
+
+        $page->call('openPlan')->set('pkgTo', (string) $essential->id)->set('reason', 'Cost')->call('savePlan')->assertHasNoErrors();
+
+        $this->assertSame('done', $submission->fresh()->wizard_screen);
+        $this->assertFalse($submission->fresh()->wizard_unlocked);
+    }
+
+    public function test_a_scheduled_upgrade_reopens_the_intake_when_it_takes_effect(): void
+    {
+        [$page, , $order, $essential, $pro] = $this->setUpPage(['next_bill_date' => now()->addDays(10)]);
+        $essential->update(['slug' => 'essential']);
+        $pro->update(['slug' => 'professional']);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'done']);
+
+        $page->call('openPlan')->set('pkgTo', (string) $pro->id)->set('pkgWhen', 'next')->set('reason', 'Cost')->call('savePlan')->assertHasNoErrors();
+        $this->assertSame('done', $submission->fresh()->wizard_screen);
+
+        $order->update(['next_bill_date' => now()->subHour()]);
+        $this->artisan('plans:apply-scheduled')->assertSuccessful();
+
+        $this->assertSame('t_practice', $submission->fresh()->wizard_screen);
+        $this->assertTrue($submission->fresh()->wizard_unlocked);
     }
 
     public function test_a_card_order_keeps_its_own_amount_when_the_plan_changes(): void

@@ -115,4 +115,20 @@ class IntakeSubmission extends Model
             ->whereNotIn('ai_extraction_status', ['completed', 'failed'])
             ->doesntExist();
     }
+
+    /**
+     * An upgrade that adds the workflow questions to an intake filled in without them (Essential → Professional
+     * and up): what was answered still counts, but the intake is no longer finished. It reopens at the first new
+     * section, and every section is open in the section menu. Does nothing once the intake has been submitted.
+     */
+    public function reopenForNewQuestions(): void
+    {
+        $this->wizard_unlocked = true;
+
+        if (in_array($this->status, [IntakeSubmissionStatus::Draft, IntakeSubmissionStatus::Pending], true) && $this->wizard_screen === 'done') {
+            $this->wizard_screen = 't_practice';
+        }
+
+        $this->save();
+    }
 }
