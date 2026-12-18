@@ -123,17 +123,15 @@
                 and/or Integration Services are due
                 immediately and prior to CareCloud commencing any work. If applicable, Lab interface fees, if quoted at
                 $0
-                on this Order Form are subject to approval by Client's lab(s). If Client's lab(s) do not approve
+                on this order are subject to approval by Client's lab(s). If Client's lab(s) do not approve
                 Client's
                 interface(s), Client will have the option to cover the cost of the Lab Interface or proceed without a
                 Lab
-                Interface. Any products, work or services beyond the scope of any Overview are not included in this
-                Order
-                Form and will be quoted on a separate SOW or addendum.</p>
+                Interface. Any products, work or services beyond the scope of any Overview are not included in this order and will be quoted on a separate SOW or addendum.</p>
 
-            <p class="mt-4 text-sm leading-relaxed">By signing this Order Form, Client agrees to pay the fees as quoted
+            <p class="mt-4 text-sm leading-relaxed">By placing this order, Client agrees to pay the fees as quoted
                 above for the period of the Initial Term
-                and, as applicable, any Renewal Term. This Order Form is governed by CareCloud Inc.'s Master Service
+                and, as applicable, any Renewal Term. This order is governed by CareCloud Inc.'s Master Service
                 Agreement ("MSA") and Business Associate Agreement ("BAA") found at
                 [<a href="https://carecloud.app.box.com/v/carecloudmsa314" target="_blank" rel="noopener noreferrer"
                     class="underline">https://carecloud.app.box.com/v/carecloudmsa314</a>] and the Product Specific
@@ -141,7 +139,7 @@
                 [<a href="https://carecloud.app.box.com/v/ProactiveComplianceTerms" target="_blank" rel="noopener noreferrer"
                     class="underline">https://carecloud.app.box.com/v/ProactiveComplianceTerms</a>]. The MSA, BAA, and PST are
                 incorporated by reference and
-                are made a part hereof. This Order Form may be superseded by a subsequent order form executed by Client
+                are made a part hereof. This order may be superseded by a subsequent order executed by Client
                 and CareCloud.</p>
         </div>
 
@@ -154,8 +152,11 @@
 
         <div class="mt-8 border-t border-gray-200 pt-6 text-center text-xs text-gray-500 leading-relaxed">
             <p><strong class="text-gray-700">{{ config('app.name') }}</strong> &bull; Thank you for your business.</p>
-            <p class="mt-1">This receipt was generated on {{ now()->format('F j, Y') }} and serves as confirmation of
-                payment.</p>
+            @if($summary['tone'] === 'paid')
+            <p class="mt-1" data-receipt-footer="paid">This receipt was generated on {{ now()->format('F j, Y') }} and serves as confirmation of payment.</p>
+            @else
+            <p class="mt-1" data-receipt-footer="pending">This receipt was generated on {{ now()->format('F j, Y') }}. Payment is still pending, so it is not yet confirmation of payment.</p>
+            @endif
         </div>
 
     </div>

@@ -80,16 +80,15 @@
 <p style="margin-top: 14px; margin-bottom: 0; font-size: 10px; font-weight: bold; color: #1f2937;">Terms</p>
 <p style="margin-top: 4px; margin-bottom: 0; font-size: 8px; color: #1a6fb0; line-height: 1.3;">If applicable and quoted above, fees for Professional Services and/or Integration Services are due
     immediately and prior to CareCloud commencing any work. If applicable, Lab interface fees, if quoted at $0
-    on this Order Form are subject to approval by Client's lab(s). If Client's lab(s) do not approve Client's
+    on this order are subject to approval by Client's lab(s). If Client's lab(s) do not approve Client's
     interface(s), Client will have the option to cover the cost of the Lab Interface or proceed without a Lab
-    Interface. Any products, work or services beyond the scope of any Overview are not included in this Order
-    Form and will be quoted on a separate SOW or addendum.</p>
-<p style="margin-top: 5px; margin-bottom: 0; font-size: 8px; color: #1a6fb0; line-height: 1.3;">By signing this Order Form, Client agrees to pay the fees as quoted above for the period of the Initial Term
-    and, as applicable, any Renewal Term. This Order Form is governed by CareCloud Inc.'s Master Service
+    Interface. Any products, work or services beyond the scope of any Overview are not included in this order and will be quoted on a separate SOW or addendum.</p>
+<p style="margin-top: 5px; margin-bottom: 0; font-size: 8px; color: #1a6fb0; line-height: 1.3;">By placing this order, Client agrees to pay the fees as quoted above for the period of the Initial Term
+    and, as applicable, any Renewal Term. This order is governed by CareCloud Inc.'s Master Service
     Agreement ("MSA") and Business Associate Agreement ("BAA") found at
     [<a href="https://carecloud.app.box.com/v/carecloudmsa314">https://carecloud.app.box.com/v/carecloudmsa314</a>] and the Product Specific Terms ("PST") found at
     [<a href="https://carecloud.app.box.com/v/ProactiveComplianceTerms">https://carecloud.app.box.com/v/ProactiveComplianceTerms</a>]. The MSA, BAA, and PST are incorporated by reference and
-    are made a part hereof. This Order Form may be superseded by a subsequent order form executed by Client
+    are made a part hereof. This order may be superseded by a subsequent order executed by Client
     and CareCloud.</p>
 
 <p style="margin-top: 8px; margin-bottom: 0; font-size: 11px; font-weight: bold; color: #12304f;">Questions? Contact me</p>

@@ -416,12 +416,12 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
             </div>
             <div class="divide-y divide-[#eef2f6] rounded-xl border border-[#eef2f6]">
                 @forelse($account->orders()->filter(fn ($o) => $o->paid_at) as $payOrder)
-                @php $amountPaid = (float) $payOrder->amount_paid; @endphp
+                @php $summary = $payOrder->receiptSummary(); $amountPaid = $summary['total']; $isPaid = $summary['tone'] === 'paid'; @endphp
                 <div class="flex items-center justify-between gap-3 px-4 py-3">
-                    <p class="text-sm font-semibold text-[#173045]">{{ $payOrder->paid_at->format('M j, Y') }} &middot; Initial payment{{ $payOrder->card_last_four ? " (card ending {$payOrder->card_last_four})" : '' }}</p>
+                    <p class="text-sm font-semibold text-[#173045]">{{ ($summary['date'] ?? $payOrder->paid_at)->format('M j, Y') }} &middot; {{ $isPaid ? 'Initial payment' : 'Initial order' }}{{ $summary['partner'] ? " (with {$summary['partner']} invoice)" : '' }}{{ $payOrder->card_last_four && ! $summary['partner'] ? " (card ending {$payOrder->card_last_four})" : '' }}</p>
                     <div class="flex shrink-0 items-center gap-2">
                         <span class="text-sm font-semibold text-[#173045]">${{ number_format($amountPaid, $amountPaid == floor($amountPaid) ? 0 : 2) }}</span>
-                        <span class="inline-flex items-center rounded-full bg-[#d7f3ea] px-2 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider text-[#117a51]">Paid</span>
+                        <span data-payment-status="{{ $isPaid ? 'paid' : 'pending' }}" class="inline-flex items-center rounded-full {{ $isPaid ? 'bg-[#d7f3ea] text-[#117a51]' : 'bg-[#fdf1d6] text-[#8a5a00]' }} px-2 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider">{{ $isPaid ? 'Paid' : 'Pending' }}</span>
                         <a href="{{ route('orders.receipt', $payOrder) }}" target="_blank" rel="noopener" class="text-xs font-bold text-[#1a7aad] hover:underline">View Receipt</a>
                     </div>
                 </div>

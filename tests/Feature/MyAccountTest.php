@@ -245,7 +245,7 @@ class MyAccountTest extends TestCase
     public function test_plan_has_a_payments_button_before_the_order_form_that_lists_the_payments(): void
     {
         [$user, $order] = $this->partnerClient();
-        $order->update(['paid_at' => now(), 'amount_paid' => 15]);
+        $order->update(['paid_at' => now(), 'amount_paid' => 15, 'finance_processed_at' => now()]);
 
         $this->actingAs($user)->withoutVite()->get(route('account'))
             ->assertSeeInOrder(['data-payments-log', 'data-order-form'], false)
@@ -527,6 +527,27 @@ class MyAccountTest extends TestCase
             ->assertDontSee('Audit²')
             ->assertSee('Compare packages')
             ->assertSee('charged to your card on file');
+    }
+
+    public function test_a_partner_payments_list_agrees_with_the_receipt_pending_then_paid(): void
+    {
+        [$user, $order] = $this->partnerClient();
+        $order->update(['paid_at' => now(), 'amount_paid' => 0, 'original_price' => 297, 'discount_amount' => 0, 'finance_processed_at' => null]);
+        $this->actingAs($user);
+
+        Livewire::test('account.plan')
+            ->assertSeeHtml('data-payment-status="pending"')
+            ->assertDontSeeHtml('data-payment-status="paid"')
+            ->assertSee('Initial order (with talkEHR invoice)')
+            ->assertSee('$297')
+            ->assertSee('Pending');
+
+        $order->update(['finance_processed_at' => now()]);
+
+        Livewire::test('account.plan')
+            ->assertSeeHtml('data-payment-status="paid"')
+            ->assertSee('Initial payment (with talkEHR invoice)')
+            ->assertSee('$297');
     }
 
     public function test_a_partner_plan_says_payments_are_managed_through_talkehr(): void

@@ -52,7 +52,12 @@ class ReceiptDownloadTest extends TestCase
             ->assertSee('Amount Due')
             ->assertDontSee('Total Paid')
             ->assertDontSee('Payment Date')
-            ->assertSee('Order Date: '.$order->created_at->format('F j, Y'));
+            ->assertSee('Order Date: '.$order->created_at->format('F j, Y'))
+            // A pending receipt never claims to confirm payment, and its terms don't talk about signing an order form.
+            ->assertSeeHtml('data-receipt-footer="pending"')
+            ->assertDontSee('serves as confirmation of payment')
+            ->assertDontSee('Order Form')
+            ->assertSee('By placing this order');
 
         $order->update(['finance_processed_at' => now()]);
 
@@ -62,7 +67,9 @@ class ReceiptDownloadTest extends TestCase
             ->assertSee('with talkEHR invoice')
             ->assertSee('Total Paid')
             ->assertSee('Payment Date: '.now()->format('F j, Y'))
-            ->assertDontSee('Amount Due');
+            ->assertDontSee('Amount Due')
+            ->assertSeeHtml('data-receipt-footer="paid"')
+            ->assertSee('serves as confirmation of payment');
     }
 
     public function test_receipt_falls_back_to_account_name_when_practice_has_no_name_yet(): void
