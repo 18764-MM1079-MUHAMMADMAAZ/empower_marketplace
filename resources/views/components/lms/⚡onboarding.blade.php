@@ -41,6 +41,20 @@ new class extends Component
 
         $this->settingUp = $membership !== null;
         $this->role = ($membership?->role ?? $this->suggestedRole())->value;
+
+        if ($this->mustBeAdmin()) {
+            $this->role = LmsRole::Admin->value;
+        }
+    }
+
+    /** The first person from a practice to open the LMS is its admin: no other role is offered. */
+    public function mustBeAdmin(): bool
+    {
+        $practice = $this->practice;
+
+        return $practice !== null
+            && $this->existingMembers->where('user_id', '!=', auth()->id())->isEmpty()
+            && app(LmsOnboarding::class)->canPickAdmin(auth()->user(), $practice);
     }
 
     #[Computed]
@@ -82,6 +96,10 @@ new class extends Component
 
         if ($practice === null || ! auth()->user()->hasLmsAccess()) {
             return;
+        }
+
+        if ($this->mustBeAdmin()) {
+            $this->role = LmsRole::Admin->value;
         }
 
         // Only the first person of a practice is its admin; the role isn't offered to anyone else.
@@ -224,10 +242,14 @@ $stateCourse = $practice?->state && isset($stateNames[$practice->state]) && arra
     {{-- Your role --}}
     <section class="mt-5 rounded-2xl border border-empower-border bg-white p-5 sm:p-6">
         <h2 class="text-lg font-bold text-navy">Your role at {{ $practice->name }}</h2>
+        @if($this->mustBeAdmin())
+        <p class="mt-1 text-sm text-empower-muted" data-lms-role-fixed>You're the first person from {{ $practice->name }} on the LMS, so you're the practice admin. This can't be changed.</p>
+        @else
         <p class="mt-1 text-sm text-empower-muted">Pick the one that fits you best. Your training starts straight away, whichever you pick.</p>
+        @endif
 
         <div class="mt-4 grid sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Your role">
-            @foreach(array_filter(LmsRole::cases(), fn (LmsRole $o) => $o !== LmsRole::Admin || $onboarding->canPickAdmin($user, $practice)) as $option)
+            @foreach(array_filter(LmsRole::cases(), fn (LmsRole $o) => $this->mustBeAdmin() ? $o === LmsRole::Admin : ($o !== LmsRole::Admin || $onboarding->canPickAdmin($user, $practice))) as $option)
             @php
                 $needsApproval = $onboarding->needsApproval($user, $practice, $option);
                 $badge = match (true) {

@@ -373,19 +373,42 @@ class LmsOnboardingTest extends TestCase
         $this->assertSame(0, $later->lmsMemberships()->count());
     }
 
-    public function test_continuing_joins_the_practice_and_opens_the_lms(): void
+    public function test_the_first_user_can_only_be_the_admin_and_cannot_change_the_role(): void
     {
         $this->fakeLms();
         $client = $this->talkehrClient();
 
         Livewire::actingAs($client)->test('lms.onboarding')
+            ->assertSet('role', 'admin')
+            ->assertSee('data-lms-role="admin"', false)
+            ->assertDontSee('data-lms-role="provider"', false)
+            ->assertDontSee('data-lms-role="np"', false)
+            ->assertDontSee('data-lms-role="office_manager"', false)
+            ->assertSee('This can\'t be changed.', false)
             ->set('role', 'np')
             ->call('continue')
             ->assertRedirect(route('lms.launch'));
 
         $membership = $client->lmsMemberships()->sole();
-        $this->assertSame(LmsRole::Np, $membership->role);
+        $this->assertSame(LmsRole::Admin, $membership->role);
         $this->assertNotNull($membership->joined_at);
+    }
+
+    public function test_a_joining_user_picks_a_non_admin_role_and_gets_it(): void
+    {
+        $this->fakeLms();
+        $admin = $this->talkehrClient(user: ['is_practice_admin' => true]);
+        $onboarding = app(LmsOnboarding::class);
+        $onboarding->join($admin, $onboarding->practiceFor($admin), LmsRole::Admin);
+        $colleague = $this->talkehrClient('1011163', buy: false, user: ['name' => 'Jordan Reyes']);
+
+        Livewire::actingAs($colleague)->test('lms.onboarding')
+            ->assertDontSee('data-lms-role-fixed', false)
+            ->set('role', 'np')
+            ->call('continue')
+            ->assertRedirect(route('lms.launch'));
+
+        $this->assertSame(LmsRole::Np, $colleague->lmsMemberships()->sole()->role);
     }
 
     public function test_after_setup_the_role_screen_returns_to_the_lms_sign_in_that_sent_them(): void
