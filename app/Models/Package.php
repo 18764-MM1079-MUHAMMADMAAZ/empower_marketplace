@@ -77,6 +77,39 @@ class Package extends Model
             : (float) $this->annual_price;
     }
 
+    /**
+     * The services this package includes, for My Account › Plan: what the pricing page advertises for this tier and
+     * every tier below it ("Includes Essential, plus"), footnote marks removed. Essential also lists the documents
+     * the practice supplies, which it reviews. A package that isn't one of the standard tiers keeps its own list.
+     *
+     * @return array<int, string>
+     */
+    public function includedServices(): array
+    {
+        $groups = config('package_features');
+        $mark = fn (string $item) => trim(preg_replace('/[\x{00B9}\x{00B2}\x{00B3}\x{2070}-\x{2079}\x{2020}\x{2021}]/u', '', $item));
+
+        if (! isset($groups[$this->slug])) {
+            return collect($this->features ?? [])->map($mark)->filter()->unique()->values()->all();
+        }
+
+        $items = [];
+
+        foreach (array_keys($groups) as $tier) {
+            $items = [...$items, ...$groups[$tier]['provides']['items']];
+
+            if ($tier === 'essential' && $this->slug === 'essential') {
+                $items = [...$items, ...($groups[$tier]['second']['items'] ?? [])];
+            }
+
+            if ($tier === $this->slug) {
+                break;
+            }
+        }
+
+        return collect($items)->map($mark)->filter()->unique()->values()->all();
+    }
+
     public function hasMonthlyPricing(): bool
     {
         return $this->monthly_price !== null;

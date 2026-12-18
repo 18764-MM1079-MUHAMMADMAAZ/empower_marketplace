@@ -529,6 +529,35 @@ class MyAccountTest extends TestCase
             ->assertSee('charged to your card on file');
     }
 
+    /** QA: Professional says "Includes Essential, plus" on the pricing page, so the Plan lists all of it. */
+    public function test_the_plan_lists_every_service_the_pricing_page_advertises_for_the_package(): void
+    {
+        [$user, $order] = $this->client();
+        $professional = Package::factory()->create(['slug' => 'professional', 'name' => 'Professional Compliance', 'annual_price' => 1299, 'monthly_price' => 129,
+            'features' => ['Manuals & Manual Updates', 'Safety Review', 'Quarterly Compliance Meeting', 'Employee Manual Updates']]);
+        $order->update(['package_id' => $professional->id]);
+        $this->actingAs($user);
+
+        $plan = Livewire::test('account.plan');
+
+        foreach (config('package_features.professional.provides.items') as $item) {
+            $plan->assertSee($item);
+        }
+        $plan->assertSee('Exclusions Screening')->assertSee('Compliance Hotline')->assertSee('Compliance & Ethics Program')
+            ->assertSee('HIPAA Privacy & Security')->assertSee('Trainings')
+            ->assertDontSee('Safety Review');
+
+        // Advanced holds Professional's services too, and not the "you provide" items.
+        $this->assertSame(
+            ['Exclusions Screening', 'Compliance Hotline', 'Compliance & Ethics Program', 'HIPAA Privacy & Security', 'Trainings',
+                'Coding & Documentation Mini Audit (10 encounters/provider)', 'Security Risk Assessment (SRA)', 'Guidance of Compliance Structure', 'Periodic Compliance Meeting'],
+            Package::factory()->make(['slug' => 'advanced'])->includedServices(),
+        );
+        $this->assertSame(['Exclusions Screening', 'Compliance Hotline', 'Compliance & Ethics Program', 'HIPAA Privacy & Security Policies', 'Trainings'],
+            Package::factory()->make(['slug' => 'essential'])->includedServices());
+        $this->assertSame(['Own thing'], Package::factory()->make(['slug' => 'custom-tier', 'features' => ['Own thing²']])->includedServices());
+    }
+
     public function test_a_partner_payments_list_agrees_with_the_receipt_pending_then_paid(): void
     {
         [$user, $order] = $this->partnerClient();

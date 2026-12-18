@@ -266,9 +266,8 @@ $orders = $account->activeOrders()->isNotEmpty() ? $account->activeOrders() : co
 $providers = (int) ($account->user->practice?->billable_providers_count ?? 0);
 $partnerBilled = $account->isPartnerBilled($orders->first());
 $partner = $account->user->practice?->source_system === 'cch' ? 'CareCloud' : 'talkEHR';
-$plainFeature = fn (string $feature) => trim(preg_replace('/[\x{00B9}\x{00B2}\x{00B3}\x{2070}-\x{2079}]/u', '', $feature));
 $title = $orders->map(fn ($o) => $o->package ? str($o->package->name)->replaceLast(' Compliance', '')->value() : null)->filter()->unique()->implode(' + ');
-$features = $orders->flatMap(fn ($o) => $o->package?->features ?? [])->map($plainFeature)->filter()->unique()->values();
+$features = $orders->flatMap(fn ($o) => $o->package?->includedServices() ?? [])->unique()->values();
 $monthlyAvailable = (bool) $this->order?->package?->hasMonthlyPricing();
 $button = 'inline-flex h-10 items-center rounded-lg border px-4 text-[13px] font-semibold transition-colors';
 $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0f2a44] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0]';

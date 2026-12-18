@@ -176,29 +176,7 @@
         @php
         $formatPrice = fn (?float $price) => number_format($price ?? 0, ((int) ($price ?? 0)) == ($price ?? 0) ? 0 : 2);
 
-        $featureGroups = [
-        'essential' => [
-        'provides' => ['sublabel' => null, 'items' => ['Exclusions Screening', 'Compliance Hotline']],
-        'second' => ['label' => 'You Provide', 'items' => ['Compliance & Ethics Program', 'HIPAA Privacy & Security
-        Policies', 'Trainings†']],
-        ],
-        'professional' => [
-        'provides' => ['sublabel' => 'Includes Essential, plus', 'items' => ['Exclusions Screening', 'Compliance
-        Hotline', 'Compliance & Ethics Program', 'HIPAA Privacy & Security', 'Trainings']],
-        'second' => null,
-        ],
-        'advanced' => [
-        'provides' => ['sublabel' => 'Includes Professional, plus', 'items' => ['Coding & Documentation Mini Audit‡ (10
-        encounters/provider)', 'Security Risk Assessment (SRA)', 'Guidance of Compliance Structure', 'Periodic
-        Compliance Meeting']],
-        'second' => ['label' => 'You Provide', 'items' => ['Your employee manual']],
-        ],
-        'complete' => [
-        'provides' => ['sublabel' => 'Includes Advanced, plus', 'items' => ['Customized Compliance Program', 'Compliance
-        Officer Needs: Co-Sourced, Fractional, or Outsourced']],
-        'second' => null,
-        ],
-        ];
+        $featureGroups = config('package_features');
         @endphp
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8" x-data="{
                 cycle: 'monthly',
