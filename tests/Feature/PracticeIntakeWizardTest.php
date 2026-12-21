@@ -1581,7 +1581,7 @@ class PracticeIntakeWizardTest extends TestCase
                 ->assertSeeHtml('data-partner-locked="main_email"')
                 ->assertSee("From your {$name} account. To change it, update it there.")
                 ->assertDontSeeHtml('data-use-account-email');
-            $this->assertMatchesRegularExpression('/wire:model\.blur="mainEmail"[^>]*readonly/s', $page->html());
+            $this->assertMatchesRegularExpression('/wire:model\.live\.blur="mainEmail"[^>]*readonly/s', $page->html());
 
             // A tampered request is overwritten with the partner's email before anything is saved.
             $page->set('mainEmail', 'QA-EDIT@elsewhere.example')->call('continueFromPractice', false, true);
@@ -1600,7 +1600,7 @@ class PracticeIntakeWizardTest extends TestCase
         $direct = User::factory()->create(['email' => 'casey@practice.example']);
         Practice::factory()->create(['user_id' => $direct->id, 'source_system' => null, 'main_email' => null]);
         $html = Livewire::actingAs($direct)->test('portal.practice-intake-wizard', ['orderIds' => [$this->makeProfessionalOrder($direct)->id]])->set('screen', 't_practice')->html();
-        $this->assertDoesNotMatchRegularExpression('/wire:model\.blur="mainEmail"[^>]*readonly/s', $html);
+        $this->assertDoesNotMatchRegularExpression('/wire:model\.live\.blur="mainEmail"[^>]*readonly/s', $html);
         $this->assertStringNotContainsString('data-partner-locked="main_email"', $html);
     }
 
@@ -2492,5 +2492,152 @@ class PracticeIntakeWizardTest extends TestCase
         Livewire::actingAs($user)
             ->test('portal.practice-intake-wizard', ['orderIds' => [$submission->order_id]])
             ->set('returnToReview', true);
+    }
+
+    // ── QA validation fixes (Dec 18) ─────────────────────────────────────
+
+    private function qaOfficersScreen(): array
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+
+        $component = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 't_officers');
+
+        foreach (['complianceOfficer', 'hipaaPrivacyOfficer', 'hipaaSecurityOfficer', 'releaseOfInfoOfficer'] as $prefix) {
+            $component->set("{$prefix}Name", 'Jane Provider')
+                ->set("{$prefix}Phone", '(732) 555-0148')
+                ->set("{$prefix}Email", 'jane@practice.com');
+        }
+
+        return [$component, $user];
+    }
+
+    public function test_officer_names_reject_digits_symbols_and_blank_values(): void
+    {
+        foreach (['J4ne 99', '@@@', '   ', '12345'] as $bad) {
+            [$component] = $this->qaOfficersScreen();
+            $component->set('complianceOfficerName', $bad)
+                ->call('continueFromOfficers')
+                ->assertHasErrors(['complianceOfficerName'])
+                ->assertSet('screen', 't_officers');
+        }
+
+        [$component, $user] = $this->qaOfficersScreen();
+        $component->set('complianceOfficerName', "Mary-Anne O'Neil Jr.")
+            ->call('continueFromOfficers')
+            ->assertHasNoErrors()
+            ->assertSet('screen', 't_it');
+    }
+
+    public function test_a_name_is_checked_when_the_client_leaves_the_field(): void
+    {
+        [$component] = $this->qaOfficersScreen();
+        $component->set('hipaaPrivacyOfficerName', 'Bob 123')
+            ->assertHasErrors(['hipaaPrivacyOfficerName'])
+            ->set('hipaaPrivacyOfficerName', 'Bob Smith')
+            ->assertHasNoErrors(['hipaaPrivacyOfficerName']);
+    }
+
+    public function test_officer_phone_with_an_impossible_area_code_is_rejected_and_the_error_clears_once_fixed(): void
+    {
+        [$component] = $this->qaOfficersScreen();
+        $component->set('complianceOfficerPhone', '(054) 555-0148')
+            ->assertHasErrors(['complianceOfficerPhone'])
+            ->call('continueFromOfficers')
+            ->assertHasErrors(['complianceOfficerPhone'])
+            ->assertSet('screen', 't_officers')
+            ->set('complianceOfficerPhone', '(732) 555-0148')
+            ->assertHasNoErrors(['complianceOfficerPhone'])
+            ->call('continueFromOfficers')
+            ->assertHasNoErrors()
+            ->assertSet('screen', 't_it');
+    }
+
+    public function test_it_contact_name_and_vendor_name_are_validated(): void
+    {
+        [$component] = $this->qaOfficersScreen();
+        $component->call('continueFromOfficers')
+            ->set('itMode', 'vendor')
+            ->set('itVendorName', '!!!')
+            ->set('itContactName', 'Sam 9')
+            ->set('itContactPhone', '(732) 555-0148')
+            ->set('itContactEmail', 'it@vendor.com')
+            ->call('continueFromIt')
+            ->assertHasErrors(['itVendorName', 'itContactName'])
+            ->set('itVendorName', 'Acme IT & Co. 24')
+            ->set('itContactName', 'Sam Lee')
+            ->call('continueFromIt')
+            ->assertHasNoErrors();
+    }
+
+    public function test_committee_and_board_names_and_titles_are_validated(): void
+    {
+        [$component] = $this->qaOfficersScreen();
+        $component->set('screen', 't_leadership')
+            ->set('boardMode', 'owners')
+            ->set('complianceCommitteeMembers', [['name' => 'Al 7', 'title' => '###']])
+            ->set('complianceGoverningBoardMembers', [['name' => 'Dr. Jo Park', 'title' => 'Chair']])
+            ->call('continueFromLeadership')
+            ->assertHasErrors(['complianceCommitteeMembers.0.name', 'complianceCommitteeMembers.0.title'])
+            ->set('complianceCommitteeMembers', [['name' => 'Al Reed', 'title' => 'Office manager']])
+            ->call('continueFromLeadership')
+            ->assertHasNoErrors();
+    }
+
+    public function test_none_of_these_apply_and_services_never_coexist(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+
+        $component = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->set('screen', 'services')
+            ->call('toggleAllServices');
+
+        $this->assertNotSame([], $component->instance()->currentSubmission->wizard_selected_services);
+
+        $component->call('setServicesNone');
+        $this->assertSame([], $component->instance()->currentSubmission->wizard_selected_services);
+
+        $component->call('toggleService', 'lab');
+        $this->assertSame(['lab'], $component->instance()->currentSubmission->wizard_selected_services);
+
+        // Taking the one service off again leaves nothing chosen, not "none of these apply".
+        $component->call('toggleService', 'lab');
+        $this->assertNull($component->instance()->currentSubmission->wizard_selected_services);
+        $component->call('continueFromServices')->assertHasErrors(['services']);
+
+        $component->call('setServicesNone')->call('setServicesNone');
+        $this->assertNull($component->instance()->currentSubmission->wizard_selected_services);
+    }
+
+    public function test_a_one_character_process_description_is_rejected(): void
+    {
+        $fixture = $this->seedGatedQuestions();
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+
+        $component = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->call('setServicesNone')
+            ->call('continueFromServices')
+            ->call('chooseGateMode', $fixture['sectionSecurity']->id, 'some')
+            ->call('toggleGateTopic', $fixture['sectionSecurity']->id, $fixture['passwordsQuestion']->id)
+            ->call('continueFromGate', $fixture['sectionSecurity']->id)
+            ->set('currentResponse', 'a')
+            ->call('chooseDocumentedProcess')
+            ->call('saveCurrentAnswer')
+            ->assertHasErrors(['currentResponse']);
+
+        $this->assertDatabaseMissing('intake_answers', ['intake_question_id' => $fixture['passwordsQuestion']->id, 'response' => 'a']);
+
+        $component->set('currentResponse', 'We rotate passwords every 90 days.')
+            ->call('saveCurrentAnswer')
+            ->assertHasNoErrors();
     }
 }

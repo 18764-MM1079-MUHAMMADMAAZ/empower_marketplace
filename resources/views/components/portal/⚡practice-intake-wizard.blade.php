@@ -200,6 +200,16 @@ new class extends Component
         'hipaaSecurityOfficerPhone', 'releaseOfInfoOfficerPhone', 'itContactPhone',
     ];
 
+    /** A person's name: letters, spaces and the marks real names use; never digits or symbols. */
+    private const PERSON_NAME_RULE = "regex:/^(?=.*\p{L})[\p{L}\p{M}\s.'’,-]+$/u";
+
+    /** A job title or company name: needs a letter, and may carry digits and a few symbols. */
+    private const TITLE_RULE = "regex:/^(?=.*\p{L})[\p{L}\p{M}\p{N}\s&'’.,()\/#-]+$/u";
+
+    private const PERSON_NAME_MESSAGE = 'Use letters only for a name (spaces, hyphens and apostrophes are fine).';
+
+    private const TITLE_MESSAGE = 'Enter a real value using letters (numbers and & . , - are fine).';
+
     private const EMAIL_FIELDS = [
         'mainEmail', 'complianceOfficerEmail', 'hipaaPrivacyOfficerEmail',
         'hipaaSecurityOfficerEmail', 'releaseOfInfoOfficerEmail', 'itContactEmail',
@@ -236,6 +246,13 @@ new class extends Component
             $messages["{$field}.email"] = self::EMAIL_MESSAGE;
         }
 
+        foreach (array_keys(self::OFFICER_PREFIXES) as $prefix) {
+            $messages["{$prefix}Name.regex"] = self::PERSON_NAME_MESSAGE;
+        }
+
+        $messages['itContactName.regex'] = self::PERSON_NAME_MESSAGE;
+        $messages['itVendorName.regex'] = self::TITLE_MESSAGE;
+
         return $messages;
     }
 
@@ -252,6 +269,17 @@ new class extends Component
         } elseif (in_array($property, self::EMAIL_FIELDS, true)) {
             $this->{$property} = trim($this->{$property});
             $this->validateOnly($property, [$property => 'nullable|'.self::EMAIL_RULE], $this->contactMessages());
+        } elseif (preg_match('/^(complianceOfficer|hipaaPrivacyOfficer|hipaaSecurityOfficer|releaseOfInfoOfficer|itContact)Name$/', $property)) {
+            $this->{$property} = trim($this->{$property});
+            $this->validateOnly($property, [$property => ['nullable', 'string', 'max:150', self::PERSON_NAME_RULE]], $this->contactMessages());
+        } elseif (preg_match('/^(complianceCommitteeMembers|complianceGoverningBoardMembers)\.\d+\.(name|title)$/', $property, $m)) {
+            data_set($this, $property, trim((string) data_get($this, $property)));
+            $this->validateOnly($property, [$property => ['nullable', 'string', 'max:150', $m[2] === 'name' ? self::PERSON_NAME_RULE : self::TITLE_RULE]], [
+                "{$property}.regex" => $m[2] === 'name' ? self::PERSON_NAME_MESSAGE : self::TITLE_MESSAGE,
+            ]);
+        } elseif ($property === 'itVendorName') {
+            $this->itVendorName = trim($this->itVendorName);
+            $this->validateOnly($property, [$property => ['nullable', 'string', 'max:150', self::TITLE_RULE]], $this->contactMessages());
         }
     }
 
@@ -1391,6 +1419,19 @@ new class extends Component
         $totalItems = array_sum(array_column($chapters, 'total'));
         $doneItems = array_sum(array_column($chapters, 'done'));
 
+        // The bar only moves forward: going back to a finished screen, or choosing a topic that adds
+        // questions, must not make it drop. The highest point reached is kept and held to.
+        if ($totalItems > 0) {
+            $floorKey = 'intake_progress_floor.'.$this->currentSubmission->id;
+            $floor = (float) session($floorKey, 0.0);
+
+            if ($doneItems / $totalItems < $floor) {
+                $doneItems = min($totalItems, (int) ceil($floor * $totalItems - 1e-9));
+            } else {
+                session([$floorKey => $doneItems / $totalItems]);
+            }
+        }
+
         return [
             'doneItems' => $doneItems,
             'totalItems' => $totalItems,
@@ -1460,6 +1501,7 @@ new class extends Component
      */
     #[Locked]
     public bool $returnToReview = false;
+
 
     /** Whether a move to $screen is part of such an edit, and so must not change the saved position. */
     private function keepsFinishedPosition(string $screen): bool
@@ -2221,7 +2263,7 @@ new class extends Component
             $rules = [];
 
             foreach (array_keys(self::OFFICER_PREFIXES) as $prefix) {
-                $rules["{$prefix}Name"] = 'required|string|max:150';
+                $rules["{$prefix}Name"] = ['required', 'string', 'max:150', self::PERSON_NAME_RULE];
                 $rules["{$prefix}Phone"] = PhoneNumber::rules();
                 $rules["{$prefix}Email"] = 'required|'.self::EMAIL_RULE;
             }
@@ -2273,9 +2315,13 @@ new class extends Component
             $rules = ['itMode' => 'required|in:vendor,inhouse'];
 
             if ($this->itMode === 'vendor') {
-                $rules['itVendorName'] = 'required|string|max:150';
+                $rules['itVendorName'] = ['required', 'string', 'max:150', self::TITLE_RULE];
             } elseif ($this->itMode === 'inhouse') {
-                $rules['itContactName'] = 'required|string|max:150';
+                $rules['itContactName'] = ['required', 'string', 'max:150', self::PERSON_NAME_RULE];
+            }
+
+            if ($this->itMode === 'vendor') {
+                $rules['itContactName'] = ['nullable', 'string', 'max:150', self::PERSON_NAME_RULE];
             }
 
             if (in_array($this->itMode, ['vendor', 'inhouse'], true)) {
@@ -2417,11 +2463,17 @@ new class extends Component
         if (! $skipValidation) {
             $this->validate([
                 'boardMode' => 'required|in:owners,board',
-                'complianceCommitteeMembers.*.name' => 'nullable|string|max:150',
-                'complianceCommitteeMembers.*.title' => 'nullable|string|max:150',
-                'complianceGoverningBoardMembers.*.name' => 'nullable|string|max:150',
-                'complianceGoverningBoardMembers.*.title' => 'nullable|string|max:150',
-            ], ['boardMode.required' => 'Choose one option.']);
+                'complianceCommitteeMembers.*.name' => ['nullable', 'string', 'max:150', self::PERSON_NAME_RULE],
+                'complianceCommitteeMembers.*.title' => ['nullable', 'string', 'max:150', self::TITLE_RULE],
+                'complianceGoverningBoardMembers.*.name' => ['nullable', 'string', 'max:150', self::PERSON_NAME_RULE],
+                'complianceGoverningBoardMembers.*.title' => ['nullable', 'string', 'max:150', self::TITLE_RULE],
+            ], [
+                'boardMode.required' => 'Choose one option.',
+                'complianceCommitteeMembers.*.name.regex' => self::PERSON_NAME_MESSAGE,
+                'complianceGoverningBoardMembers.*.name.regex' => self::PERSON_NAME_MESSAGE,
+                'complianceCommitteeMembers.*.title.regex' => self::TITLE_MESSAGE,
+                'complianceGoverningBoardMembers.*.title.regex' => self::TITLE_MESSAGE,
+            ]);
 
             if (! $this->committeeNone && collect($this->complianceCommitteeMembers)->every(fn ($m) => trim($m['name'] ?? '') === '')) {
                 $this->addError('complianceCommitteeMembers', 'Add a committee member, or tick "We don\'t have a committee yet."');
@@ -2468,15 +2520,17 @@ new class extends Component
             ? array_values(array_diff($services, [$key]))
             : [...$services, $key];
 
-        $this->currentSubmission->update(['wizard_selected_services' => $services]);
-        unset($this->currentSubmission);
+        $this->currentSubmission->update(['wizard_selected_services' => $services === [] ? null : $services]);
+        unset($this->currentSubmission, $this->selectedServices, $this->allServicesSelected);
         $this->resetErrorBag('services');
     }
 
     public function setServicesNone(): void
     {
-        $this->currentSubmission->update(['wizard_selected_services' => []]);
-        unset($this->currentSubmission);
+        // "None of these apply" is a choice on its own: it clears every service, and ticking it again undoes it.
+        $noneChosen = $this->currentSubmission->wizard_selected_services === [];
+        $this->currentSubmission->update(['wizard_selected_services' => $noneChosen ? null : []]);
+        unset($this->currentSubmission, $this->selectedServices, $this->allServicesSelected);
         $this->resetErrorBag('services');
     }
 
@@ -2697,6 +2751,12 @@ new class extends Component
 
         if ($this->currentHasDocumentedProcess === true && trim((string) $response) === '') {
             $this->addError('currentResponse', 'Please describe your practice\'s process, or choose "We don\'t have a process" instead.');
+
+            return;
+        }
+
+        if ($this->currentHasDocumentedProcess === true && mb_strlen(trim((string) $response)) < 10) {
+            $this->addError('currentResponse', 'Please describe the process in a full sentence or two (at least 10 characters). It is used word for word in your policies.');
 
             return;
         }
@@ -3904,7 +3964,7 @@ new class extends Component
                     <div>
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Main phone <span
                                 class="text-red-500">*</span></label>
-                        <input wire:model.blur="mainPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
+                        <input wire:model.live.blur="mainPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
                             pattern="\(\d{3}\) \d{3}-\d{4}" title="(XXX) XXX-XXXX"
                             x-on:input="$el.value = formatUsPhone($el.value)" @readonly($this->practice?->isPartnerLocked('main_phone') || $this->practice?->isPartnerLocked('phone'))
                             class="w-full rounded-xl border {{ $errors->has('mainPhone') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->practice?->isPartnerLocked('main_phone') || $this->practice?->isPartnerLocked('phone') ?'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -3913,7 +3973,7 @@ new class extends Component
                     <div>
                         <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Main email <span
                                 class="text-red-500">*</span></label>
-                        <input wire:model.blur="mainEmail" type="email" autocomplete="email" required maxlength="150"
+                        <input wire:model.live.blur="mainEmail" type="email" autocomplete="email" required maxlength="150"
                             pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
                             title="Please include a domain extension, e.g. name@example.com" @readonly($this->mainEmailLocked)
                             class="w-full rounded-xl border {{ $errors->has('mainEmail') ? 'border-red-400' : 'border-[#dbe4ee]' }} {{ $this->mainEmailLocked ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-[#f8fbfd]' }} px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -4054,14 +4114,14 @@ new class extends Component
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Full name <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model="{{ $prefix }}Name" type="text" required maxlength="150"
+                            <input wire:model.live.blur="{{ $prefix }}Name" type="text" required maxlength="150"
                                 class="w-full rounded-xl border {{ $errors->has($prefix.'Name') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-white px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                             @error($prefix.'Name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Phone <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model.blur="{{ $prefix }}Phone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
+                            <input wire:model.live.blur="{{ $prefix }}Phone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
                                 pattern="\(\d{3}\) \d{3}-\d{4}" title="(XXX) XXX-XXXX"
                                 x-on:input="$el.value = formatUsPhone($el.value)"
                                 class="w-full rounded-xl border {{ $errors->has($prefix.'Phone') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-white px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -4070,7 +4130,7 @@ new class extends Component
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Email <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model.blur="{{ $prefix }}Email" type="email" autocomplete="email" required maxlength="150"
+                            <input wire:model.live.blur="{{ $prefix }}Email" type="email" autocomplete="email" required maxlength="150"
                                 pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
                                 title="Please include a domain extension, e.g. name@example.com"
                                 class="w-full rounded-xl border {{ $errors->has($prefix.'Email') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-white px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -4159,19 +4219,20 @@ new class extends Component
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Company name <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model="itVendorName" type="text" required maxlength="150"
+                            <input wire:model.live.blur="itVendorName" type="text" required maxlength="150"
                                 class="w-full rounded-xl border {{ $errors->has('itVendorName') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                             @error('itVendorName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Contact name</label>
-                            <input wire:model="itContactName" type="text" maxlength="150"
+                            <input wire:model.live.blur="itContactName" type="text" maxlength="150"
                                 class="w-full rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                            @error('itContactName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Phone <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model.blur="itContactPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
+                            <input wire:model.live.blur="itContactPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
                                 pattern="\(\d{3}\) \d{3}-\d{4}" title="(XXX) XXX-XXXX"
                                 x-on:input="$el.value = formatUsPhone($el.value)"
                                 class="w-full rounded-xl border {{ $errors->has('itContactPhone') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -4180,7 +4241,7 @@ new class extends Component
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Email <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model.blur="itContactEmail" type="email" autocomplete="email" required maxlength="150"
+                            <input wire:model.live.blur="itContactEmail" type="email" autocomplete="email" required maxlength="150"
                                 pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
                                 title="Please include a domain extension, e.g. name@example.com"
                                 class="w-full rounded-xl border {{ $errors->has('itContactEmail') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -4213,14 +4274,14 @@ new class extends Component
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Full name <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model="itContactName" type="text" required maxlength="150"
+                            <input wire:model.live.blur="itContactName" type="text" required maxlength="150"
                                 class="w-full rounded-xl border {{ $errors->has('itContactName') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                             @error('itContactName') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Phone <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model.blur="itContactPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
+                            <input wire:model.live.blur="itContactPhone" type="tel" inputmode="tel" autocomplete="tel-national" required maxlength="14" placeholder="(555) 555-5555"
                                 pattern="\(\d{3}\) \d{3}-\d{4}" title="(XXX) XXX-XXXX"
                                 x-on:input="$el.value = formatUsPhone($el.value)"
                                 class="w-full rounded-xl border {{ $errors->has('itContactPhone') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -4229,7 +4290,7 @@ new class extends Component
                         <div>
                             <label class="block text-sm font-semibold text-[#31465b] mb-1.5">Email <span
                                     class="text-red-500">*</span></label>
-                            <input wire:model.blur="itContactEmail" type="email" autocomplete="email" required maxlength="150"
+                            <input wire:model.live.blur="itContactEmail" type="email" autocomplete="email" required maxlength="150"
                                 pattern="[^\s@]+@[^\s@]+\.[^\s@]+"
                                 title="Please include a domain extension, e.g. name@example.com"
                                 class="w-full rounded-xl border {{ $errors->has('itContactEmail') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
@@ -4377,10 +4438,10 @@ new class extends Component
                     <div class="reveal-in rounded-xl bg-[#f8fbfd] p-3">
                         @foreach($complianceCommitteeMembers as $i => $member)
                         <div class="flex gap-2 mb-2">
-                            <input wire:model="complianceCommitteeMembers.{{ $i }}.name" type="text" placeholder="Name"
+                            <input wire:model.live.blur="complianceCommitteeMembers.{{ $i }}.name" type="text" placeholder="Name"
                                 maxlength="150"
                                 class="flex-1 rounded-xl border border-[#dbe4ee] bg-white px-4 py-2 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
-                            <input wire:model="complianceCommitteeMembers.{{ $i }}.title" type="text"
+                            <input wire:model.live.blur="complianceCommitteeMembers.{{ $i }}.title" type="text"
                                 placeholder="Title or role" maxlength="150"
                                 class="flex-1 rounded-xl border border-[#dbe4ee] bg-white px-4 py-2 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                             <button type="button" wire:click="removeCommitteeMember({{ $i }})"
@@ -4392,6 +4453,9 @@ new class extends Component
                                 </svg>
                             </button>
                         </div>
+                        @endforeach
+                        @foreach($errors->get('complianceCommitteeMembers.*') as $rowMessages)
+                        <p class="mt-1 text-xs text-red-600">{{ $rowMessages[0] }}</p>
                         @endforeach
                         @error('complianceCommitteeMembers') <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
                         @enderror
@@ -4442,10 +4506,10 @@ new class extends Component
                     <div wire:key="board-members-{{ $boardMode }}" class="reveal-in rounded-xl bg-[#f8fbfd] p-3">
                         @foreach($complianceGoverningBoardMembers as $i => $member)
                         <div class="flex gap-2 mb-2">
-                            <input wire:model="complianceGoverningBoardMembers.{{ $i }}.name" type="text"
+                            <input wire:model.live.blur="complianceGoverningBoardMembers.{{ $i }}.name" type="text"
                                 placeholder="Name" maxlength="150"
                                 class="flex-1 rounded-xl border border-[#dbe4ee] bg-white px-4 py-2 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
-                            <input wire:model="complianceGoverningBoardMembers.{{ $i }}.title" type="text"
+                            <input wire:model.live.blur="complianceGoverningBoardMembers.{{ $i }}.title" type="text"
                                 placeholder="Title or role" maxlength="150"
                                 class="flex-1 rounded-xl border border-[#dbe4ee] bg-white px-4 py-2 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                             <button type="button" wire:click="removeBoardMember({{ $i }})"
@@ -4457,6 +4521,9 @@ new class extends Component
                                 </svg>
                             </button>
                         </div>
+                        @endforeach
+                        @foreach($errors->get('complianceGoverningBoardMembers.*') as $rowMessages)
+                        <p class="mt-1 text-xs text-red-600">{{ $rowMessages[0] }}</p>
                         @endforeach
                         @error('complianceGoverningBoardMembers') <p class="mt-1 text-xs text-red-600">{{ $message }}
                         </p> @enderror
@@ -4527,7 +4594,7 @@ new class extends Component
                 $servicesToggleLabel = $this->allServicesSelected ? 'Deselect all' : 'Select all';
                 @endphp
                 <label class="flex items-center gap-2.5 mb-3 cursor-pointer">
-                    <input type="checkbox" wire:click="toggleAllServices" wire:loading.attr="disabled"
+                    <input type="checkbox" wire:key="services-all-{{ (int) $this->allServicesSelected }}" wire:click="toggleAllServices" wire:loading.attr="disabled"
                         wire:target="toggleService,toggleAllServices,setServicesNone,continueFromServices"
                         @checked($this->allServicesSelected) class="accent-[#12304f]">
                     <span class="text-sm font-semibold text-[#173045]">{{ $servicesToggleLabel }}</span>
@@ -4540,7 +4607,7 @@ new class extends Component
                     @endphp
                     <label
                         class="flex items-start gap-2.5 rounded-xl border {{ $checked ? 'border-[#12304f] bg-[#f4f8fc]' : 'border-[#dbe4ee] bg-white hover:border-[#9ed3e9]' }} px-4 py-3 cursor-pointer transition">
-                        <input type="checkbox" wire:click="toggleService('{{ $key }}')" wire:loading.attr="disabled"
+                        <input type="checkbox" wire:key="service-{{ $key }}-{{ (int) $checked }}" wire:click="toggleService('{{ $key }}')" wire:loading.attr="disabled"
                             wire:target="toggleService,toggleAllServices,setServicesNone,continueFromServices"
                             @checked($checked) class="mt-0.5 accent-[#12304f]">
                         <span>
@@ -4556,10 +4623,9 @@ new class extends Component
                 </div>
 
                 <label class="flex items-center gap-2.5 mb-4 cursor-pointer">
-                    <input type="checkbox" wire:click="setServicesNone" wire:loading.attr="disabled"
+                    <input type="checkbox" wire:key="services-none-{{ (int) ($this->currentSubmission->wizard_selected_services === []) }}" wire:click="setServicesNone" wire:loading.attr="disabled"
                         wire:target="toggleService,setServicesNone,continueFromServices"
-                        @checked($this->selectedServices === [] && $this->currentSubmission->wizard_selected_services
-                    !== null) class="accent-[#12304f]">
+                        @checked($this->currentSubmission->wizard_selected_services === []) class="accent-[#12304f]">
                     <span class="text-sm text-[#173045]">None of these apply to us</span>
                 </label>
                 @error('services') <p class="mb-3 text-xs text-red-600">{{ $message }}</p> @enderror

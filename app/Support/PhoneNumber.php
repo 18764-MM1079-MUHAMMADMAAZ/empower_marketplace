@@ -100,6 +100,17 @@ final class PhoneNumber
     /** @return array<int, string> */
     public static function rules(bool $required = true): array
     {
-        return [$required ? 'required' : 'nullable', 'string', 'regex:'.self::PATTERN];
+        return [
+            $required ? 'required' : 'nullable',
+            'bail',
+            'string',
+            'regex:'.self::PATTERN,
+            // The format alone lets through numbers no one can dial, like an area code of 054.
+            function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_string($value) && $value !== '' && ($problem = self::problem($value)) !== null) {
+                    $fail($problem);
+                }
+            },
+        ];
     }
 }
