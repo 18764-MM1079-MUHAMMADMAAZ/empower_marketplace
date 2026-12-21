@@ -7,6 +7,7 @@ use App\Enums\BillingCycle;
 use App\Enums\PackageTier;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
+use App\Mail\ClientPlanChangeDecisionMail;
 use App\Mail\PackageChangeRequestMail;
 use App\Mail\PlanChangeRequestMail;
 use App\Models\ActivityLog;
@@ -15,7 +16,10 @@ use App\Models\Package;
 use App\Models\PlanChangeRequest;
 use App\Models\Practice;
 use App\Models\User;
+use App\Services\PackageChangeOrders;
+use App\Services\PlanChangeRequests;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -224,7 +228,8 @@ class PlanChangeRequestTest extends TestCase
         Livewire::actingAs($user)->test('account.plan')->call('startRequest')
             ->assertSeeHtml('data-requested-package')
             ->set('requestedPackage', 'not-a-package')->call('sendRequest')->assertHasErrors('requestedPackage')
-            ->set('requestedPackage', (string) $advanced->id)->call('sendRequest')->assertHasNoErrors();
+            ->set('requestedPackage', (string) $advanced->id)->call('sendRequest')->assertHasNoErrors()->assertSet('confirming', true)
+            ->set('agreed', true)->call('confirmRequest')->assertHasNoErrors();
 
         $request = PlanChangeRequest::firstOrFail();
         $this->assertSame([$user->account->id, $order->package_id, $advanced->id, 'pending', $user->id], [$request->account_id, $request->from_package_id, $request->to_package_id, $request->status, $request->requested_by]);
@@ -269,7 +274,8 @@ class PlanChangeRequestTest extends TestCase
         $practice->update(['source_system' => 'talkehr']);
         $other = Package::factory()->create(['slug' => 'advanced', 'name' => 'Advanced Compliance', 'annual_price' => 2000, 'is_active' => true]);
         Livewire::actingAs($user)->test('account.plan')->call('startRequest')
-            ->set('requestedPackage', (string) $other->id)->set('requestedProviders', 8)->call('sendRequest')->assertHasNoErrors();
+            ->set('requestedPackage', (string) $other->id)->set('requestedProviders', 8)->call('sendRequest')->assertHasNoErrors()
+            ->set('agreed', true)->call('confirmRequest')->assertHasNoErrors();
         $this->assertSame(3, $practice->fresh()->billable_providers_count);
         $this->assertSame(3, ActivityLog::where('event_type', 'plan.change_requested')->sole()->metadata['providers']);
     }
@@ -312,5 +318,288 @@ class PlanChangeRequestTest extends TestCase
         $order->update(['original_price' => 0, 'discount_amount' => 0]);
 
         Livewire::actingAs($user)->test('account.plan')->assertSee('$1,800 / year invoice')->assertSee('$3,600');
+    }
+
+    /** @return array{0: User, 1: Order, 2: Package, 3: Package, 4: Package} a Professional client and the other three packages */
+    private function packageClient(): array
+    {
+        [$user, $order] = $this->client(['created_at' => now()->subDays(3)]);
+        $order->package->update(['monthly_price' => 129, 'annual_price' => 1548]);
+        $essential = Package::factory()->create(['slug' => PackageTier::Essential->value, 'name' => 'Essential Compliance', 'monthly_price' => 99, 'annual_price' => 1188, 'is_active' => true]);
+        $advanced = Package::factory()->create(['slug' => PackageTier::Advanced->value, 'name' => 'Advanced Compliance', 'monthly_price' => 169, 'annual_price' => 2028, 'is_active' => true]);
+        $complete = Package::factory()->create(['slug' => PackageTier::Complete->value, 'name' => 'Complete Compliance', 'monthly_price' => null, 'annual_price' => 0, 'is_active' => true]);
+
+        return [$user, $order, $essential, $advanced, $complete];
+    }
+
+    public function test_the_form_heading_and_live_summary_follow_the_picked_package(): void
+    {
+        [$user, $order, $essential, $advanced, $complete] = $this->packageClient();
+        $user->practice->update(['billable_providers_count' => 3]);
+
+        $form = Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->assertSee('Current Plan: Professional')
+            ->assertSee('Keep my current package (Professional Compliance)')
+            ->assertSet('requestedPackage', '')
+            ->assertSeeHtml('data-send-request')
+            ->assertSeeHtml('disabled');
+
+        $form->set('requestedPackage', (string) $essential->id)
+            ->assertSeeHtml('data-change-type="downgrade"')
+            ->assertSee('Downgrade · takes effect at renewal')
+            ->assertSee('New price: $297 / month (3 × $99) · Total annual: $3,564', false)
+            ->assertSee('Compliance & Ethics Program');
+
+        $form->set('requestedPackage', (string) $advanced->id)
+            ->assertSeeHtml('data-change-type="upgrade"')
+            ->assertSee('New price: $507 / month (3 × $169) · Total annual: $6,084', false)
+            ->assertSee('Your employee manual')
+            ->assertSee('Periodic Compliance Meeting');
+
+        $form->set('requestedPackage', (string) $complete->id)
+            ->assertSee('New price: custom quote')
+            ->assertSee('Customized Compliance Program');
+    }
+
+    public function test_keeping_the_current_package_sends_nothing(): void
+    {
+        [$user] = $this->packageClient();
+
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->call('sendRequest')->assertHasErrors(['requestedProviders'])->assertSet('confirming', false);
+
+        $this->assertSame(0, PlanChangeRequest::count());
+    }
+
+    public function test_a_downgrade_needs_the_terms_ticked_and_saves_the_agreement(): void
+    {
+        [$user, $order, $essential] = $this->packageClient();
+        Carbon::setTestNow('2026-12-21 10:00:00 UTC');
+        $order->update(['created_at' => '2026-12-18 12:00:00']);
+
+        request()->server->set('REMOTE_ADDR', '203.0.113.9');
+        request()->headers->set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0) Chrome/120');
+
+        $form = Livewire::actingAs($user)
+            ->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $essential->id)->set('note', 'Fewer services needed next year')
+            ->call('sendRequest')
+            ->assertSet('confirming', true)
+            ->assertSee('Confirm downgrade request')
+            ->assertSee('fees for the current term cannot be cancelled')
+            ->assertSee('None for the rest of the current term');
+
+        // Submit does nothing until the box is ticked.
+        $form->call('confirmRequest')->assertHasErrors('agreed');
+        $this->assertSame(0, PlanChangeRequest::count());
+
+        // Cancel creates no request.
+        $form->set('confirming', false);
+        $this->assertSame(0, PlanChangeRequest::count());
+
+        $form->call('sendRequest')->set('agreed', true)->call('confirmRequest')->assertHasNoErrors()->assertSet('confirming', false)->assertSet('requesting', false);
+
+        $request = PlanChangeRequest::sole();
+        $this->assertSame('pending', $request->status);
+        $this->assertSame('downgrade', $request->change_type);
+        $this->assertSame('2027-12-18', $request->effective_on->toDateString());
+        $this->assertSame('v1', $request->terms_version);
+        $this->assertSame($user->id, $request->requested_by);
+        $this->assertNotEmpty($request->terms_accepted_ip);
+        $this->assertNotEmpty($request->terms_accepted_user_agent);
+        $this->assertNotNull($request->terms_accepted_at);
+        $this->assertStringContainsString('No refund or credit', $request->terms_text);
+        $this->assertSame($order->package_id, $request->from_package_id);
+        $this->assertSame($essential->id, $request->to_package_id);
+        // The plan itself is untouched.
+        $this->assertSame($order->package_id, $order->fresh()->package_id);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_an_upgrade_starts_on_the_next_monthly_subscription_date_and_the_renewal_stays(): void
+    {
+        [$user, $order, , $advanced] = $this->packageClient();
+        Carbon::setTestNow('2026-12-21 10:00:00 UTC');
+        $order->update(['created_at' => '2026-12-18 12:00:00']);
+
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $advanced->id)
+            ->assertSee('Upgrade · takes effect Jan 18, 2027 (monthly subscription date)')
+            ->call('sendRequest')
+            ->assertSee('Confirm upgrade request')
+            ->assertSee('Your renewal date does not change')
+            ->set('agreed', true)->call('confirmRequest');
+
+        $request = PlanChangeRequest::sole();
+        $this->assertSame('upgrade', $request->change_type);
+        $this->assertSame('2027-01-18', $request->effective_on->toDateString());
+
+        Carbon::setTestNow();
+    }
+
+    public function test_a_second_request_is_blocked_while_one_is_open_and_the_card_says_so(): void
+    {
+        [$user, $order, $essential, $advanced] = $this->packageClient();
+        Carbon::setTestNow('2026-12-21 10:00:00 UTC');
+        $order->update(['created_at' => '2026-12-18 12:00:00']);
+
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $essential->id)->call('sendRequest')->set('agreed', true)->call('confirmRequest');
+
+        Livewire::actingAs($user)->test('account.plan')
+            ->assertSeeHtml('data-request-pending')
+            ->assertSee('Request pending')
+            ->assertSee('Downgrade to Essential Compliance requested on Dec 21, 2026 – waiting for Empower approval')
+            ->assertSee('If approved, Essential Compliance starts on Dec 18, 2027 (your renewal date).')
+            ->assertDontSeeHtml('data-request-plan-change');
+
+        // Even a tampered call can't open a second request.
+        Livewire::actingAs($user)->test('account.plan')->set('requesting', true)->set('requestedPackage', (string) $advanced->id)->call('sendRequest')->assertHasErrors('requestedPackage');
+        $this->assertSame(1, PlanChangeRequest::count());
+
+        Carbon::setTestNow();
+    }
+
+    public function test_the_card_shows_what_the_empower_team_answered(): void
+    {
+        [$user, $order, $essential] = $this->packageClient();
+        Carbon::setTestNow('2026-12-21 10:00:00 UTC');
+        $request = PlanChangeRequest::create([
+            'account_id' => $user->account->id, 'requested_by' => $user->id, 'from_package_id' => $order->package_id, 'to_package_id' => $essential->id,
+            'billing_cycle' => 'annual', 'effective' => 'next', 'reason' => 'Practice request', 'status' => PlanChangeRequest::APPROVED,
+            'change_type' => 'downgrade', 'effective_on' => '2027-12-18', 'decided_at' => now(),
+        ]);
+
+        Livewire::actingAs($user)->test('account.plan')
+            ->assertSee('Downgrade approved by the Empower team on Dec 21, 2026')
+            ->assertSee('You stay on Professional until Dec 17, 2027')
+            ->assertSee('start on Dec 18, 2027, at renewal')
+            ->assertSee('Change scheduled')
+            ->assertDontSeeHtml('data-request-plan-change');
+
+        $request->update(['status' => PlanChangeRequest::MORE_INFO, 'admin_comment' => 'Please confirm how many billable providers you expect next year.']);
+        Livewire::actingAs($user)->test('account.plan')
+            ->assertSee('The Empower team needs more information about your request')
+            ->assertSee('Please confirm how many billable providers you expect next year.')
+            ->assertSeeHtml('data-request-pending');
+
+        $request->update(['status' => PlanChangeRequest::REJECTED, 'admin_comment' => 'Not possible mid-term.', 'decided_at' => now()]);
+        Livewire::actingAs($user)->test('account.plan')
+            ->assertSee('Your downgrade request to Essential Compliance was not approved')
+            ->assertSee('Not possible mid-term.')
+            ->assertSeeHtml('data-request-plan-change');
+
+        Carbon::setTestNow();
+    }
+
+    public function test_the_agreement_is_visible_to_the_approvers(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        [$user, $order, $essential] = $this->packageClient();
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $essential->id)->call('sendRequest')->set('agreed', true)->call('confirmRequest');
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account])
+            ->assertSeeHtml('data-plan-agreement')
+            ->assertSee('Agreed to the downgrade terms (v1)');
+    }
+
+    public function test_a_practice_colleague_does_not_get_the_request_button(): void
+    {
+        [$user] = $this->packageClient();
+        $colleague = User::factory()->create(['is_practice_admin' => false]);
+        $user->practice->update(['source_system' => 'talkehr', 'external_practice_id' => '555']);
+        Practice::factory()->create(['user_id' => $colleague->id, 'source_system' => 'talkehr', 'external_practice_id' => '555']);
+
+        Livewire::actingAs($colleague)->test('account.plan')->assertDontSeeHtml('data-request-plan-change');
+    }
+
+    /** @return array{0: User, 1: User, 2: Order, 3: Package, 4: PlanChangeRequest} admin, client, order, essential, the client's request */
+    private function submittedRequest(string $package = 'essential'): array
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        [$user, $order, $essential, $advanced] = $this->packageClient();
+        $to = $package === 'advanced' ? $advanced : $essential;
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $to->id)->call('sendRequest')->set('agreed', true)->call('confirmRequest');
+
+        return [$admin, $user, $order, $to, PlanChangeRequest::firstOrFail()];
+    }
+
+    public function test_the_admin_bell_opens_the_plan_request_on_the_account_page(): void
+    {
+        [$admin, $user, , , $request] = $this->submittedRequest();
+
+        $notification = $admin->notifications()->latest()->firstOrFail();
+        $this->assertSame(route('admin.accounts.show', $user->account).'#plan-change', $notification->data['url']);
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account])
+            ->assertSeeHtml('id="plan-change"')
+            ->assertSeeHtml('data-decide="approve"')->assertSeeHtml('data-decide="more_info"')->assertSeeHtml('data-decide="reject"');
+    }
+
+    public function test_approving_schedules_the_change_and_tells_the_client_then_it_starts_on_its_date(): void
+    {
+        Mail::fake();
+        [$admin, $user, $order, $essential, $request] = $this->submittedRequest();
+
+        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account])
+            ->call('openDecision', 'approve')->assertSet('modal', 'decision')->call('decide')->assertSet('modal', '');
+
+        $request->refresh();
+        $this->assertSame(PlanChangeRequest::APPROVED, $request->status);
+        $this->assertNotNull($request->decided_at);
+        $this->assertSame($order->id, Order::where('package_id', $order->package_id)->value('id'), 'Nothing changes on the order yet.');
+        $this->assertSame(0, Order::where('package_id', $essential->id)->count());
+        $this->assertTrue($user->notifications()->where('data->title', 'like', 'Downgrade to Essential Compliance approved')->exists());
+        Mail::assertQueued(ClientPlanChangeDecisionMail::class, fn ($m) => $m->hasTo($user->email) && ! $m->applied);
+
+        // A second request cannot be sent while one is scheduled.
+        Livewire::actingAs($user)->test('account.plan')->assertSee('Change scheduled')->assertDontSeeHtml('data-request-plan-change');
+
+        // Before its date nothing happens; on the date the new order is created.
+        $this->assertSame(0, app(PlanChangeRequests::class)->applyDue(app(PackageChangeOrders::class)));
+        Carbon::setTestNow($request->effective_on->copy()->addDay());
+        $this->assertSame(1, app(PlanChangeRequests::class)->applyDue(app(PackageChangeOrders::class)));
+        $this->assertSame(1, Order::where('package_id', $essential->id)->count());
+        $this->assertSame(PlanChangeRequest::DONE, $request->refresh()->status);
+        Mail::assertQueued(ClientPlanChangeDecisionMail::class, fn ($m) => $m->applied);
+        Carbon::setTestNow();
+    }
+
+    public function test_asking_for_information_or_rejecting_needs_a_comment_the_client_then_sees(): void
+    {
+        Mail::fake();
+        [$admin, $user, , , $request] = $this->submittedRequest();
+        $page = Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account]);
+
+        $page->call('openDecision', 'more_info')->set('decisionComment', '')->call('decide')->assertHasErrors('comment')->assertSet('modal', 'decision');
+        $this->assertSame(PlanChangeRequest::PENDING, $request->refresh()->status);
+
+        $page->set('decisionComment', 'How many providers will you have next year?')->call('decide');
+        $this->assertSame(PlanChangeRequest::MORE_INFO, $request->refresh()->status);
+        Livewire::actingAs($user)->test('account.plan')->assertSee('How many providers will you have next year?');
+
+        // Still open: the admin can go on to reject it.
+        $page = Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account]);
+        $page->call('openDecision', 'reject')->set('decisionComment', 'Not possible mid-term.')->call('decide');
+        $this->assertSame(PlanChangeRequest::REJECTED, $request->refresh()->status);
+        $this->assertNotNull($request->resolved_at);
+        Livewire::actingAs($user)->test('account.plan')->assertSee('Not possible mid-term.')->assertSeeHtml('data-request-plan-change');
+        $this->assertSame(2, $user->notifications()->count());
+    }
+
+    public function test_an_approved_request_that_can_no_longer_start_goes_back_to_the_admins(): void
+    {
+        [$admin, $user, $order, $essential, $request] = $this->submittedRequest();
+        app(PlanChangeRequests::class)->decide($request, 'approve', null, $admin);
+
+        $essential->update(['is_active' => false]);
+        Carbon::setTestNow($request->effective_on->copy()->addDay());
+        $this->assertSame(0, app(PlanChangeRequests::class)->applyDue(app(PackageChangeOrders::class)));
+        $this->assertSame(PlanChangeRequest::PENDING, $request->refresh()->status);
+        $this->assertTrue($admin->notifications()->where('data->title', 'Approved plan change could not start')->exists());
+        Carbon::setTestNow();
     }
 }

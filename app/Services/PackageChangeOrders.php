@@ -10,8 +10,10 @@ use App\Mail\ClientLmsAccessMail;
 use App\Models\ActivityLog;
 use App\Models\IntakeSubmission;
 use App\Models\Order;
+use App\Models\Package;
 use App\Models\PlanChangeRequest;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -61,12 +63,15 @@ class PackageChangeOrders
         }
     }
 
-    private function approveLocked(PlanChangeRequest $request, User $admin): Order
+    /** Whether the request can still become an order: an admin is told at once, not on the start date. */
+    public function assertCanApply(PlanChangeRequest $request): void
     {
-        if (! $request->isPending()) {
-            throw ValidationException::withMessages(['pkg' => 'This request has already been handled.']);
-        }
+        $this->checked($request);
+    }
 
+    /** @return array{0: Order, 1: Collection<int, Order>, 2: Package, 3: BillingCycle} */
+    private function checked(PlanChangeRequest $request): array
+    {
         $to = $request->to;
 
         if (! $to || ! $to->is_active) {
@@ -91,12 +96,24 @@ class PackageChangeOrders
             $cycle = BillingCycle::Annual;
         }
 
-        if ($to->priceForCycle($cycle) === null) {
-            throw ValidationException::withMessages(['pkg' => "{$to->name} has no list price, so it can't be added from a request."]);
+        // A custom-quote package (Complete) has no list price. A talkEHR / CareCloud account is billed by the partner, so it can still move there.
+        if ($to->priceForCycle($cycle) === null && $current->payment_status !== PaymentStatus::ExternallyBilled) {
+            throw ValidationException::withMessages(['pkg' => "{$to->name} has no list price, so it can't be added from a request. Use Change plan on the order instead."]);
         }
 
+        return [$current, $live, $to, $cycle];
+    }
+
+    private function approveLocked(PlanChangeRequest $request, User $admin): Order
+    {
+        if (! $request->isOpen() && ! $request->isApproved()) {
+            throw ValidationException::withMessages(['pkg' => 'This request has already been handled.']);
+        }
+
+        [$current, $live, $to, $cycle] = $this->checked($request);
+
         $providers = max(1, (int) $request->account->practices()->get()->max('billable_providers_count'));
-        $price = (float) $to->priceForCycle($cycle) * $providers;
+        $price = (float) ($to->priceForCycle($cycle) ?? 0) * $providers;
         $hadLms = $this->hadLms($current);
 
         $new = DB::transaction(function () use ($request, $admin, $current, $live, $to, $cycle, $price) {

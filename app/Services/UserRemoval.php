@@ -21,8 +21,9 @@ class UserRemoval
         $label = "{$user->name} ({$user->email})";
 
         // Deleting a user deletes their orders, intake and documents with them (the database
-        // cascades), so a user whose orders are compliance evidence is deactivated, never deleted.
-        if ($user->orders->contains(fn (Order $order) => $order->holdsComplianceRecords())) {
+        // cascades). Once PROTECT_COMPLIANCE_RECORDS is on (go-live), a user whose orders are
+        // compliance evidence is deactivated, never deleted.
+        if ($user->orders->contains(fn (Order $order) => $order->isProtectedFromDeletion())) {
             throw ValidationException::withMessages(['delete' => "{$label} ".Order::KEEP_MESSAGE]);
         }
 

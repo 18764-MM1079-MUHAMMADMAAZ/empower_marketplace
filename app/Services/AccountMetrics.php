@@ -49,7 +49,7 @@ class AccountMetrics
             ->get()
             ->keyBy('account_id');
 
-        $requests = PlanChangeRequest::with(['from', 'to'])->where('status', PlanChangeRequest::PENDING)->whereIn('account_id', $accounts->modelKeys())->latest('id')->get()->unique('account_id')->keyBy('account_id');
+        $requests = PlanChangeRequest::with(['from', 'to'])->whereIn('status', [PlanChangeRequest::PENDING, PlanChangeRequest::MORE_INFO])->whereIn('account_id', $accounts->modelKeys())->latest('id')->get()->unique('account_id')->keyBy('account_id');
 
         return $accounts->map(function (Account $account) use ($people, $requests) {
             $submission = $this->intake->submission($account);

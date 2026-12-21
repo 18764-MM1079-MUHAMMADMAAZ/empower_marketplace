@@ -92,7 +92,7 @@ class AccountPlanChange
             }
         });
 
-        if ($request && $request->isPending()) {
+        if ($request && $request->isOpen()) {
             $this->requests->resolve($request, PlanChangeRequest::DONE, $by);
         }
 

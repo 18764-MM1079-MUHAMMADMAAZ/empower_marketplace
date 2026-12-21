@@ -51,6 +51,11 @@ new class extends Component
 
     public string $statusTo = '';
 
+    /** The answer being given to a client's plan change request: approve, more_info or reject. */
+    public string $decisionType = '';
+
+    public string $decisionComment = '';
+
     public string $reason = '';
 
     public string $notes = '';
@@ -512,7 +517,7 @@ new class extends Component
     #[Computed]
     public function packageRequest(): ?PlanChangeRequest
     {
-        return app(PlanChangeRequests::class)->pending($this->account);
+        return app(PlanChangeRequests::class)->open($this->account);
     }
 
     public function openPackage(): void
@@ -606,6 +611,38 @@ new class extends Component
     }
 
     /** Approves the client's package change: a new order for the package, with the client's data carried over. */
+    public function openDecision(string $type): void
+    {
+        abort_unless($this->packageRequest?->change_type && in_array($type, ['approve', 'more_info', 'reject'], true), 404);
+
+        $this->resetErrorBag();
+        $this->decisionType = $type;
+        $this->decisionComment = '';
+        $this->modal = 'decision';
+    }
+
+    /** Approve (it starts on its date), ask for more information, or reject the client's request. */
+    public function decide(PlanChangeRequests $requests): void
+    {
+        $this->resetErrorBag();
+        $request = $this->packageRequest;
+        abort_unless($request, 404);
+
+        try {
+            $requests->decide($request, $this->decisionType, $this->decisionComment, auth()->user());
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $field => $messages) {
+                $this->addError($field === 'pkg' || $field === 'decision' ? 'comment' : $field, $messages[0]);
+            }
+
+            return;
+        }
+
+        $this->modal = '';
+        unset($this->packageRequest, $this->activity);
+        $this->dispatch('toast', message: ['approve' => 'Approved. It starts on its date and the client was told.', 'more_info' => 'The client was asked for more information.', 'reject' => 'Rejected. The client was told why.'][$this->decisionType] ?? 'Done.', type: 'success');
+    }
+
     public function approvePackageChange(PackageChangeOrders $orders): void
     {
         $request = $this->packageRequest;
@@ -931,7 +968,7 @@ new class extends Component
             </div>
         </section>
 
-        <section class="card c5 l12">
+        <section class="card c5 l12" id="plan-change" style="scroll-margin-top:90px">
             <div class="ch"><div><h2>Plan</h2><p>Billed per billable provider.</p></div></div>
             <div class="cb">
                 <div class="pcharge"><div><span class="m">Charged per month</span><b>{{ $planName ? $money($perMonth) : '—' }}</b></div><div class="pcr"><span class="m">{{ $cycle === BillingCycle::Annual ? 'Billed yearly' : 'Next charge' }}</span><b>{{ $planName ? $money($perCycle) : '—' }}</b>@if ($nextBill)<small>on {{ $fmtY($nextBill) }}</small>@endif</div></div>
@@ -943,8 +980,12 @@ new class extends Component
                     <dt>Billed via</dt><dd>{{ $billVia }}</dd>
                 </dl>
                 @if ($req = $this->packageRequest)
-                    <div class="banner" style="margin:12px 0 0;background:var(--pri-l);color:var(--pri-t)" role="status"><span><b>Package change requested:</b> {{ $req->from?->name ?? 'No plan' }} → {{ $req->to->name }}, {{ $req->effective === 'next' ? 'on the next billed date' : 'now' }}. {{ $req->reason }}{{ $req->note ? ': '.$req->note : '' }}. Asked by {{ $req->requestedBy?->name ?? 'an admin' }} on {{ $req->created_at->format('M j') }}. Nothing has been charged or changed yet.</span>
-                        @if ($order)<button type="button" class="btn sm pri" data-approve-package-change wire:click="approvePackageChange" wire:confirm="Approve this change? A new order is created for {{ $req->to->name }} with the client's intake data carried over (they fill in nothing again), the current order is closed, and nothing is charged now.">Approve &amp; create order</button><button type="button" class="btn sm" wire:click="openPlan(true)">Apply to current order</button>@endif<button type="button" class="btn sm" wire:click="resolveRequest('done')" wire:confirm="Mark this package change as done without changing the plan here? Use this only if you already changed the order.">Mark done</button><button type="button" class="btn sm" wire:click="resolveRequest('cancelled')">Cancel request</button></div>
+                    <div class="banner" style="margin:12px 0 0;background:var(--pri-l);color:var(--pri-t)" role="status"><span><b>{{ ['approved' => 'Package change approved', 'more_info' => 'Waiting for the client (information requested)'][$req->status] ?? 'Package change requested' }}:</b> {{ $req->from?->name ?? 'No plan' }} → {{ $req->to->name }}, {{ $req->effective_on ? 'from '.$req->effective_on->format('M j, Y').' ('.$req->change_type.')' : ($req->effective === 'next' ? 'on the next billed date' : 'now') }}. {{ $req->reason }}{{ $req->note ? ': '.$req->note : '' }}. Asked by {{ $req->requestedBy?->name ?? 'an admin' }} on {{ $req->created_at->format('M j') }}. {{ $req->isApproved() ? 'It becomes a new order on its start date; nothing is charged.' : 'Nothing has been charged or changed yet.' }}@if($req->admin_comment) <span data-plan-admin-comment>Your comment: {{ $req->admin_comment }}</span>@endif@if($req->terms_accepted_at) <span data-plan-agreement>Agreed to the {{ $req->change_type }} terms ({{ $req->terms_version }}) on {{ $req->terms_accepted_at->timezone(config('app.timezone'))->format('M j, Y g:i A T') }}, IP {{ $req->terms_accepted_ip }}, {{ \App\Services\ClientActivity::device($req->terms_accepted_user_agent) }}.</span>@endif</span>
+                        @if ($req->change_type)
+                            @if ($req->isOpen())<button type="button" class="btn sm pri" data-decide="approve" wire:click="openDecision('approve')">Approve</button><button type="button" class="btn sm" data-decide="more_info" wire:click="openDecision('more_info')">Request info</button><button type="button" class="btn sm" data-decide="reject" wire:click="openDecision('reject')">Reject</button>@endif
+                            <button type="button" class="btn sm" wire:click="resolveRequest('cancelled')" wire:confirm="Cancel this request? The client can then send a new one.">Cancel request</button>
+                        @else
+                        @if ($order)<button type="button" class="btn sm pri" data-approve-package-change wire:click="approvePackageChange" wire:confirm="Approve this change? A new order is created for {{ $req->to->name }} with the client's intake data carried over (they fill in nothing again), the current order is closed, and nothing is charged now.">Approve &amp; create order</button><button type="button" class="btn sm" wire:click="openPlan(true)">Apply to current order</button>@endif<button type="button" class="btn sm" wire:click="resolveRequest('done')" wire:confirm="Mark this package change as done without changing the plan here? Use this only if you already changed the order.">Mark done</button><button type="button" class="btn sm" wire:click="resolveRequest('cancelled')">Cancel request</button>@endif</div>
                 @endif
                 @php
                     $schedProviders = $a->practices->max('scheduled_billable_providers');
@@ -1103,6 +1144,15 @@ new class extends Component
                 <div class="fg"><label for="pk-n">Notes</label><textarea id="pk-n" class="inp ta" rows="3" wire:model="notes" placeholder="What the practice asked for, and who asked. Required when the reason is Other."></textarea>@error('note')<p class="err">{{ $message }}</p>@enderror</div>
             </div>
             <div class="mf"><span class="grow"></span><button type="button" class="btn" wire:click="closeModal">Cancel</button><button type="submit" class="btn pri">Send request</button></div>
+        </form>
+    @elseif ($modal === 'decision')
+        @php $dreq = $this->packageRequest; $dt = $decisionType; @endphp
+        <form class="modal" role="dialog" aria-modal="true" aria-labelledby="md-t" wire:submit="decide" novalidate data-decision-modal="{{ $dt }}" x-data x-on:keydown.escape.window="$wire.closeModal()">
+            <div class="mb"><h2 id="md-t">{{ ['approve' => 'Approve this plan change', 'more_info' => 'Ask the client for more information', 'reject' => 'Reject this plan change'][$dt] ?? 'Plan change' }}</h2>
+                <p class="hint">{{ $dreq?->from?->name ?? 'No plan' }} → {{ $dreq?->to?->name }}@if ($dreq?->effective_on), starts {{ $dreq->effective_on->format('M j, Y') }}@endif. @if ($dt === 'approve')It becomes a new order on that date and the client is told now. Nothing is charged by the change itself.@else The client sees your comment on their Plan page and by email.@endif</p>
+                <div class="fg"><label for="dc">{{ $dt === 'approve' ? 'Comment for the client (optional)' : 'Comment for the client' }}</label><textarea id="dc" class="inp ta" rows="4" maxlength="1000" wire:model="decisionComment"></textarea>@error('comment')<p class="err">{{ $message }}</p>@enderror</div>
+            </div>
+            <div class="mf"><span class="grow"></span><button type="button" class="btn" wire:click="closeModal">Cancel</button><button type="submit" class="btn pri" data-decision-submit>{{ ['approve' => 'Approve', 'more_info' => 'Send request for information', 'reject' => 'Reject'][$dt] ?? 'Save' }}</button></div>
         </form>
     @elseif ($modal === 'user')
         <form class="modal" role="dialog" aria-modal="true" aria-labelledby="md-t" wire:submit="saveUser" novalidate x-data x-on:keydown.escape.window="$wire.closeModal()">

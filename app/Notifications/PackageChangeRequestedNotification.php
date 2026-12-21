@@ -23,7 +23,7 @@ class PackageChangeRequestedNotification extends Notification
         return [
             'title' => 'Package change requested',
             'message' => "{$this->account->displayName()}: {$this->summary} (requested by {$this->by->name})",
-            'url' => route('admin.accounts.show', $this->account),
+            'url' => route('admin.accounts.show', $this->account).'#plan-change',
             'icon' => 'payment',
         ];
     }

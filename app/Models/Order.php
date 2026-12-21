@@ -162,6 +162,12 @@ class Order extends Model
             || $this->generatedDocuments()->exists();
     }
 
+    /** Whether deleting this order (or its user) is refused: the go-live safeguard, see config/intake.php. */
+    public function isProtectedFromDeletion(): bool
+    {
+        return (bool) config('intake.protect_compliance_records') && $this->holdsComplianceRecords();
+    }
+
     public function isPaid(): bool
     {
         return in_array($this->payment_status, self::PAID_STATUSES, true);

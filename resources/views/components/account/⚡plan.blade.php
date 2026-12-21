@@ -11,6 +11,9 @@ use App\Models\PlanChangeRequest;
 use App\Models\User;
 use App\Notifications\PlanChangeRequestedNotification;
 use App\Services\ClientAccount;
+use App\Services\PlanChangeRequests;
+use App\Services\PlanChangeTerms;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
@@ -37,6 +40,11 @@ new class extends Component
 
     /** A different package asked for (package id), or '' to keep the current one. */
     public string $requestedPackage = '';
+
+    /** The terms popup is open, and whether its box is ticked. */
+    public bool $confirming = false;
+
+    public bool $agreed = false;
 
     #[Computed]
     public function account(): ClientAccount
@@ -111,6 +119,87 @@ new class extends Component
             : ['state' => 'pending', 'at' => $log->created_at, 'package' => null];
     }
 
+    /** The package picked on the form, or null while "keep my current package" is chosen. */
+    #[Computed]
+    public function selectedPackage(): ?\App\Models\Package
+    {
+        return $this->requestedPackage === '' ? null : $this->otherPackages->firstWhere('id', (int) $this->requestedPackage);
+    }
+
+    /**
+     * What picking that package means for the client: upgrade or downgrade, when it would start, the new
+     * price and which services move. Shown beside the form and in the terms popup.
+     *
+     * @return array<string, mixed>|null
+     */
+    #[Computed]
+    public function comparison(): ?array
+    {
+        $to = $this->selectedPackage;
+        $order = $this->order;
+
+        if (! $to || ! $order?->package) {
+            return null;
+        }
+
+        $type = PlanChangeTerms::type($order->package, $to);
+
+        if (! $type) {
+            return null;
+        }
+
+        $effectiveOn = PlanChangeTerms::effectiveOn($type, $order);
+        $renewal = PlanChangeTerms::renewalDate($order);
+        $monthly = PlanChangeTerms::monthlyPrice($to);
+        $providers = $this->currentProviders();
+
+        return [
+            'type' => $type,
+            'from' => $order->package->name,
+            'to' => $to->name,
+            'effectiveOn' => $effectiveOn,
+            'renewal' => $renewal,
+            'providers' => $providers,
+            'unit' => $monthly,
+            'monthly' => $monthly !== null ? $monthly * $providers : null,
+            'annual' => $monthly !== null ? $monthly * $providers * 12 : null,
+            'services' => PlanChangeTerms::compare($order->package, $to),
+            'currentMonthly' => (function () use ($order, $providers) {
+                $unit = PlanChangeTerms::monthlyPrice($order->package);
+
+                return $unit !== null ? $unit * $providers : null;
+            })(),
+            'text' => PlanChangeTerms::text($type, $order->package->name, $to->name, $effectiveOn, $renewal),
+        ];
+    }
+
+    /** Nothing to send: the same package, provider count and billing period. */
+    #[Computed]
+    public function nothingChanged(): bool
+    {
+        return $this->requestedPackage === ''
+            && $this->requestedProviders === $this->currentProviders()
+            && $this->requestedCycle === $this->currentCycle();
+    }
+
+    /** The account's request that is still open, or approved and not yet in effect, for the Plan card. */
+    #[Computed]
+    public function cardRequest(): ?PlanChangeRequest
+    {
+        $account = auth()->user()->account;
+
+        if (! $account) {
+            return null;
+        }
+
+        return PlanChangeRequest::with(['from', 'to'])->where('account_id', $account->id)
+            ->where(fn ($q) => $q->whereIn('status', [PlanChangeRequest::PENDING, PlanChangeRequest::MORE_INFO, PlanChangeRequest::REJECTED])
+                ->orWhere(fn ($q) => $q->where('status', PlanChangeRequest::APPROVED)->whereDate('effective_on', '>=', now(config('app.timezone'))->toDateString())))
+            ->where(fn ($q) => $q->where('status', '!=', PlanChangeRequest::REJECTED)->orWhere('decided_at', '>=', now()->subDays(30)))
+            ->whereNotNull('change_type')
+            ->latest('id')->first();
+    }
+
     /** Other packages the client can ask for, cheapest first (a package with no list price ranks last). */
     #[Computed]
     public function otherPackages()
@@ -159,6 +248,8 @@ new class extends Component
         $this->requestedCycle = $this->currentCycle();
         $this->requestedPackage = '';
         $this->note = '';
+        $this->confirming = false;
+        $this->agreed = false;
         $this->resetErrorBag();
         $this->requesting = true;
     }
@@ -166,6 +257,8 @@ new class extends Component
     public function cancelRequest(): void
     {
         $this->requesting = false;
+        $this->confirming = false;
+        $this->agreed = false;
         $this->resetErrorBag();
     }
 
@@ -199,12 +292,76 @@ new class extends Component
             'package' => $this->requestedPackage !== '' ? $this->otherPackages->firstWhere('id', (int) $this->requestedPackage)?->name : null,
         ];
 
-        if ($change['providers'] === $change['current_providers'] && $change['cycle'] === $change['current_cycle'] && $change['note'] === null && $change['package'] === null) {
-            $this->addError('requestedProviders', 'Change the package, provider count or billing period, or add a note.');
+        if ($this->nothingChanged) {
+            $this->addError('requestedProviders', 'Pick a different package, or change the provider count or billing period.');
 
             return;
         }
 
+        // A package change is confirmed in a popup first: the client reads and agrees to its terms.
+        if ($this->comparison !== null) {
+            if ($this->order->package && $this->openRequest()) {
+                $this->addError('requestedPackage', 'You already have a package change request open. Wait for the Empower team to answer it.');
+
+                return;
+            }
+
+            $this->agreed = false;
+            $this->confirming = true;
+
+            return;
+        }
+
+        $this->deliver($change);
+    }
+
+    /** The client ticked the box in the popup and submitted: the request is sent with a record of the agreement. */
+    public function confirmRequest(): void
+    {
+        abort_unless($this->canRequest, 403);
+
+        $comparison = $this->comparison;
+
+        if ($comparison === null || ! $this->confirming) {
+            $this->confirming = false;
+
+            return;
+        }
+
+        if (! $this->agreed) {
+            $this->addError('agreed', 'Tick the box to agree to the terms.');
+
+            return;
+        }
+
+        $this->deliver([
+            'current_providers' => $this->currentProviders(),
+            'providers' => $this->currentProviders(),
+            'current_cycle' => $this->currentCycle(),
+            'cycle' => $this->requestedCycle,
+            'note' => trim($this->note) ?: null,
+            'package' => $comparison['to'],
+        ], [
+            'change_type' => $comparison['type'],
+            'effective_on' => $comparison['effectiveOn']->toDateString(),
+            'terms_version' => PlanChangeTerms::VERSION,
+            'terms_text' => $comparison['text'],
+            'terms_accepted_at' => now(),
+            'terms_accepted_ip' => request()->ip(),
+            'terms_accepted_user_agent' => mb_substr((string) request()->userAgent(), 0, 500),
+        ]);
+    }
+
+    private function openRequest(): ?PlanChangeRequest
+    {
+        $account = auth()->user()->account;
+
+        return $account ? app(PlanChangeRequests::class)->open($account) : null;
+    }
+
+    /** @param  array<string, mixed>  $agreement  the saved agreement when this is a package change */
+    private function deliver(array $change, array $agreement = []): void
+    {
         $key = 'plan-change-request:'.auth()->id();
 
         if (RateLimiter::tooManyAttempts($key, self::MAX_REQUESTS_PER_HOUR)) {
@@ -226,7 +383,7 @@ new class extends Component
         // A package change also becomes a request on the account, so it shows on the admin's Accounts list and dashboard.
         if ($change['package'] !== null && ($account = $user->account)) {
             try {
-                app(\App\Services\PlanChangeRequests::class)->request($account, $this->order->package, (int) $this->requestedPackage, $this->requestedCycle, 'next', 'Practice request', $change['note'], $user, notify: false);
+                app(PlanChangeRequests::class)->request($account, $this->order->package, (int) $this->requestedPackage, $this->requestedCycle, 'next', 'Practice request', $change['note'], $user, notify: false, agreement: $agreement);
             } catch (\Illuminate\Validation\ValidationException $e) {
                 $this->addError('requestedPackage', $e->errors()['pkg'][0] ?? 'This package change cannot be requested right now.');
 
@@ -248,13 +405,15 @@ new class extends Component
             });
 
         try {
-            Notification::send($admins, new PlanChangeRequestedNotification($user, $summary));
+            Notification::send($admins, new PlanChangeRequestedNotification($user, $summary, $change['package'] !== null ? $user->account : null));
         } catch (\Throwable $e) {
             report($e);
         }
 
         $this->requesting = false;
-        unset($this->lastRequest);
+        $this->confirming = false;
+        $this->agreed = false;
+        unset($this->lastRequest, $this->cardRequest);
         $this->dispatch('toast', message: 'Request sent. The Empower team will update your plan and let you know.', type: 'success');
     }
 };
@@ -279,7 +438,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
          however many invoice pills there are. --}}
     <div class="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div class="min-w-0">
-            <h2 id="h-plan" class="text-lg font-semibold text-[#12304f]">Plan: {{ $title ?: '—' }}</h2>
+            <h2 id="h-plan" class="text-lg font-semibold text-[#12304f]">{{ $requesting ? 'Current Plan' : 'Plan' }}: {{ $title ?: '—' }}</h2>
             @if($providers > 0 || $orders->isNotEmpty())
             <div class="mt-2.5 flex flex-wrap gap-2">
                 @if($providers > 0)
@@ -302,18 +461,25 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
                 @if($invoice > 0)
                 <span class="rounded-full bg-[#eaf4fb] px-2.5 py-0.5 text-xs font-semibold text-[#0b5ea8]" data-invoice-amount>{{ $money($payable) }} / {{ $invoiceOrder->billing_cycle === BillingCycle::Annual ? 'year' : 'month' }} invoice
                     @if($payable < $invoice)
-                    <s class="font-normal opacity-70" data-invoice-list-price>{{ $money($invoice) }}</s> &middot; {{ $invoiceOrder->discount_code ?: 'Discount' }}
+                    <s class="font-normal opacity-70" data-invoice-list-price>{{ $money($invoice) }}</s> · {{ $invoiceOrder->discount_code ?: 'Discount' }}
                     @if($invoiceOrder->discount_percentage) {{ rtrim(rtrim(number_format((float) $invoiceOrder->discount_percentage, 2), '0'), '.') }}% off @endif
                     @endif
                 </span>
                 @endif
                 @endforeach
+                @if($this->order)
+                <span class="rounded-full bg-[#eaf6ef] px-2.5 py-0.5 text-xs font-semibold text-[#146c43]" data-plan-term>12-month term · renews {{ PlanChangeTerms::renewalDate($this->order)->format('M j, Y') }}</span>
+                @endif
             </div>
             @endif
         </div>
         <div class="flex flex-wrap gap-2 xl:shrink-0 xl:justify-end" data-plan-actions>
             @if($this->canRequest && ! $requesting)
+            @if($this->cardRequest?->isOpen() || $this->cardRequest?->isApproved())
+            <button type="button" disabled data-request-pending class="{{ $button }} cursor-not-allowed border-[#e3e8ef] bg-[#f1f4f8] text-[#7a8896]">{{ $this->cardRequest->isApproved() ? 'Change scheduled' : 'Request pending' }}</button>
+            @else
             <button type="button" wire:click="startRequest" data-request-plan-change class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Request a change</button>
+            @endif
             @endif
             <button type="button" x-on:click="payments = true" data-payments-log class="{{ $button }} border-[#12304f] bg-[#12304f] text-white hover:bg-[#0c233b]">Payments</button>
             @if($partnerBilled && $account->user->practice?->source_system)
@@ -324,18 +490,24 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
     </div>
 
     @if($requesting)
-    <form wire:submit="sendRequest" novalidate data-plan-change-form class="mt-5 rounded-xl border border-[#e3e8ef] bg-[#f8fafc] p-4">
+    @php $cmp = $this->comparison; $money = fn (float $v) => '$'.number_format($v, $v == floor($v) ? 0 : 2); @endphp
+    <style>@media (min-width:1024px){[data-plan-change-layout]{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}}</style>
+    <div class="mt-4 grid grid-cols-1 gap-4" data-plan-change-layout>
+    <form wire:submit="sendRequest" novalidate data-plan-change-form class="rounded-xl border border-[#e3e8ef] bg-[#f8fafc] p-4">
         <h3 class="text-sm font-semibold text-[#173045]">Request a change</h3>
-        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">Tell us what you'd like. The Empower team reviews it and, once approved, adds the new package to your account with the details and answers you've already given, so there's nothing to fill in again. Nothing is charged now; your next billing reflects the change.</p>
-        <div class="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-2xl">
+        <p class="mt-0.5 text-[13px] text-[#5d6e7f]">The Empower team reviews every request. Nothing changes until it is approved.</p>
+        <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label class="sm:col-span-2 flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Package
-                <select wire:model="requestedPackage" class="{{ $field }}" data-requested-package>
+                <select wire:model.live="requestedPackage" class="{{ $field }}" data-requested-package>
                     <option value="">Keep my current package{{ $this->order?->package ? ' ('.$this->order->package->name.')' : '' }}</option>
-                    @foreach($this->otherPackages as $pkg)<option value="{{ $pkg->id }}">{{ $pkg->name }}</option>@endforeach
+                    @foreach($this->otherPackages as $pkg)
+                    @php $unit = \App\Services\PlanChangeTerms::monthlyPrice($pkg); @endphp
+                    <option value="{{ $pkg->id }}">{{ $pkg->name }} — {{ $unit !== null ? $money($unit).' / provider / month' : 'custom quote' }}</option>
+                    @endforeach
                 </select>
             </label>
             <label class="flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Billable providers
-                <input type="number" min="1" max="9999" wire:model="requestedProviders" data-requested-providers
+                <input type="number" min="1" max="9999" wire:model.live.blur="requestedProviders" data-requested-providers
                     @if($this->providersLocked) readonly aria-readonly="true" data-partner-locked="billable_providers_count" @endif
                     class="{{ $field }} {{ $this->providersLocked ? 'bg-[#f0f4f8] text-[#5d6e7f] cursor-not-allowed' : '' }}">
                 @if($this->providersLocked)
@@ -343,25 +515,91 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
                 @endif
             </label>
             <label class="flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Billing period
-                <select wire:model="requestedCycle" class="{{ $field }}" data-requested-cycle>
+                <select wire:model.live="requestedCycle" class="{{ $field }}" data-requested-cycle>
                     <option value="annual">Annually</option>
                     @if($monthlyAvailable)<option value="monthly">Monthly</option>@endif
                 </select>
+                @if($requestedCycle === $this->order?->billing_cycle?->value)
+                <span class="text-xs font-normal text-[#5d6e7f]">Unchanged in this request.</span>
+                @endif
             </label>
             <label class="sm:col-span-2 flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Note <span class="font-normal text-[#5d6e7f]">(optional)</span>
-                <textarea wire:model="note" rows="2" maxlength="1000" placeholder="Anything we should know, e.g. when the change should start" class="rounded-lg border border-[#cbd5e1] bg-white px-3 py-2 text-sm text-[#0f2a44] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] resize-none"></textarea>
+                <textarea wire:model="note" rows="4" maxlength="1000" placeholder="Anything we should know, e.g. when the change should start" class="rounded-lg border border-[#cbd5e1] bg-white px-3 py-2 text-sm text-[#0f2a44] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0]"></textarea>
             </label>
         </div>
         @error('requestedProviders') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
         @error('requestedCycle') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
         @error('requestedPackage') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
         @error('note') <p class="mt-2 text-xs text-[#b42318]">{{ $message }}</p> @enderror
-        <div class="mt-3.5 flex flex-wrap gap-2">
-            <button type="submit" wire:loading.attr="disabled" wire:target="sendRequest" class="{{ $button }} border-[#2299dd] bg-[#2299dd] text-white hover:bg-[#087fa9]">Send request</button>
+        <div class="mt-3 flex flex-wrap gap-2">
+            <button type="submit" wire:loading.attr="disabled" wire:target="sendRequest" @disabled($this->nothingChanged) data-send-request class="{{ $button }} border-[#2299dd] bg-[#2299dd] text-white hover:bg-[#087fa9] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#cbd5e1] disabled:hover:bg-[#cbd5e1]">Send request</button>
             <button type="button" wire:click="cancelRequest" class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Cancel</button>
         </div>
     </form>
-    @elseif($this->canRequest && ($outcome = $this->lastRequestOutcome))
+
+    {{-- What the picked package changes: updated as the package is chosen. --}}
+    <div data-plan-change-summary class="min-w-0 text-[13px] text-[#334155]">
+        @if($cmp)
+        <span data-change-type="{{ $cmp['type'] }}" class="inline-flex rounded-full px-3 py-1 text-xs font-bold {{ $cmp['type'] === 'downgrade' ? 'bg-[#fdf1d6] text-[#8a5a00]' : 'bg-[#e4effa] text-[#145a93]' }}">
+            {{ $cmp['type'] === 'downgrade' ? 'Downgrade · takes effect at renewal ('.$cmp['effectiveOn']->format('M j, Y').')' : 'Upgrade · takes effect '.$cmp['effectiveOn']->format('M j, Y').' (monthly subscription date)' }}
+        </span>
+        <h3 class="mt-2 text-base font-semibold text-[#12304f]">What changes if you move to {{ $cmp['to'] }}</h3>
+        <p class="mt-1 font-semibold text-[#12304f]" data-new-price>
+            @if($cmp['monthly'] !== null)
+            New price: {{ $money($cmp['monthly']) }} / month ({{ $cmp['providers'] }} × {{ $money($cmp['unit']) }}) · Total annual: {{ $money($cmp['annual']) }}
+            @else
+            New price: custom quote
+            @endif
+        </p>
+        <p class="mt-1 text-[#5d6e7f]">
+            @if($cmp['type'] === 'downgrade')
+            Until {{ $cmp['effectiveOn']->format('M j, Y') }} you keep every {{ str($cmp['from'])->replaceLast(' Compliance', '')->value() }} service. The changes below start at renewal.
+            @else
+            If approved, the new services and price start on {{ $cmp['effectiveOn']->format('M j, Y') }}, your next monthly subscription date. Until then you keep {{ $cmp['from'] }}. Your renewal date stays {{ $cmp['renewal']->format('M j, Y') }}.
+            @endif
+        </p>
+        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#5d6e7f]" data-legend>
+            <span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded bg-[#e3f4ea] text-[#146c43]">&#10003;</span>Included</span>
+            <span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded bg-[#e4effa] text-[#145a93]">+</span>Added</span>
+            <span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded bg-[#fdf1d6] text-[#8a5a00]">&rarr;</span>Moves to your practice</span>
+            <span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded bg-[#fdf1d6] text-[#8a5a00]">+</span>New for your practice</span>
+        </div>
+        @php
+        $marks = [
+            'included' => ['&#10003;', 'bg-[#e3f4ea] text-[#146c43]'],
+            'added' => ['+', 'bg-[#e4effa] text-[#145a93]'],
+            'removed' => ['×', 'bg-[#fbe7e4] text-[#9f2a1c]'],
+            'moves' => ['&rarr;', 'bg-[#fdf1d6] text-[#8a5a00]'],
+            'new' => ['+', 'bg-[#fdf1d6] text-[#8a5a00]'],
+            'stays' => ['&bull;', 'bg-[#eef2f6] text-[#5d6e7f]'],
+        ];
+        @endphp
+        <div class="mt-2.5 rounded-xl border border-[#e3e8ef] bg-white px-3 py-2.5" data-services-empower>
+            <p class="text-xs"><b class="text-[#12304f]">Empower provides</b> <span class="text-[#5d6e7f]">· done for you by the Empower team</span></p>
+            <ul class="mt-1.5 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+                @foreach($cmp['services']['empower'] as $s)
+                <li class="flex items-start gap-1.5 {{ $s['state'] === 'removed' ? 'text-[#9f2a1c] line-through' : '' }}" data-service-state="{{ $s['state'] }}"><span class="mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] font-bold {{ $marks[$s['state']][1] }}">{!! $marks[$s['state']][0] !!}</span>{{ $s['label'] }}</li>
+                @endforeach
+            </ul>
+        </div>
+        @if($cmp['services']['practice'])
+        <div class="mt-2 rounded-xl border border-[#f1dfb4] bg-[#fffaf0] px-3 py-2.5" data-services-practice>
+            <p class="text-xs"><b class="text-[#8a5a00]">Your practice provides</b> <span class="text-[#5d6e7f]">· your practice keeps these in place</span></p>
+            <ul class="mt-1.5 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+                @foreach($cmp['services']['practice'] as $s)
+                <li class="flex items-start gap-1.5" data-service-state="{{ $s['state'] }}"><span class="mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[11px] font-bold {{ $marks[$s['state']][1] }}">{!! $marks[$s['state']][0] !!}</span>{{ $s['label'] }}</li>
+                @endforeach
+            </ul>
+        </div>
+        @endif
+        @elseif($this->selectedPackage && $this->order?->package)
+        <p class="rounded-lg bg-[#f1f4f8] px-3 py-2.5 text-[#5d6e7f]" data-change-type="none">No change: this is your current package.</p>
+        @else
+        <p class="rounded-lg bg-[#f1f4f8] px-3 py-2.5 text-[#5d6e7f]" data-change-type="none">Pick a package to see what changes: the price, when it starts and which services move.</p>
+        @endif
+    </div>
+    </div>
+    @elseif($this->canRequest && ! $this->cardRequest && ($outcome = $this->lastRequestOutcome))
     @if($outcome['state'] === 'pending')
     <p role="status" class="mt-4 rounded-lg bg-[#e8f1fa] px-3.5 py-2.5 text-[13px] text-[#145a93]" data-plan-change-pending>
         Change requested on {{ $outcome['at']->format('M j, Y') }}. The Empower team will update your plan and let you know.
@@ -371,6 +609,35 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
         {{ $outcome['package'] ? "Your plan was changed to {$outcome['package']} on " : 'Your plan was updated on ' }}{{ $outcome['at']->format('M j, Y') }}.
     </p>
     @endif
+    @endif
+
+    @if(! $requesting && ($req = $this->cardRequest) && $this->canRequest)
+    @php
+    $tz = config('app.timezone');
+    $kind = $req->change_type === 'downgrade' ? 'Downgrade' : 'Upgrade';
+    $startsAt = $req->change_type === 'downgrade' ? 'your renewal date' : 'your next monthly subscription date';
+    $newMonthly = ($u = PlanChangeTerms::monthlyPrice($req->to)) !== null ? '$'.number_format($u * max(1, $providers), 0).' / month' : 'custom quote';
+    $tone = match ($req->status) {
+        \App\Models\PlanChangeRequest::APPROVED => 'border:1px solid #bcd3ec;background:#e8f1fa;color:#145a93',
+        \App\Models\PlanChangeRequest::MORE_INFO, \App\Models\PlanChangeRequest::REJECTED => 'border:1px solid #f3c4c0;background:#fceceb;color:#8f1f14',
+        default => 'border:1px solid #f1dfb4;background:#fff5e0;color:#7a4d00',
+    };
+    @endphp
+    <div role="status" data-plan-change-status="{{ $req->status }}" class="mt-4 rounded-xl px-4 py-3 text-[13px] leading-relaxed" style="{{ $tone }}">
+        @if($req->status === 'approved')
+        <p class="font-semibold">{{ $kind }} approved by the Empower team on {{ $req->decided_at?->timezone($tz)->format('M j, Y') }}</p>
+        <p>You stay on {{ $req->from?->name ? str($req->from->name)->replaceLast(' Compliance', '')->value() : 'your current plan' }} until {{ $req->effective_on->copy()->subDay()->format('M j, Y') }}. {{ $req->to->name }} and its price ({{ $newMonthly }}) start on {{ $req->effective_on->format('M j, Y') }}{{ $req->change_type === 'downgrade' ? ', at renewal' : '' }}.</p>
+        @elseif($req->status === 'more_info')
+        <p class="font-semibold">The Empower team needs more information about your request</p>
+        <p>Comment from Empower: “{{ $req->admin_comment }}” Reply by email or call your Empower contact; the request stays open until then.</p>
+        @elseif($req->status === 'rejected')
+        <p class="font-semibold">Your {{ strtolower($kind) }} request to {{ $req->to->name }} was not approved</p>
+        @if($req->admin_comment)<p>Comment from Empower: “{{ $req->admin_comment }}”</p>@endif
+        @else
+        <p class="font-semibold">{{ $kind }} to {{ $req->to->name }} requested on {{ $req->created_at->timezone($tz)->format('M j, Y') }} – waiting for Empower approval</p>
+        <p>If approved, {{ $req->to->name }} starts on {{ $req->effective_on->format('M j, Y') }} ({{ $startsAt }}). You keep {{ $req->from?->name ? str($req->from->name)->replaceLast(' Compliance', '')->value() : 'your current plan' }} and its services until then. We'll email you when the Empower team decides.</p>
+        @endif
+    </div>
     @endif
 
     @if($features->isNotEmpty())
@@ -392,6 +659,37 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
         Payments for this plan are charged to your card on file. Receipts, card details and cancellation are on your portal dashboard.
         @endif
     </p>
+    @if($confirming && ($cmp = $this->comparison))
+    @php $money = fn (float $v) => '$'.number_format($v, $v == floor($v) ? 0 : 2); $kindWord = $cmp['type']; @endphp
+    <div data-plan-change-terms class="fixed inset-0 z-[1000] flex items-center justify-center bg-navy-dark/50 p-4" wire:key="plan-terms">
+        <div role="dialog" aria-modal="true" aria-labelledby="plan-terms-title" class="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-[0_24px_60px_rgba(10,32,55,0.28)]">
+            <h3 id="plan-terms-title" class="text-lg font-semibold text-[#12304f]">Confirm {{ $kindWord }} request</h3>
+            <p class="mt-1.5 text-[13px] leading-relaxed text-[#334155]" data-terms-text>{{ $cmp['text'] }}</p>
+            <dl class="mt-3 divide-y divide-[#eef2f6] text-[13px]">
+                <div class="flex justify-between gap-4 py-2"><dt class="text-[#5d6e7f]">Current plan</dt><dd class="text-right font-medium text-[#173045]">{{ str($cmp['from'])->replaceLast(' Compliance', '')->value() }}@if($cmp['currentMonthly'] !== null) · {{ $money($cmp['currentMonthly']) }} / month ({{ $cmp['providers'] }} {{ Str::plural('provider', $cmp['providers']) }})@endif</dd></div>
+                <div class="flex justify-between gap-4 py-2"><dt class="text-[#5d6e7f]">Requested plan</dt><dd class="text-right font-medium text-[#173045]">{{ $cmp['to'] }}@if($cmp['monthly'] !== null) · {{ $money($cmp['monthly']) }} / month ({{ $cmp['providers'] }} {{ Str::plural('provider', $cmp['providers']) }})@else · custom quote @endif</dd></div>
+                <div class="flex justify-between gap-4 py-2"><dt class="text-[#5d6e7f]">If approved, takes effect</dt><dd class="text-right font-semibold text-[#173045]">{{ $cmp['effectiveOn']->format('M j, Y') }} ({{ $cmp['type'] === 'downgrade' ? 'your renewal date' : 'monthly subscription date' }})</dd></div>
+                @if($cmp['type'] === 'downgrade')
+                <div class="flex justify-between gap-4 py-2"><dt class="text-[#5d6e7f]">Until then</dt><dd class="text-right font-medium text-[#173045]">You keep {{ str($cmp['from'])->replaceLast(' Compliance', '')->value() }}, all its services and its price</dd></div>
+                <div class="flex justify-between gap-4 py-2"><dt class="text-[#5d6e7f]">Refund or credit</dt><dd class="text-right font-medium text-[#173045]">None for the rest of the current term</dd></div>
+                @else
+                <div class="flex justify-between gap-4 py-2"><dt class="text-[#5d6e7f]">Until then</dt><dd class="text-right font-medium text-[#173045]">You keep {{ str($cmp['from'])->replaceLast(' Compliance', '')->value() }} and its price; no extra charge</dd></div>
+                <div class="flex justify-between gap-4 py-2"><dt class="text-[#5d6e7f]">Term</dt><dd class="text-right font-medium text-[#173045]">Unchanged · renews {{ $cmp['renewal']->format('M j, Y') }}</dd></div>
+                @endif
+            </dl>
+            <label class="mt-3 flex cursor-pointer items-center gap-2.5 text-[13px] text-[#173045]">
+                <input type="checkbox" wire:model.live="agreed" data-terms-agree class="h-4 w-4 rounded border-[#9fb2c4] accent-[#12304f]">
+                I have read and agree to these {{ $kindWord }} terms.
+            </label>
+            @error('agreed') <p class="mt-1 text-xs text-[#b42318]">{{ $message }}</p> @enderror
+            <div class="mt-4 flex justify-end gap-2">
+                <button type="button" wire:click="$set('confirming', false)" data-terms-cancel class="{{ $button }} border-[#cbd5e1] bg-white text-[#173045] hover:bg-[#f4f7fb]">Cancel</button>
+                <button type="button" wire:click="confirmRequest" wire:loading.attr="disabled" wire:target="confirmRequest" @disabled(! $agreed) data-terms-submit class="{{ $button }} border-[#12304f] bg-[#12304f] text-white hover:bg-[#0c233b] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#cbd5e1] disabled:hover:bg-[#cbd5e1]">Submit request</button>
+            </div>
+            <p class="mt-3 text-xs text-[#5d6e7f]">Submit request stays disabled until the box is ticked. The agreement (user, date and time, terms) is saved with the request for the approvers.</p>
+        </div>
+    </div>
+    @endif
     {{-- Order forms: one entry per package --}}
     @if($partnerBilled && $account->user->practice?->source_system)
     <div x-show="forms" x-cloak x-transition.opacity.duration.150ms data-order-forms-modal
@@ -413,7 +711,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
                 <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-order-form-row>
                     <div>
                         <p class="text-sm font-semibold text-[#173045]">{{ $formPackage }}</p>
-                        <p class="mt-0.5 text-xs text-[#5d6e7f]">${{ number_format($formAmount, $formAmount == floor($formAmount) ? 0 : 2) }} / {{ $planOrder->billing_cycle === BillingCycle::Annual ? 'year' : 'month' }}@if($formDate) &middot; {{ $formDate->format('M j, Y') }}@endif</p>
+                        <p class="mt-0.5 text-xs text-[#5d6e7f]">${{ number_format($formAmount, $formAmount == floor($formAmount) ? 0 : 2) }} / {{ $planOrder->billing_cycle === BillingCycle::Annual ? 'year' : 'month' }}@if($formDate) · {{ $formDate->format('M j, Y') }}@endif</p>
                     </div>
                     <a href="{{ route('orders.order-form', $planOrder) }}" target="_blank" rel="noopener" data-order-form-download class="{{ $button }} gap-1.5 border-[#bfe6ef] bg-[#effafc] text-[#0e7490] hover:bg-[#dff3f8]">↓ Download order form</a>
                 </div>
@@ -436,7 +734,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
                 @forelse($account->orders()->filter(fn ($o) => $o->paid_at) as $payOrder)
                 @php $summary = $payOrder->receiptSummary(); $amountPaid = $summary['total']; $isPaid = $summary['tone'] === 'paid'; @endphp
                 <div class="flex items-center justify-between gap-3 px-4 py-3">
-                    <p class="text-sm font-semibold text-[#173045]">{{ ($summary['date'] ?? $payOrder->paid_at)->format('M j, Y') }} &middot; {{ $isPaid ? 'Initial payment' : 'Initial order' }}{{ $summary['partner'] ? " (with {$summary['partner']} invoice)" : '' }}{{ $payOrder->card_last_four && ! $summary['partner'] ? " (card ending {$payOrder->card_last_four})" : '' }}</p>
+                    <p class="text-sm font-semibold text-[#173045]">{{ ($summary['date'] ?? $payOrder->paid_at)->format('M j, Y') }} · {{ $isPaid ? 'Initial payment' : 'Initial order' }}{{ $summary['partner'] ? " (with {$summary['partner']} invoice)" : '' }}{{ $payOrder->card_last_four && ! $summary['partner'] ? " (card ending {$payOrder->card_last_four})" : '' }}</p>
                     <div class="flex shrink-0 items-center gap-2">
                         <span class="text-sm font-semibold text-[#173045]">${{ number_format($amountPaid, $amountPaid == floor($amountPaid) ? 0 : 2) }}</span>
                         <span data-payment-status="{{ $isPaid ? 'paid' : 'pending' }}" class="inline-flex items-center rounded-full {{ $isPaid ? 'bg-[#d7f3ea] text-[#117a51]' : 'bg-[#fdf1d6] text-[#8a5a00]' }} px-2 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider">{{ $isPaid ? 'Paid' : 'Pending' }}</span>
@@ -446,7 +744,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
                 @if($payOrder->next_bill_date && $payOrder->payment_status === PaymentStatus::Paid)
                 @php $nextAmount = (float) ($payOrder->original_price ?? $payOrder->amount_paid); @endphp
                 <div class="flex items-center justify-between gap-3 px-4 py-3">
-                    <p class="text-sm font-semibold text-[#173045]">{{ $payOrder->next_bill_date->format('M j, Y') }} &middot; Next {{ $payOrder->billing_cycle?->period() ?? 'monthly' }} charge</p>
+                    <p class="text-sm font-semibold text-[#173045]">{{ $payOrder->next_bill_date->format('M j, Y') }} · Next {{ $payOrder->billing_cycle?->period() ?? 'monthly' }} charge</p>
                     <div class="flex shrink-0 items-center gap-2">
                         <span class="text-sm font-semibold text-[#173045]">${{ number_format($nextAmount, $nextAmount == floor($nextAmount) ? 0 : 2) }}</span>
                         <span class="inline-flex items-center rounded-full bg-[#edf2f7] px-2 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider text-[#5d6e7f]">Scheduled</span>

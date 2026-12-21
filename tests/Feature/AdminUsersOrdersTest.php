@@ -196,6 +196,7 @@ class AdminUsersOrdersTest extends TestCase
     /** Deleting a user deletes their orders, intake and documents with them, so it is refused once those are evidence. */
     public function test_a_user_whose_orders_hold_compliance_records_cannot_be_deleted(): void
     {
+        config(['intake.protect_compliance_records' => true]);
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $package = Package::factory()->create();
 
@@ -638,6 +639,7 @@ class AdminUsersOrdersTest extends TestCase
 
     public function test_an_order_that_holds_compliance_records_cannot_be_deleted(): void
     {
+        config(['intake.protect_compliance_records' => true]);
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $client = User::factory()->create();
         $package = Package::factory()->create();
@@ -654,5 +656,30 @@ class AdminUsersOrdersTest extends TestCase
         $this->assertDatabaseHas('orders', ['id' => $order->id]);
         $this->assertDatabaseHas('generated_documents', ['id' => $document->id]);
         Storage::disk('local')->assertExists('compliance/doc.pdf');
+    }
+
+    /** While testing (PROTECT_COMPLIANCE_RECORDS off) deleting a user removes everything they own. */
+    public function test_deleting_a_user_removes_everything_when_protection_is_off(): void
+    {
+        $this->assertFalse(config('intake.protect_compliance_records'));
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $client = User::factory()->create();
+        $package = Package::factory()->create();
+        $order = Order::factory()->create(['user_id' => $client->id, 'package_id' => $package->id]);
+        IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::UnderReview]);
+        Storage::disk('local')->put('compliance/doc.pdf', 'fake-doc');
+        GeneratedDocument::factory()->create(['order_id' => $order->id, 'pdf_storage_path' => 'compliance/doc.pdf']);
+
+        Livewire::actingAs($admin)->test('admin.users-directory')->call('deleteUser', $client->id);
+
+        $this->assertNull($client->fresh());
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('intake_submissions', 0);
+        $this->assertDatabaseCount('generated_documents', 0);
+        Storage::disk('local')->assertMissing('compliance/doc.pdf');
+
+        $paid = Order::factory()->create(['user_id' => User::factory()->create()->id, 'package_id' => $package->id]);
+        Livewire::actingAs($admin)->test('admin.order-form', ['order' => $paid])->call('delete');
+        $this->assertDatabaseMissing('orders', ['id' => $paid->id]);
     }
 }

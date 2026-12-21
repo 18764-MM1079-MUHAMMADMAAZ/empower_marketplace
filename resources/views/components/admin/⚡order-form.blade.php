@@ -94,7 +94,7 @@ new class extends Component
     {
         $order = Order::findOrFail($this->orderId);
 
-        if ($order->holdsComplianceRecords()) {
+        if ($order->isProtectedFromDeletion()) {
             $message = "Order #{$order->id} ".str_replace('Deactivate the user instead.', 'Cancel it instead.', Order::KEEP_MESSAGE);
             $this->addError('delete', $message);
             $this->dispatch('toast', message: $message, type: 'error');
