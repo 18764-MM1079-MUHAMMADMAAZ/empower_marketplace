@@ -18,6 +18,7 @@ class ApplyScheduledPlanChanges extends Command
     public function handle(AccountPlanChange $changes, TrialBillingService $billing, PlanChangeRequests $requests, PackageChangeOrders $orders): int
     {
         $this->components->info('Applied '.$changes->applyDue($billing).' scheduled plan change(s).');
+        $this->components->info('Reminded approvers about '.$requests->remindDue().' waiting request(s).');
         $this->components->info('Started '.$requests->applyDue($orders).' approved package change request(s).');
 
         return self::SUCCESS;

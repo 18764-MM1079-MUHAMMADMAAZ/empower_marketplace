@@ -24,10 +24,12 @@ $inGroup = collect(array_keys($groupItems))->contains(fn ($name) => $routeName =
     'leads' => ['admin.leads', 'Leads'],
     'specialist-calls' => ['admin.specialist-calls', 'Specialist Calls'],
     'ACCOUNTS_GROUP' => null,
+    'plan-changes' => ['admin.plan-changes', 'Plan Change Requests', 'NEW', \App\Models\PlanChangeRequest::whereNotNull('change_type')->whereIn('status', [\App\Models\PlanChangeRequest::PENDING, \App\Models\PlanChangeRequest::MORE_INFO])->count()],
     'orders' => ['admin.orders', 'Orders'],
     'payment-logs' => ['admin.payment-logs', 'Payment Logs'],
     'lms-requests' => ['admin.lms-requests', 'LMS Requests'],
     'activity-log' => ['admin.activity-log', 'Activity Log'],
+    'settings' => ['admin.settings.approvers', 'Settings › Approvers', 'NEW'],
     // 'questionnaires' => ['admin.questionnaires', 'Questionnaires'],
     ] as $key => $item)
     @if($key === 'ACCOUNTS_GROUP')
@@ -51,10 +53,10 @@ $inGroup = collect(array_keys($groupItems))->contains(fn ($name) => $routeName =
         </div>
     </div>
     @else
-    @php [$route, $label] = $item; @endphp
+    @php [$route, $label] = $item; $badge = $item[2] ?? null; $count = $item[3] ?? null; @endphp
     <a href="{{ route($route) }}" wire:navigate @if($mobile) x-on:click="adminSidebarOpen = false" @endif
         class="rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors {{ $active === $key ? 'bg-navy text-white' : 'text-empower-muted hover:bg-page' }}">
-        {{ $label }}
+        <span class="flex items-center justify-between gap-2"><span>{{ $label }}</span>@if($badge || $count)<span class="flex items-center gap-1.5">@if($badge)<span class="rounded-full bg-[#fdf1d6] px-2 py-0.5 text-[0.65rem] font-extrabold tracking-wide text-[#7a4d00]">{{ $badge }}</span>@endif @if($count)<span data-plan-change-count class="rounded-full px-2 py-0.5 text-xs font-bold {{ $active === $key ? 'bg-white/20 text-white' : 'bg-[#e6eef6] text-empower-muted' }}">{{ $count }}</span>@endif</span>@endif</span>
     </a>
     @endif
     @endforeach

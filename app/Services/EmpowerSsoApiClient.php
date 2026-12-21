@@ -101,6 +101,9 @@ class EmpowerSsoApiClient
             'practice_keys' => array_keys($practice),
             'has_phone' => filled($practice['phone'] ?? null),
             'has_address' => filled($address['street'] ?? null),
+            // The plan's shape only (never its text), so a plan that does not arrive as plain text can be seen.
+            'plan_description_type' => gettype($practice['plan_description'] ?? null),
+            'data_keys' => array_keys($data),
             'practices_count' => count($data['practices'] ?? []),
             'practices_item_keys' => array_keys($data['practices'][0] ?? []),
         ]);
@@ -138,7 +141,7 @@ class EmpowerSsoApiClient
             practiceGroupNpi: $this->npi($practice['group_npi'] ?? $data['group_npi'] ?? null),
             practiceTaxId: $this->text($practice['tax_id'] ?? $data['tax_id'] ?? null),
             practiceEmail: $provider === 'talkehr' ? $this->text($practice['email'] ?? null) : null,
-            practicePlanDescription: $provider === 'talkehr' ? $this->text($practice['plan_description'] ?? null) : null,
+            practicePlanDescription: $provider === 'talkehr' ? $this->planName($practice, $data) : null,
             // talkEHR: practice.billable_provider_count. CareCloud: data.billable_providers.
             practiceBillableProviderCount: $provider === 'talkehr'
                 ? $this->providerCount($practice['billable_provider_count'] ?? null)
@@ -217,6 +220,30 @@ class EmpowerSsoApiClient
     }
 
     /** A trimmed string, or null when the partner sent nothing (or only whitespace). */
+    /**
+     * The talkEHR plan (Talk Ultimate / Talk CSP / Talk Basic) as text. It is sent as practice.plan_description;
+     * it is also accepted from the other places and shapes a partner reply may carry it in (an object with
+     * a description or name, or a plan field next to the practice), so the plan is never lost to a format.
+     */
+    private function planName(array $practice, array $data): ?string
+    {
+        foreach ([$practice['plan_description'] ?? null, $practice['plan'] ?? null, $practice['plan_name'] ?? null, $data['plan_description'] ?? null, $data['plan'] ?? null, $data['plan_name'] ?? null] as $candidate) {
+            if (is_array($candidate)) {
+                $candidate = $candidate['description'] ?? $candidate['plan_description'] ?? $candidate['name'] ?? $candidate['plan_name'] ?? $candidate['title'] ?? $candidate['label'] ?? $candidate['value'] ?? (array_is_list($candidate) ? ($candidate[0] ?? null) : null);
+
+                if (is_array($candidate)) {
+                    $candidate = $candidate['description'] ?? $candidate['name'] ?? null;
+                }
+            }
+
+            if (($plan = $this->text($candidate)) !== null) {
+                return $plan;
+            }
+        }
+
+        return null;
+    }
+
     private function text(mixed $value): ?string
     {
         $value = is_scalar($value) ? trim((string) $value) : '';

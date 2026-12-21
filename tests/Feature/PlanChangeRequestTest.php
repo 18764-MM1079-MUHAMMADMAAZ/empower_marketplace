@@ -11,12 +11,15 @@ use App\Mail\ClientPlanChangeDecisionMail;
 use App\Mail\PackageChangeRequestMail;
 use App\Mail\PlanChangeRequestMail;
 use App\Models\ActivityLog;
+use App\Models\LmsPractice;
 use App\Models\Order;
 use App\Models\Package;
+use App\Models\PlanChangeApprover;
 use App\Models\PlanChangeRequest;
 use App\Models\Practice;
 use App\Models\User;
 use App\Services\PackageChangeOrders;
+use App\Services\PlanChangeApprovers;
 use App\Services\PlanChangeRequests;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -527,15 +530,16 @@ class PlanChangeRequestTest extends TestCase
         return [$admin, $user, $order, $to, PlanChangeRequest::firstOrFail()];
     }
 
-    public function test_the_admin_bell_opens_the_plan_request_on_the_account_page(): void
+    public function test_the_admin_bell_opens_the_request_page(): void
     {
         [$admin, $user, , , $request] = $this->submittedRequest();
 
         $notification = $admin->notifications()->latest()->firstOrFail();
-        $this->assertSame(route('admin.accounts.show', $user->account).'#plan-change', $notification->data['url']);
+        $this->assertSame(route('admin.plan-changes.show', $request), $notification->data['url']);
 
         Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account])
-            ->assertSeeHtml('id="plan-change"')
+            ->assertSeeHtml('id="plan-change"')->assertSeeHtml('data-review-request');
+        Livewire::actingAs($admin)->test('admin.plan-change-detail', ['planChange' => $request])
             ->assertSeeHtml('data-decide="approve"')->assertSeeHtml('data-decide="more_info"')->assertSeeHtml('data-decide="reject"');
     }
 
@@ -544,8 +548,7 @@ class PlanChangeRequestTest extends TestCase
         Mail::fake();
         [$admin, $user, $order, $essential, $request] = $this->submittedRequest();
 
-        Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account])
-            ->call('openDecision', 'approve')->assertSet('modal', 'decision')->call('decide')->assertSet('modal', '');
+        Livewire::actingAs($admin)->test('admin.plan-change-detail', ['planChange' => $request])->call('approve')->assertHasNoErrors();
 
         $request->refresh();
         $this->assertSame(PlanChangeRequest::APPROVED, $request->status);
@@ -572,18 +575,18 @@ class PlanChangeRequestTest extends TestCase
     {
         Mail::fake();
         [$admin, $user, , , $request] = $this->submittedRequest();
-        $page = Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account]);
+        $page = Livewire::actingAs($admin)->test('admin.plan-change-detail', ['planChange' => $request]);
 
-        $page->call('openDecision', 'more_info')->set('decisionComment', '')->call('decide')->assertHasErrors('comment')->assertSet('modal', 'decision');
+        $page->call('openDialog', 'more_info')->set('comment', '')->call('send')->assertHasErrors('comment')->assertSet('dialog', 'more_info');
         $this->assertSame(PlanChangeRequest::PENDING, $request->refresh()->status);
 
-        $page->set('decisionComment', 'How many providers will you have next year?')->call('decide');
+        $page->set('comment', 'How many providers will you have next year?')->call('send');
         $this->assertSame(PlanChangeRequest::MORE_INFO, $request->refresh()->status);
         Livewire::actingAs($user)->test('account.plan')->assertSee('How many providers will you have next year?');
 
         // Still open: the admin can go on to reject it.
-        $page = Livewire::actingAs($admin)->test('admin.account-detail', ['account' => $user->account]);
-        $page->call('openDecision', 'reject')->set('decisionComment', 'Not possible mid-term.')->call('decide');
+        $page = Livewire::actingAs($admin)->test('admin.plan-change-detail', ['planChange' => $request->refresh()]);
+        $page->call('openDialog', 'reject')->set('comment', 'Not possible mid-term.')->call('send');
         $this->assertSame(PlanChangeRequest::REJECTED, $request->refresh()->status);
         $this->assertNotNull($request->resolved_at);
         Livewire::actingAs($user)->test('account.plan')->assertSee('Not possible mid-term.')->assertSeeHtml('data-request-plan-change');
@@ -601,5 +604,191 @@ class PlanChangeRequestTest extends TestCase
         $this->assertSame(PlanChangeRequest::PENDING, $request->refresh()->status);
         $this->assertTrue($admin->notifications()->where('data->title', 'Approved plan change could not start')->exists());
         Carbon::setTestNow();
+    }
+
+    private function approver(string $name): User
+    {
+        return User::factory()->create(['role' => UserRole::Admin, 'name' => $name]);
+    }
+
+    public function test_only_approvers_can_decide_and_others_read_the_request(): void
+    {
+        [$admin, $user, , , $request] = $this->submittedRequest();
+        $lorraine = $this->approver('Lorraine Ludwigsen');
+        app(PlanChangeApprovers::class)->add($lorraine->id, $admin);
+
+        $this->assertTrue(app(PlanChangeApprovers::class)->canAct($lorraine));
+        $this->assertFalse(app(PlanChangeApprovers::class)->canAct($admin));
+
+        Livewire::actingAs($admin)->test('admin.plan-change-detail', ['planChange' => $request])
+            ->assertSeeHtml('data-read-only')->assertDontSeeHtml('data-decide="approve"')
+            ->call('approve')->assertHasErrors('comment');
+        $this->assertSame(PlanChangeRequest::PENDING, $request->refresh()->status);
+
+        Livewire::actingAs($lorraine)->test('admin.plan-change-detail', ['planChange' => $request])->assertSeeHtml('data-decide="approve"')->call('approve');
+        $this->assertSame(PlanChangeRequest::APPROVED, $request->refresh()->status);
+
+        Livewire::actingAs($admin)->test('admin.plan-changes')->assertSeeHtml('data-read-only');
+    }
+
+    public function test_a_new_request_goes_to_the_approvers_only(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $other = $this->approver('Other Admin');
+        app(PlanChangeApprovers::class)->add($admin->id, $admin);
+
+        [$user, , $essential] = $this->packageClient();
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $essential->id)->call('sendRequest')->set('agreed', true)->call('confirmRequest');
+
+        $this->assertSame(1, $admin->notifications()->count());
+        $this->assertSame(0, $other->notifications()->count());
+        $this->assertStringContainsString('Notified approvers: '.$admin->name, PlanChangeRequest::firstOrFail()->events->pluck('message')->implode('|'));
+    }
+
+    public function test_two_approvers_must_approve_when_the_rule_says_so(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $a = $this->approver('Approver A');
+        $b = $this->approver('Approver B');
+        $service = app(PlanChangeApprovers::class);
+        $service->add($a->id, $admin);
+        $service->add($b->id, $admin);
+        $service->setRule('two', $admin);
+
+        [$user, , $essential] = $this->packageClient();
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $essential->id)->call('sendRequest')->set('agreed', true)->call('confirmRequest');
+        $request = PlanChangeRequest::firstOrFail();
+        $this->assertSame(2, $request->approvals_required);
+
+        // The rule changes later; the request keeps what it was made with.
+        $service->setRule('any', $admin);
+
+        $page = Livewire::actingAs($a)->test('admin.plan-change-detail', ['planChange' => $request])->call('approve');
+        $this->assertSame(PlanChangeRequest::PENDING, $request->refresh()->status);
+        $this->assertSame(0, $user->notifications()->count());
+        Livewire::actingAs($a)->test('admin.plan-changes')->assertSee('1 of 2');
+
+        // The same person cannot approve twice.
+        Livewire::actingAs($a)->test('admin.plan-change-detail', ['planChange' => $request])->call('approve')->assertHasErrors('comment');
+        $this->assertSame(1, $request->approvals()->count());
+
+        Livewire::actingAs($b)->test('admin.plan-change-detail', ['planChange' => $request])->call('approve');
+        $this->assertSame(PlanChangeRequest::APPROVED, $request->refresh()->status);
+        $this->assertSame(1, $user->notifications()->count());
+        Mail::assertQueued(ClientPlanChangeDecisionMail::class, 1);
+        $this->assertTrue(ActivityLog::where('description', 'like', 'Approver A approved the plan change%1 of 2%')->exists());
+    }
+
+    public function test_the_approvers_page_adds_removes_and_sets_the_rule_with_names_in_the_log(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin, 'name' => 'Mitch']);
+        $lorraine = $this->approver('Lorraine Ludwigsen');
+        $client = User::factory()->create();
+
+        $page = Livewire::actingAs($admin)->test('admin.approvers')
+            ->set('newApprover', (string) $client->id)->call('add')->assertHasErrors('newApprover')
+            ->set('newApprover', (string) $lorraine->id)->call('add')->assertHasNoErrors();
+        $this->assertSame([$lorraine->id], app(PlanChangeApprovers::class)->users()->pluck('id')->all());
+
+        $page->set('rule', 'all')->call('saveRule');
+        $this->assertSame('all', app(PlanChangeApprovers::class)->rule());
+
+        $approverId = PlanChangeApprover::firstOrFail()->id;
+        $page->call('remove', $approverId);
+        $this->assertSame(0, app(PlanChangeApprovers::class)->users()->count());
+
+        foreach (['Mitch added Lorraine Ludwigsen as a plan change approver.', 'Mitch changed the plan change approval rule from "Any one approver" to "All approvers". It applies to new requests.', 'Mitch removed Lorraine Ludwigsen as a plan change approver.'] as $line) {
+            $this->assertDatabaseHas('activity_logs', ['description' => $line, 'user_id' => $admin->id]);
+        }
+    }
+
+    public function test_the_queue_lists_filters_searches_and_exports(): void
+    {
+        [$admin, $user, , $essential, $request] = $this->submittedRequest();
+        $request->update(['status' => PlanChangeRequest::MORE_INFO]);
+
+        $page = Livewire::actingAs($admin)->test('admin.plan-changes')
+            ->assertSeeHtml('data-request-row="'.$request->id.'"')->assertSee('Downgrade')->assertSee('0 of 1')->assertSee('Info requested')
+            ->assertSeeHtml('data-tile="info"');
+        $this->assertSame(1, $page->instance()->tiles['info']);
+
+        $page->set('status', 'pending')->assertSeeHtml('data-empty')
+            ->set('status', 'all')->set('type', 'upgrade')->assertSeeHtml('data-empty')
+            ->set('type', 'all')->set('domain', LmsPractice::SOURCE_CARECLOUD)->assertSeeHtml('data-empty')
+            ->set('domain', 'all')->set('search', $user->name)->assertSeeHtml('data-request-row="'.$request->id.'"')
+            ->set('search', 'no such practice')->assertSeeHtml('data-empty')
+            ->set('search', '')->call('export')->assertFileDownloaded();
+    }
+
+    public function test_the_history_shows_three_entries_and_the_popup_lists_them_all(): void
+    {
+        [$admin, $user, , , $request] = $this->submittedRequest();
+        $service = app(PlanChangeRequests::class);
+        foreach (['One', 'Two', 'Three'] as $m) {
+            $service->log($request, 'system', "Step {$m}");
+        }
+
+        $page = Livewire::actingAs($admin)->test('admin.plan-change-detail', ['planChange' => $request]);
+        $this->assertSame(3, substr_count($page->html(), 'data-history-item'));
+        $page->assertSee('View full history (')->assertDontSeeHtml('data-history-dialog')
+            ->call('$set', 'showHistory', true)->assertSeeHtml('data-history-dialog')->assertSee('Viewed the request')->assertSee('Requested downgrade')
+            ->call('$set', 'showHistory', false)->assertDontSeeHtml('data-history-dialog');
+    }
+
+    public function test_the_detail_shows_prices_the_difference_the_agreement_and_the_note(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        [$user, $order, $essential] = $this->packageClient();
+        $user->practice->update(['billable_providers_count' => 3]);
+        Livewire::actingAs($user)->test('account.plan')->call('startRequest')
+            ->set('requestedPackage', (string) $essential->id)->set('note', 'Fewer services needed next year')->call('sendRequest')->set('agreed', true)->call('confirmRequest');
+
+        Livewire::actingAs($admin)->test('admin.plan-change-detail', ['planChange' => PlanChangeRequest::firstOrFail()])
+            ->assertSee('3 × $129 = $387 / month')->assertSee('Total annual: $4,644')
+            ->assertSee('3 × $99 = $297 / month')->assertSee('Total annual: $3,564')
+            ->assertSee('−$90 / month')->assertSee('−$1,080 / year')
+            ->assertSee('Client agreed to downgrade terms (v1)')->assertSee('Fewer services needed next year')
+            ->assertSee('Open account');
+    }
+
+    public function test_an_approver_can_cancel_a_scheduled_change_and_the_practice_is_told(): void
+    {
+        Mail::fake();
+        [$admin, $user, , , $request] = $this->submittedRequest();
+        $approver = $this->approver('Lorraine Ludwigsen');
+        app(PlanChangeRequests::class)->decide($request, 'approve', null, $admin);
+
+        Livewire::actingAs($approver)->test('admin.plan-change-detail', ['planChange' => $request])->assertSeeHtml('data-cancel-scheduled')->call('cancelScheduled');
+
+        $this->assertSame(PlanChangeRequest::CANCELLED, $request->refresh()->status);
+        $this->assertTrue($user->notifications()->where('data->title', 'like', '%cancelled')->exists());
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'plan.change_cancelled', 'user_id' => $approver->id]);
+        Livewire::actingAs($user)->test('account.plan')->assertSeeHtml('data-request-plan-change');
+    }
+
+    public function test_approvers_are_reminded_of_a_request_waiting_two_days(): void
+    {
+        [$admin, , , , $request] = $this->submittedRequest();
+        $service = app(PlanChangeRequests::class);
+
+        $this->assertSame(0, $service->remindDue());
+        Carbon::setTestNow(now()->addDays(3));
+        $this->assertSame(1, $service->remindDue());
+        $this->assertSame(0, $service->remindDue(), 'Only one reminder every two days.');
+        $this->assertStringContainsString('Reminder to approvers: request pending for 3 days', $request->events->pluck('message')->implode('|'));
+        $this->assertTrue($admin->notifications()->where('data->title', 'Plan change still waiting')->exists());
+        Carbon::setTestNow();
+    }
+
+    public function test_the_menu_lists_the_queue_and_the_approvers_settings(): void
+    {
+        [$admin] = $this->submittedRequest();
+
+        $this->actingAs($admin)->get(route('admin.plan-changes'))->assertOk()->assertSee('Plan Change Requests')->assertSee('Settings › Approvers', false);
+        $this->actingAs($admin)->get(route('admin.settings.approvers'))->assertOk()->assertSee('Approval rule');
+        $this->actingAs($admin)->get(route('admin.plan-changes.show', PlanChangeRequest::firstOrFail()))->assertOk()->assertSee('View full history');
     }
 }

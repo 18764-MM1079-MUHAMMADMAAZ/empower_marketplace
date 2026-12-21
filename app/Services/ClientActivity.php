@@ -82,6 +82,7 @@ class ClientActivity
         'plan.change_approved' => 'account',
         'plan.change_info_requested' => 'account',
         'plan.change_rejected' => 'account',
+        'plan.change_cancelled' => 'account',
         'plan.billing_cycle_updated_by_admin' => 'account',
         'plan.providers_updated_by_admin' => 'account',
         'plan.providers_changed' => 'account',
@@ -97,7 +98,7 @@ class ClientActivity
     ];
 
     /** Recorded on the client's account, but done by the Empower team in the admin panel. */
-    public const STAFF_EVENTS = ['account.user_type_changed', 'plan.billing_cycle_updated_by_admin', 'plan.providers_updated_by_admin', 'plan.change_approved', 'plan.change_info_requested', 'plan.change_rejected'];
+    public const STAFF_EVENTS = ['account.user_type_changed', 'plan.billing_cycle_updated_by_admin', 'plan.providers_updated_by_admin', 'plan.change_approved', 'plan.change_info_requested', 'plan.change_rejected', 'plan.change_cancelled'];
 
     /** The design's date range choices, in days (null = all time). */
     public const RANGES = ['7' => 7, '30' => 30, '90' => 90, 'all' => null];

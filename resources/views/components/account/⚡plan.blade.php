@@ -381,9 +381,11 @@ new class extends Component
         ])->filter()->implode(', ');
 
         // A package change also becomes a request on the account, so it shows on the admin's Accounts list and dashboard.
+        $created = null;
+
         if ($change['package'] !== null && ($account = $user->account)) {
             try {
-                app(PlanChangeRequests::class)->request($account, $this->order->package, (int) $this->requestedPackage, $this->requestedCycle, 'next', 'Practice request', $change['note'], $user, notify: false, agreement: $agreement);
+                $created = app(PlanChangeRequests::class)->request($account, $this->order->package, (int) $this->requestedPackage, $this->requestedCycle, 'next', 'Practice request', $change['note'], $user, notify: false, agreement: $agreement);
             } catch (\Illuminate\Validation\ValidationException $e) {
                 $this->addError('requestedPackage', $e->errors()['pkg'][0] ?? 'This package change cannot be requested right now.');
 
@@ -393,7 +395,8 @@ new class extends Component
 
         ActivityLog::record('plan.change_requested', "Requested a plan change: {$summary}", user: $user, order: $this->order, metadata: $change);
 
-        $admins = User::where('role', UserRole::Admin)->get();
+        // A package change goes to the approvers; any other change to every admin, as before.
+        $admins = $created ? app(\App\Services\PlanChangeApprovers::class)->notifiables() : User::where('role', UserRole::Admin)->get();
 
         $admins->filter(fn (User $admin) => $admin->wantsEmail(AdminEmail::PlanChangeRequests))
             ->each(function (User $admin) use ($user, $change) {
@@ -405,7 +408,11 @@ new class extends Component
             });
 
         try {
-            Notification::send($admins, new PlanChangeRequestedNotification($user, $summary, $change['package'] !== null ? $user->account : null));
+            if ($created) {
+                app(PlanChangeRequests::class)->announce($created, $summary);
+            } else {
+                Notification::send($admins, new PlanChangeRequestedNotification($user, $summary));
+            }
         } catch (\Throwable $e) {
             report($e);
         }

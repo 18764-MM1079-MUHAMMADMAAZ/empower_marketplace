@@ -123,7 +123,21 @@ class Practice extends Model
             default => null,
         };
 
-        return $source ? "{$this->partner_plan} ({$source} plan)" : $this->partner_plan;
+        $plan = self::planDisplayName($this->partner_plan);
+
+        return $source ? "{$plan} ({$source} plan)" : $plan;
+    }
+
+    /** talkEHR sends its plans in capitals (TALK ULTIMATE); people read "Talk Ultimate", "Talk CSP". Mixed-case text is left alone. */
+    public static function planDisplayName(string $plan): string
+    {
+        $plan = trim($plan);
+
+        if ($plan !== mb_strtoupper($plan)) {
+            return $plan;
+        }
+
+        return collect(preg_split('/\\s+/', $plan))->map(fn (string $w) => mb_strlen($w) <= 3 ? $w : mb_convert_case($w, MB_CASE_TITLE))->implode(' ');
     }
 
     /** The details talkEHR / CareCloud own, as My Account's Practice Information shows them. */

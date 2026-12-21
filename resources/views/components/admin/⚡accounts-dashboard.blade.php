@@ -191,7 +191,7 @@ new class extends Component
             <div class="ks">{{ number_format($provReady) }} in accounts with intake approved</div>
         </div>
         @php $waitingRows = $A->filter(fn ($r) => $r['pkgRequest']); @endphp
-        <a class="kpi" href="{{ $accountsUrl(['pkgreq' => 1]) }}" style="text-decoration:none" aria-label="Package changes waiting: {{ $plural($waitingRows->count(), 'account') }}">
+        <a class="kpi" href="{{ route('admin.plan-changes') }}" wire:navigate style="text-decoration:none" aria-label="Package changes waiting: {{ $plural($waitingRows->count(), 'account') }}">
             <div class="kl">Package changes waiting</div>
             <div class="kvr"><span class="ki"><x-au.icon name="layers" /></span><span class="kv">{{ $waitingRows->count() }}</span></div>
             <div class="ks">{{ $waitingRows->count() ? 'Requested, not done yet. Click to see the accounts' : 'No requests waiting' }}</div>

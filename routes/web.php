@@ -23,6 +23,7 @@ use App\Models\Lead;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PaymentLog;
+use App\Models\PlanChangeRequest;
 use App\Models\Questionnaire;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -196,6 +197,9 @@ Route::middleware(['admin'])->prefix('admin')->name('admin.')->group(function ()
     Route::get('/users/create', fn () => view('admin.users-form'))->name('users.create');
     Route::get('/users/{user}/edit', fn (User $user) => view('admin.user-edit', compact('user')))
         ->name('users.edit');
+    Route::get('/plan-changes', fn () => view('admin.plan-changes'))->name('plan-changes');
+    Route::get('/plan-changes/{planChange}', fn (PlanChangeRequest $planChange) => view('admin.plan-change', compact('planChange')))->whereNumber('planChange')->name('plan-changes.show');
+    Route::get('/settings/approvers', fn () => view('admin.approvers'))->name('settings.approvers');
     Route::get('/orders', fn () => view('admin.orders'))->name('orders');
     Route::get('/orders/{order}/edit', fn (Order $order) => view('admin.orders-form', compact('order')))
         ->name('orders.edit');

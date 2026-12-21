@@ -741,7 +741,7 @@ class MyAccountTest extends TestCase
 
         Livewire::test('account.practice-info')
             ->assertSee('Synced from your talkEHR account')
-            ->assertSeeInOrder(['Practice details', 'Legal name', 'Riverside Family Medicine', 'Identifiers', 'talkEHR practice ID', '1011163', 'Contact', 'Main phone', '+1 (767) 676-6767', 'Main email', 'office@riverside.test', 'Locations', 'Primary address', 'Account', 'Admin name', 'Jane Provider', 'Plan', 'TALK ULTIMATE (talkEHR plan)'])
+            ->assertSeeInOrder(['Practice details', 'Legal name', 'Riverside Family Medicine', 'Identifiers', 'talkEHR practice ID', '1011163', 'Contact', 'Main phone', '+1 (767) 676-6767', 'Main email', 'office@riverside.test', 'Locations', 'Primary address', 'Account', 'Admin name', 'Jane Provider', 'Plan', 'Talk Ultimate (talkEHR plan)'])
             ->assertSee('3 billable providers')
             ->assertDontSee('5555551010')
             ->assertDontSee('Specialty')

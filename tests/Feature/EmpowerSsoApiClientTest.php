@@ -543,4 +543,29 @@ class EmpowerSsoApiClientTest extends TestCase
         $this->assertFalse($result->success);
         $this->assertSame('Could not reach the sign-in service. Please try again.', $result->declineMessage);
     }
+
+    #[DataProvider('planShapes')]
+    public function test_the_plan_is_found_whichever_shape_or_place_talkehr_sends_it_in(array $extra, array $practice, ?string $expected): void
+    {
+        Http::fake([config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response([
+            'success' => true,
+            'data' => ['external_user_id' => '1', 'email' => 'jane@practice.com', 'first_name' => 'Jane', 'last_name' => 'P', 'practice' => ['id' => '9', ...$practice], ...$extra],
+        ])]);
+
+        $this->assertSame($expected, app(EmpowerSsoApiClient::class)->login('user', 'secret')->practicePlanDescription);
+    }
+
+    /** @return array<string, array{0: array, 1: array, 2: ?string}> */
+    public static function planShapes(): array
+    {
+        return [
+            'plain text' => [[], ['plan_description' => 'TALK ULTIMATE'], 'TALK ULTIMATE'],
+            'an object with a description' => [[], ['plan_description' => ['id' => 3, 'description' => 'TALK ULTIMATE']], 'TALK ULTIMATE'],
+            'an object with a name' => [[], ['plan_description' => ['name' => 'Talk CSP']], 'Talk CSP'],
+            'a list' => [[], ['plan_description' => ['Talk Basic']], 'Talk Basic'],
+            'a plan field on the practice' => [[], ['plan_description' => null, 'plan' => 'Talk Basic'], 'Talk Basic'],
+            'next to the practice' => [['plan_description' => 'TALK ULTIMATE'], ['plan_description' => ' '], 'TALK ULTIMATE'],
+            'nothing sent' => [[], ['plan_description' => null], null],
+        ];
+    }
 }
