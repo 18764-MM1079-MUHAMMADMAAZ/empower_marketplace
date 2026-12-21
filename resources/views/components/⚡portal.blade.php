@@ -3912,7 +3912,7 @@ $progressPct = match (true) {
                 class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
                 <div class="w-full max-w-md bg-white rounded-[1.25rem] shadow-xl p-6" role="dialog" aria-modal="true"
                     aria-labelledby="partner-terms-title" x-on:click.outside="showTerms = false">
-                    <h3 id="partner-terms-title" class="text-base font-semibold text-navy mb-2">Review &amp; Accept Order Form</h3>
+                    <h3 id="partner-terms-title" class="text-base font-semibold text-navy mb-2">Review &amp; Accept Order Form and Agreements</h3>
                     <p class="text-sm text-empower-muted mb-4">Before you start your practice intake, please review your Order Form and confirm you agree to it and the agreements it refers to.</p>
                     @foreach($this->batchOrders->whereNull('terms_accepted_at') as $partnerOrder)
                     <a href="{{ route('orders.order-form', $partnerOrder) }}" target="_blank" rel="noopener noreferrer" data-order-form-link

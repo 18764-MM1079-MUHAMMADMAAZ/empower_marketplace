@@ -73,10 +73,10 @@ class AuthTest extends TestCase
             ->assertSee('Welcome back');
     }
 
-    public function test_guest_is_redirected_home_from_auth_protected_pages(): void
+    public function test_guest_is_sent_to_sign_in_from_auth_protected_pages(): void
     {
         $this->get(route('password.edit'))
-            ->assertRedirect(route('home'));
+            ->assertRedirect(route('login'));
     }
 
     public function test_expired_session_csrf_failure_redirects_home(): void
@@ -673,8 +673,8 @@ class AuthTest extends TestCase
     {
         $this->withoutVite()
             ->get(route('password.edit'))
-            // Guests are sent to the home page, where the sign-in dialog is (bootstrap/app.php).
-            ->assertRedirect(route('home'));
+            // Guests are sent to the sign-in page (bootstrap/app.php).
+            ->assertRedirect(route('login'));
     }
 
     public function test_change_password_page_renders(): void

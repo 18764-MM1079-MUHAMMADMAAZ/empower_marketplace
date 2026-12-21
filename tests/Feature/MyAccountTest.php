@@ -73,9 +73,9 @@ class MyAccountTest extends TestCase
 
     // --- Page and menu ---
 
-    public function test_guests_are_sent_home(): void
+    public function test_guests_are_sent_to_sign_in(): void
     {
-        $this->get(route('account'))->assertRedirect(route('home'));
+        $this->get(route('account'))->assertRedirect(route('login'));
     }
 
     public function test_signing_in_after_opening_my_account_returns_to_it(): void
@@ -83,7 +83,7 @@ class MyAccountTest extends TestCase
         $user = User::factory()->create(['password' => 'Secret-Pass-123!']);
         Order::factory()->create(['user_id' => $user->id, 'payment_status' => PaymentStatus::Paid]);
 
-        $this->get(route('account'))->assertRedirect(route('home'));
+        $this->get(route('account'))->assertRedirect(route('login'));
 
         Livewire::test('auth.login-form')
             ->set('email', $user->email)
