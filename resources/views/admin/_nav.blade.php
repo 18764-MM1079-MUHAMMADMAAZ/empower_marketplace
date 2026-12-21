@@ -10,6 +10,9 @@ $groupItems = [
     'admin.intake-reminders' => ['Intake Reminders', null],
     'admin.users' => ['Users', \App\Models\User::count()],
 ];
+// The Settings group: Approvers (who decides on plan change requests).
+$settingsItems = ['admin.settings.approvers' => ['Approvers', 'NEW']];
+$inSettings = collect(array_keys($settingsItems))->contains(fn ($name) => $routeName === $name);
 $inGroup = collect(array_keys($groupItems))->contains(fn ($name) => $routeName === $name || str_starts_with($routeName, $name.'.'))
     && $routeName !== 'admin.dashboard';
 @endphp
@@ -29,10 +32,28 @@ $inGroup = collect(array_keys($groupItems))->contains(fn ($name) => $routeName =
     'payment-logs' => ['admin.payment-logs', 'Payment Logs'],
     'lms-requests' => ['admin.lms-requests', 'LMS Requests'],
     'activity-log' => ['admin.activity-log', 'Activity Log'],
-    'settings' => ['admin.settings.approvers', 'Settings › Approvers', 'NEW'],
+    'SETTINGS_GROUP' => null,
     // 'questionnaires' => ['admin.questionnaires', 'Questionnaires'],
     ] as $key => $item)
-    @if($key === 'ACCOUNTS_GROUP')
+    @if($key === 'SETTINGS_GROUP')
+    <div x-data="{ open: {{ $inSettings ? 'true' : 'false' }} }" data-settings-menu>
+        <button type="button" x-on:click="open = ! open" x-bind:aria-expanded="open"
+            class="flex w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-sm font-semibold transition-colors {{ $inSettings ? 'text-navy' : 'text-empower-muted' }} hover:bg-page">
+            <span>Settings</span>
+            <svg class="h-4 w-4 transition-transform" x-bind:class="open ? 'rotate-180' : ''" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg>
+        </button>
+        <div x-show="open" x-cloak x-collapse class="mt-1 flex flex-col gap-0.5 pl-2">
+            @foreach($settingsItems as $name => [$label, $badge])
+            @php $on = $routeName === $name; @endphp
+            <a href="{{ route($name) }}" wire:navigate @if($mobile) x-on:click="adminSidebarOpen = false" @endif
+                class="flex items-center justify-between rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors {{ $on ? 'bg-navy text-white' : 'text-empower-muted hover:bg-page' }}">
+                <span>{{ $label }}</span>
+                <span class="rounded-full bg-[#fdf1d6] px-2 py-0.5 text-[0.65rem] font-extrabold tracking-wide text-[#7a4d00]">{{ $badge }}</span>
+            </a>
+            @endforeach
+        </div>
+    </div>
+    @elseif($key === 'ACCOUNTS_GROUP')
     <div x-data="{ open: {{ $inGroup ? 'true' : 'false' }} }" data-accounts-users-menu>
         <button type="button" x-on:click="open = ! open" x-bind:aria-expanded="open"
             class="flex w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-sm font-semibold transition-colors {{ $inGroup ? 'text-navy' : 'text-empower-muted' }} hover:bg-page">

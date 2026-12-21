@@ -67,7 +67,7 @@ new class extends Component
             <form wire:submit="add" class="mt-1 flex flex-wrap items-center gap-2">
                 <select id="ap-new" wire:model="newApprover" class="h-10 min-w-[18rem] rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm">
                     <option value="">Choose a Staff admin user…</option>
-                    @foreach($service->candidates() as $u)<option value="{{ $u->id }}">{{ $u->name }}</option>@endforeach
+                    @foreach($service->candidates() as $u)<option value="{{ $u->id }}">{{ $u->name }} · Staff admin ({{ $u->email }})</option>@endforeach
                 </select>
                 <button type="submit" data-add-approver class="h-10 rounded-lg bg-navy px-5 text-sm font-bold text-white">Add</button>
             </form>

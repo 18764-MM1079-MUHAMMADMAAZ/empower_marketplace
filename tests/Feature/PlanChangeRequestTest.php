@@ -787,7 +787,7 @@ class PlanChangeRequestTest extends TestCase
     {
         [$admin] = $this->submittedRequest();
 
-        $this->actingAs($admin)->get(route('admin.plan-changes'))->assertOk()->assertSee('Plan Change Requests')->assertSee('Settings › Approvers', false);
+        $this->actingAs($admin)->get(route('admin.plan-changes'))->assertOk()->assertSee('Plan Change Requests')->assertSee('data-settings-menu', false)->assertSeeInOrder(['Settings', 'Approvers'], false);
         $this->actingAs($admin)->get(route('admin.settings.approvers'))->assertOk()->assertSee('Approval rule');
         $this->actingAs($admin)->get(route('admin.plan-changes.show', PlanChangeRequest::firstOrFail()))->assertOk()->assertSee('View full history');
     }
