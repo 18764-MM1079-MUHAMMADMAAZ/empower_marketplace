@@ -94,18 +94,12 @@
     </tr>
 </table>
 @if($discount && $discount['note'])
-<p style="font-size: 9px; line-height: 1.5; color: #4b5563; margin-top: 6px;">
-    Discount {{ $discount['code'] }} was applied on {{ $discount['note']['appliedOn']->format('F j, Y') }}. It applies for the first 12-month term, until {{ $discount['note']['until']->format('F j, Y') }}. After that, the standard price of {{ $money($discount['note']['standard']) }} / {{ $d['period'] }} applies.
-</p>
+<p style="font-size: 9px; line-height: 1.5; color: #4b5563; margin-top: 6px;">Discount {{ $discount['code'] }} was applied on {{ $discount['note']['appliedOn']->format('F j, Y') }}. It applies for the first 12-month term, until {{ $discount['note']['until']->format('F j, Y') }}. After that, the standard price of {{ $money($discount['note']['standard']) }} / {{ $d['period'] }} applies.</p>
 @endif
 
 <p style="font-size: 11px; font-weight: bold; color: #1f2937; margin-top: 16px;">Terms</p>
-<p style="font-size: 9px; line-height: 1.5; color: #4b5563;">
-    If applicable and quoted above, fees for Professional Services and/or Integration Services are due immediately and prior to CareCloud commencing any work. If applicable, Lab interface fees, if quoted at $0 on this Order Form are subject to approval by Client’s lab(s). If Client’s lab(s) do not approve Client’s interface(s), Client will have the option to cover the cost of the Lab Interface or proceed without a Lab Interface. Any products, work or services beyond the scope of any Overview are not included in this Order Form and will be quoted on a separate SOW or addendum.
-</p>
-<p style="font-size: 9px; line-height: 1.5; color: #4b5563;">
-    By signing this Order Form, Client agrees to pay the fees as quoted above for the period of the Initial Term and, as applicable, any Renewal Term. This Order Form is governed by CareCloud Inc.'s Master Service Agreement ("MSA") and Business Associate Agreement ("BAA") found at [<a href="https://carecloud.app.box.com/v/carecloudmsa314">https://carecloud.app.box.com/v/carecloudmsa314</a>] and the Product Specific Terms ("PST") found at [<a href="https://carecloud.app.box.com/v/ProactiveComplianceTerms">https://carecloud.app.box.com/v/ProactiveComplianceTerms</a>]. The MSA, BAA, and PST are incorporated by reference and are made a part hereof. This Order Form may be superseded by a subsequent order form executed by Client and CareCloud.
-</p>
+<p style="font-size: 9px; line-height: 1.5; color: #4b5563;">If applicable and quoted above, fees for Professional Services and/or Integration Services are due immediately and prior to CareCloud commencing any work. If applicable, Lab interface fees, if quoted at $0 on this Order Form are subject to approval by Client’s lab(s). If Client’s lab(s) do not approve Client’s interface(s), Client will have the option to cover the cost of the Lab Interface or proceed without a Lab Interface. Any products, work or services beyond the scope of any Overview are not included in this Order Form and will be quoted on a separate SOW or addendum.</p>
+<p style="font-size: 9px; line-height: 1.5; color: #4b5563;">By signing this Order Form, Client agrees to pay the fees as quoted above for the period of the Initial Term and, as applicable, any Renewal Term. This Order Form is governed by CareCloud Inc.'s Master Service Agreement ("MSA") and Business Associate Agreement ("BAA") found at [<a href="https://carecloud.app.box.com/v/carecloudmsa314">https://carecloud.app.box.com/v/carecloudmsa314</a>] and the Product Specific Terms ("PST") found at [<a href="https://carecloud.app.box.com/v/ProactiveComplianceTerms">https://carecloud.app.box.com/v/ProactiveComplianceTerms</a>]. The MSA, BAA, and PST are incorporated by reference and are made a part hereof. This Order Form may be superseded by a subsequent order form executed by Client and CareCloud.</p>
 
 <p style="font-size: 11px; font-weight: bold; color: #1f2937; margin-top: 14px; margin-bottom: 4px;">Acceptance</p>
 @if($acceptance)
