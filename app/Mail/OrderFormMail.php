@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\Order;
+use App\Services\OrderFormDetails;
 use App\Services\OrderFormPdfGenerator;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,7 +30,9 @@ class OrderFormMail extends Mailable implements ShouldQueue
 
     public function content(): Content
     {
-        return new Content(markdown: 'emails.admin.order-form', with: ['order' => $this->order->loadMissing(['package', 'user.practice'])]);
+        $order = $this->order->loadMissing(['package', 'user.practice']);
+
+        return new Content(markdown: 'emails.admin.order-form', with: ['order' => $order, 'd' => OrderFormDetails::for($order)]);
     }
 
     /** @return array<int, Attachment> */

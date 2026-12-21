@@ -201,7 +201,7 @@ class OrderFormTest extends TestCase
         $this->assertSame(1, $admin->notifications()->count());
 
         // The client is told it is being prepared, not what is missing, and the admins are not told twice.
-        $this->actingAs($order->user)->get(route('orders.order-form', $order))->assertStatus(409)->assertSee('being prepared');
+        $this->actingAs($order->user)->get(route('orders.order-form', $order))->assertStatus(409)->assertSee('Your order form is being prepared')->assertDontSee('Practice Address')->assertDontSee('Something is broken');
         $this->assertSame(1, $admin->notifications()->count());
         $this->assertSame(1, ActivityLog::where('event_type', 'order_form.blocked')->count());
     }
@@ -286,5 +286,28 @@ class OrderFormTest extends TestCase
         $this->assertSame('dana.reyes@example.com', $stored['terms_accepted_by_email']);
         $this->assertSame('198.51.100.7', $stored['terms_accepted_ip']);
         $this->assertSame('Mozilla/5.0 (CheckoutBrowser)', $stored['terms_accepted_user_agent']);
+    }
+
+    public function test_the_finance_email_box_shows_the_term_and_the_discount_only_when_there_is_one(): void
+    {
+        $plain = (new OrderFormMail($this->order()))->render();
+
+        $this->assertStringContainsString('Initial term:', $plain);
+        $this->assertStringContainsString('12 Months (renews annually)', $plain);
+        $this->assertStringContainsString('Term start:', $plain);
+        $this->assertStringContainsString('December 18, 2026', $plain);
+        $this->assertStringContainsString('Renewal date:', $plain);
+        $this->assertStringContainsString('December 18, 2027', $plain);
+        $this->assertStringNotContainsString('Discount:', $plain);
+
+        $discounted = (new OrderFormMail($this->order(['discount_code' => 'TALK50', 'discount_percentage' => 50, 'discount_amount' => 193.50])))->render();
+
+        $this->assertStringContainsString('Discount:', $discounted);
+        $this->assertStringContainsString('TALK50 (50% off), -$193.50 / month, for the first 12-month term', $discounted);
+
+        $trial = (new OrderFormMail($this->order(['discount_code' => 'TRIAL30', 'discount_amount' => 387, 'payment_status' => PaymentStatus::Trialing, 'trial_ends_at' => now()->addDays(30), 'amount_paid' => 0])))->render();
+
+        $this->assertStringContainsString('TRIAL30 (free trial), -$387.00', $trial);
+        $this->assertStringNotContainsString('first 12-month term', $trial);
     }
 }
