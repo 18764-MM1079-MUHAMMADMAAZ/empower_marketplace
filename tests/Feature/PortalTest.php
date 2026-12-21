@@ -21,6 +21,7 @@ use App\Mail\ClientTrialCancelledMail;
 use App\Mail\ClientTrialStartedMail;
 use App\Mail\OrderFormMail;
 use App\Mail\WelcomeCredentialsMail;
+use App\Models\ActivityLog;
 use App\Models\CompliancePolicy;
 use App\Models\DiscountCode;
 use App\Models\GeneratedDocument;
@@ -571,6 +572,68 @@ class PortalTest extends TestCase
             ->assertSet('billableProviders', 1);
     }
 
+    public function test_a_partner_client_accepts_the_terms_in_a_popup_before_the_practice_intake(): void
+    {
+        Mail::fake();
+        session()->forget(CareCloudMsaController::SESSION_KEY);
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'billable_providers_count' => 0]);
+        $package = Package::factory()->create(['slug' => 'essential', 'name' => 'Essential Compliance', 'annual_price' => 100, 'is_active' => true]);
+
+        $page = Livewire::actingAs($user)->test('portal')
+            ->set('selectedPackageId', $package->id)
+            ->set('billableProviders', 2)
+            ->call('continuePartnerCheckout')
+            ->assertSee('Your subscription is connected')
+            ->assertSeeHtml('data-partner-terms-open')
+            ->assertSeeHtml('data-partner-terms')
+            ->assertSee('Before you start your practice intake');
+
+        $order = Order::where('user_id', $user->id)->sole();
+        $this->assertNull($order->terms_accepted_at);
+
+        // The step bar, or a direct call, does not get past Step 1: the page is told to open the popup.
+        $page->call('goToStep', 2)->assertSet('step', 1)->assertDispatched('partner-terms-required');
+
+        // Box not ticked.
+        $page->call('acceptPartnerTerms', false)->assertHasErrors(['termsAccepted'])->assertSet('step', 1);
+
+        // Ticked, but the Terms & Conditions were never opened.
+        $page->call('acceptPartnerTerms', true)
+            ->assertHasErrors(['termsAccepted'])
+            ->assertSee('Please open and review the Terms & Conditions before agreeing to them.')
+            ->assertSet('step', 1);
+        $this->assertNull($order->fresh()->terms_accepted_at);
+
+        // Opened (the link goes through this route), then agreed.
+        $this->actingAs($user)->get(route('carecloud.msa'));
+        $page->call('acceptPartnerTerms', true)->assertHasNoErrors()->assertSet('step', 2);
+
+        $order->refresh();
+        $this->assertNotNull($order->terms_accepted_at);
+        $this->assertNotNull($order->terms_accepted_ip);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'order.terms_accepted', 'order_id' => $order->id, 'user_id' => $user->id]);
+        $this->assertSame(PaymentStatus::ExternallyBilled, $order->payment_status);
+        $this->assertSame(0.0, (float) $order->amount_paid);
+
+        // Asked once: back on Step 1 the ordinary button is there, and it goes straight on.
+        $page->dispatch('go-to-payment-step')
+            ->assertSet('step', 1)
+            ->assertDontSeeHtml('data-partner-terms-open')
+            ->call('goToStep', 2)
+            ->assertSet('step', 2);
+        $this->assertSame(1, ActivityLog::where('event_type', 'order.terms_accepted')->count());
+    }
+
+    public function test_a_direct_client_cannot_use_the_partner_terms_action(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+
+        Livewire::actingAs($user)->test('portal')->call('acceptPartnerTerms', true)->assertForbidden();
+    }
+
     public function test_the_intake_back_button_returns_to_step_1_and_continue_goes_forward_again(): void
     {
         Mail::fake();
@@ -583,7 +646,8 @@ class PortalTest extends TestCase
             ->set('selectedPackageId', $package->id)
             ->set('billableProviders', 2)
             ->call('continuePartnerCheckout')
-            ->call('goToStep', 2)
+            // The first time, the Terms & Conditions popup stands between Step 1 and the intake.
+            ->call('acceptPartnerTerms', true)
             ->assertSet('step', 2)
             // The wizard's "Back to checkout" button dispatches this event.
             ->dispatch('go-to-payment-step')

@@ -1368,7 +1368,58 @@ new class extends Component
             return;
         }
 
+        // A talkEHR / CareCloud client agrees to the Terms & Conditions before leaving Step 1: the
+        // page opens the popup, and a direct call is held to the same rule.
+        if ($step > 1 && $this->step === 1 && $this->partnerTermsPending) {
+            $this->dispatch('partner-terms-required');
+
+            return;
+        }
+
         $this->step = $step;
+    }
+
+    /**
+     * A partner-billed client has no payment step, so nothing asked them to accept the Terms &
+     * Conditions (the CareCloud MSA). They are asked once, on "Continue to practice intake", for
+     * every order of theirs that has no acceptance on record yet.
+     */
+    #[Computed]
+    public function partnerTermsPending(): bool
+    {
+        return $this->partnerBilledClient
+            && $this->batchOrders->contains(fn ($order) => $order->terms_accepted_at === null);
+    }
+
+    /** The popup's "I Agree" button: records the acceptance on the order, then opens Practice Intake. */
+    public function acceptPartnerTerms(bool $termsAccepted = false): void
+    {
+        abort_unless($this->isSsoClient(), 403);
+
+        // The same two conditions as the card checkout: the box is ticked, and the Terms &
+        // Conditions link was opened in this session (route('carecloud.msa') records that).
+        Validator::make(compact('termsAccepted'), ['termsAccepted' => 'accepted'], [
+            'termsAccepted.accepted' => 'Please agree to the Terms & Conditions before continuing.',
+        ])->after(function ($validator) {
+            if ($validator->errors()->isEmpty() && ! session()->has(CareCloudMsaController::SESSION_KEY)) {
+                $validator->errors()->add('termsAccepted', 'Please open and review the Terms & Conditions before agreeing to them.');
+            }
+        })->validate();
+
+        foreach ($this->batchOrders->whereNull('terms_accepted_at') as $order) {
+            $order->update(['terms_accepted_at' => now(), 'terms_accepted_ip' => request()->ip()]);
+
+            ActivityLog::record(
+                'order.terms_accepted',
+                'Accepted the Terms & Conditions and the CareCloud MSA for '.($order->package?->name ?? 'the subscription').'.',
+                user: auth()->user(),
+                order: $order,
+            );
+        }
+
+        unset($this->batchOrders, $this->partnerTermsPending);
+
+        $this->goToStep(2);
     }
 
     /** The child wizard component finished the documents/basics/team/questions flow — advance
@@ -3519,6 +3570,14 @@ $progressPct = match (true) {
                     <p class="text-sm text-empower-muted">Continue to add the details needed for your compliance
                         documents.</p>
                 </div>
+                @if($this->partnerTermsPending)
+                {{-- No payment step for a partner client, so the Terms & Conditions are accepted here:
+                the button opens the popup below, and acceptPartnerTerms() moves on to Practice Intake. --}}
+                <button type="button" x-data x-on:click="$dispatch('partner-terms-required')" data-partner-terms-open
+                    class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors">
+                    Continue to practice intake &rarr;
+                </button>
+                @else
                 <button wire:click="goToStep(2)" wire:target="goToStep(2)" wire:loading.attr="disabled"
                     class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors disabled:opacity-50">
                     <span wire:loading.remove wire:target="goToStep(2)">Continue to practice intake &rarr;</span>
@@ -3526,11 +3585,62 @@ $progressPct = match (true) {
                         <x-spinner class="h-3.5 w-3.5" /> Loading&hellip;
                     </span>
                 </button>
+                @endif
                 <button type="button" wire:click="$set('reviewingPartnerPlan', true)" data-back-to-plan
                     class="mt-3 inline-flex items-center justify-center gap-1 text-sm font-semibold text-[#5d6e7f] hover:text-[#173045] hover:underline transition-colors">&larr;
                     Back</button>
             </aside>
         </div>
+        @if($this->partnerTermsPending)
+        {{-- The checkout's Terms & Conditions popup, for a partner client. Opening the link is required
+        before the box can be ticked: it goes through route('carecloud.msa'), which records it in the
+        session, and acceptPartnerTerms() checks that too. Also opened by the server when the client
+        tries to leave Step 1 another way (the step bar). --}}
+        <div x-data="{ showTerms: false, termsAccepted: false, msaOpened: @js(session()->has(CareCloudMsaController::SESSION_KEY)) }"
+            x-on:partner-terms-required.window="showTerms = true" data-partner-terms>
+            <div x-show="showTerms" x-cloak x-on:keydown.escape.window="showTerms = false"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+                <div class="w-full max-w-md bg-white rounded-[1.25rem] shadow-xl p-6" role="dialog" aria-modal="true"
+                    aria-labelledby="partner-terms-title" x-on:click.outside="showTerms = false">
+                    <h3 id="partner-terms-title" class="text-base font-semibold text-navy mb-2">Review &amp; Accept Terms &amp; Conditions</h3>
+                    <p class="text-sm text-empower-muted mb-4">Before you start your practice intake, please confirm you agree to our Terms &amp; Conditions.</p>
+                    <a href="{{ route('carecloud.msa') }}" target="_blank" rel="noopener noreferrer"
+                        x-on:click="msaOpened = true" data-msa-link
+                        class="inline-flex items-center gap-1 text-sm font-semibold text-[#1a7aad] hover:underline mb-2">
+                        Read the Terms &amp; Conditions &#8599;
+                    </a>
+                    <p x-show="!msaOpened" class="text-xs font-semibold text-[#9a6700] mb-3" data-msa-required>
+                        Please open and review the Terms &amp; Conditions before agreeing.</p>
+                    <p x-show="msaOpened" x-cloak class="text-xs font-semibold text-[#117a51] mb-3">&#10003; Terms &amp; Conditions opened</p>
+                    <label class="flex items-start gap-2.5 mb-3" :class="msaOpened ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
+                        <input type="checkbox" x-model="termsAccepted" :disabled="!msaOpened" data-partner-terms-checkbox
+                            class="mt-0.5 h-4 w-4 rounded border-empower-border text-accent focus:ring-accent disabled:cursor-not-allowed">
+                        <span class="text-sm text-empower-text">I agree to the Terms &amp; Conditions.</span>
+                    </label>
+                    @error('termsAccepted') <p class="text-xs font-semibold text-red-600 mb-3" role="alert">{{ $message }}</p> @enderror
+                    <div class="flex justify-end gap-3 mt-2">
+                        <button type="button" x-on:click="showTerms = false"
+                            class="rounded-lg border border-empower-border px-4 py-2 text-sm font-semibold text-empower-muted hover:bg-page transition-colors">
+                            Cancel
+                        </button>
+                        <button type="button" data-partner-terms-agree x-on:click="
+                                    if (!navigator.onLine) { $dispatch('toast', { message: 'You\'re offline. Reconnect to the internet, then try again.', type: 'error' }); return; }
+                                    $wire.acceptPartnerTerms(termsAccepted)
+                                " :disabled="!termsAccepted"
+                            :class="!termsAccepted ? 'opacity-50 cursor-not-allowed' : 'hover:bg-accent-dark'"
+                            class="inline-flex items-center gap-1 rounded bg-accent px-5 py-2 text-sm font-bold text-navy-dark transition-colors"
+                            wire:loading.attr="disabled" wire:loading.class="opacity-70 cursor-not-allowed"
+                            wire:target="acceptPartnerTerms">
+                            <span wire:loading.remove wire:target="acceptPartnerTerms">I Agree — Continue &rarr;</span>
+                            <span wire:loading.inline-flex wire:target="acceptPartnerTerms" class="inline-flex items-center gap-1.5">
+                                <x-spinner class="h-3.5 w-3.5" /> Loading…
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        @endif
         @elseif(! $this->selectedPackage)
         <div
             class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-6 text-center">
