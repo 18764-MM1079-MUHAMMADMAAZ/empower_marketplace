@@ -28,7 +28,7 @@ $sectionPrefix = $onHomePage ? '' : route('home');
                 <a href="{{ route('home') }}" class="flex items-center gap-2.5">
                     <span class="inline-flex items-center rounded-lg bg-white px-2.5 py-1.5">
                         <img src="{{ asset('images/logo.webp') }}" alt="Empower" class="h-[28px] sm:h-[45px] w-auto"
-                            onerror="this.parentElement.innerHTML='<span class=\'font-bold text-[#0e3a61] text-sm\'>EMPOWER</span>'">
+                            data-img-fallback="text" data-fallback-class="font-bold text-[#0e3a61] text-sm" data-fallback-text="EMPOWER">
                     </span>
                     <span
                         class="hidden sm:block text-[0.6rem] font-extrabold tracking-widest uppercase text-[#5c778d]">Marketplace</span>

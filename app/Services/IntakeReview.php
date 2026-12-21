@@ -12,6 +12,7 @@ use App\Models\GeneratedDocument;
 use App\Models\IntakeSubmission;
 use App\Models\User;
 use App\Notifications\ClientNotification;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
@@ -27,8 +28,11 @@ class IntakeReview
     {
         $notice = null;
 
-        $submission->update(['status' => IntakeSubmissionStatus::Approved, 'reviewer_notes' => null, 'reviewed_by' => $by->id, 'reviewed_at' => now()]);
-        $submission->order->update(['status' => OrderStatus::Approved]);
+        // The submission and its order change together or not at all.
+        DB::transaction(function () use ($submission, $by) {
+            $submission->update(['status' => IntakeSubmissionStatus::Approved, 'reviewer_notes' => null, 'reviewed_by' => $by->id, 'reviewed_at' => now()]);
+            $submission->order->update(['status' => OrderStatus::Approved]);
+        });
 
         ActivityLog::record('submission.approved', "Submission for order #{$submission->order_id} approved.", user: $by, order: $submission->order, subject: $submission);
 

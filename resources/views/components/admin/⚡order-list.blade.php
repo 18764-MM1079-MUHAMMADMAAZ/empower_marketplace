@@ -118,9 +118,12 @@ new class extends Component
      *  waiting for the cron, without duplicating any of that command's logic. */
     public function sendFinanceReport(): void
     {
-        Artisan::call('reports:finance-daily');
+        // Named date: the button always sends yesterday's report, also when the 07:00 run already did.
+        Artisan::call('reports:finance-daily', ['--date' => now()->subDay()->toDateString()]);
 
-        $this->dispatch('toast', message: trim(Artisan::output()) ?: 'Finance report sent.', type: 'success');
+        $output = trim(Artisan::output());
+
+        $this->dispatch('toast', message: $output ?: 'Finance report sent.', type: 'success');
     }
 };
 ?>

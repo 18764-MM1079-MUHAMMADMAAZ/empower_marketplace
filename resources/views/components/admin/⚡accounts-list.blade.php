@@ -318,7 +318,7 @@ new class extends Component
                     @endif
                     @foreach ($g['rows'] as $r)
                         @php extract($row($r)); $adm = $r['admins']; $cl = $r['users'] - $adm; @endphp
-                        <tr class="row" onclick="location.href='{{ $accountUrl($r) }}'" onkeydown="if (event.key === 'Enter') location.href='{{ $accountUrl($r) }}'" tabindex="0" wire:key="acct-{{ $a->id }}">
+                        <tr class="row" data-href="{{ $accountUrl($r) }}" data-href-enter tabindex="0" wire:key="acct-{{ $a->id }}">
                             <td class="pid">{{ $a->pid }}</td>
                             <td class="w260"><div class="cell2"><b>{{ $a->displayName() }}</b></div></td>
                             @if ($showDom)<td><span class="bdg b-neu">{{ $a->domainLabel() }}</span></td>@endif

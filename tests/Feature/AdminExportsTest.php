@@ -100,6 +100,28 @@ class AdminExportsTest extends TestCase
         Mail::assertQueued(FinanceDailyReportMail::class, fn (FinanceDailyReportMail $mail) => $mail->hasTo($admin->email));
     }
 
+    public function test_the_button_sends_the_report_again_after_the_scheduled_run_already_sent_it(): void
+    {
+        Mail::fake();
+
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        Order::factory()->create([
+            'user_id' => User::factory()->create()->id,
+            'package_id' => Package::factory()->create()->id,
+            'created_at' => now()->subDay(),
+            'paid_at' => now()->subDay(),
+        ]);
+
+        // The 07:00 run: sends once and marks the day. A second scheduled run sends nothing more.
+        $this->artisan('reports:finance-daily')->assertSuccessful();
+        $this->artisan('reports:finance-daily')->assertSuccessful();
+        Mail::assertQueued(FinanceDailyReportMail::class, 1);
+
+        Livewire::actingAs($admin)->test('admin.order-list')->call('sendFinanceReport')->assertDispatched('toast');
+
+        Mail::assertQueued(FinanceDailyReportMail::class, 2);
+    }
+
     public function test_admin_can_resend_an_order_form_to_finance(): void
     {
         Mail::fake();

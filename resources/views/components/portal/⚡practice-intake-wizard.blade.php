@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -357,15 +358,40 @@ new class extends Component
         // Tells the parent to clear it once consumed, so a later plain "Back to intake" (which
         // also remounts this component fresh) doesn't replay the same stale jump.
         if ($editScreen !== null) {
+            // "Edit" on a finished intake changes one screen and goes back to Step 3 (see below).
+            $this->returnToReview = $submission->wizard_screen === 'done';
+
             // From Step 3's "Edit" / "Still to complete" links: a section not reached yet opens too.
             $this->jumpToScreen($editScreen, force: true);
             $this->dispatch('intake-edit-screen-consumed');
         }
     }
 
+    /** orderIds lives in the browser between requests, so the intake is always resolved through
+     *  batchOrders, which holds only the signed-in user's own orders. */
+    /**
+     * Runs on every request after the first. Once every intake in the batch is approved the intake
+     * is closed and the portal no longer shows this wizard, so a request that still arrives comes
+     * from a page left open or from a saved copy of it: nothing may be changed.
+     */
+    public function hydrate(): void
+    {
+        $orders = $this->batchOrders;
+
+        abort_if(
+            $orders->isNotEmpty() && $orders->every(fn ($o) => $o->intakeSubmission?->status === IntakeSubmissionStatus::Approved),
+            403,
+            'This intake has been approved and can no longer be changed.',
+        );
+    }
+
     private function primaryOrderId(): int
     {
-        return min($this->orderIds);
+        $id = $this->batchOrders->min('id');
+
+        abort_if($id === null, 403);
+
+        return $id;
     }
 
     #[Computed]
@@ -377,7 +403,11 @@ new class extends Component
     #[Computed]
     public function batchOrders(): Collection
     {
-        return Order::whereIn('id', $this->orderIds)->with('package')->get();
+        if (! auth()->check()) {
+            return collect();
+        }
+
+        return Order::where('user_id', auth()->id())->whereIn('id', $this->orderIds)->with('package')->get();
     }
 
     #[Computed]
@@ -1421,8 +1451,38 @@ new class extends Component
         unset($this->currentSubmission);
     }
 
+    /**
+     * True while the client changes one screen of an intake that was already finished, opened by
+     * "Edit" on Step 3. The saved position stays 'done', so the intake does not count as unfinished
+     * again, and "Continue" saves the screen and returns to Step 3. It ends as soon as the wizard
+     * moves into the questionnaire (a topic choice or a question): something there is still open,
+     * and the ordinary rules apply from then on.
+     */
+    #[Locked]
+    public bool $returnToReview = false;
+
+    /** Whether a move to $screen is part of such an edit, and so must not change the saved position. */
+    private function keepsFinishedPosition(string $screen): bool
+    {
+        if (! $this->returnToReview || $screen === 'done') {
+            return false;
+        }
+
+        if (in_array($screen, ['gate', 'question'], true)) {
+            $this->returnToReview = false;
+
+            return false;
+        }
+
+        return true;
+    }
+
     private function setWizardScreen(string $screen): void
     {
+        if ($this->keepsFinishedPosition($screen)) {
+            return;
+        }
+
         $this->currentSubmission->update(['wizard_screen' => $screen]);
         unset($this->currentSubmission);
     }
@@ -1440,6 +1500,16 @@ new class extends Component
             if (! in_array($key, $reached, true)) {
                 $reached[] = $key;
             }
+        }
+
+        // An edit of a finished intake: the screen is saved, the position stays 'done', and the
+        // client goes back to Step 3.
+        if ($this->keepsFinishedPosition($screen)) {
+            $submission->update(['wizard_reached_screens' => $reached]);
+            unset($this->currentSubmission);
+            $this->dispatch('intake-wizard-complete');
+
+            return;
         }
 
         $submission->update([
@@ -1538,7 +1608,11 @@ new class extends Component
         }
 
         if ($upload->storage_path) {
-            Storage::disk('local')->delete($upload->storage_path);
+            // One stored file can serve several upload rows (a batch checkout, a package change):
+            // it is only removed with the last row that points at it.
+            if (! IntakeUpload::where('storage_path', $upload->storage_path)->whereKeyNot($upload->id)->exists()) {
+                Storage::disk('local')->delete($upload->storage_path);
+            }
         }
 
         $upload->delete();

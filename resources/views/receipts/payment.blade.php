@@ -24,7 +24,7 @@ $address = $payment->billing_address ?: ($order?->billing_address ?? []);
 <body class="min-h-screen bg-page font-sans antialiased py-10 print:py-0">
     <div class="no-print mx-auto max-w-2xl px-4 mb-4 flex justify-between items-center">
         <a href="{{ route('account') }}#plan" class="text-sm font-semibold text-[#1a7aad] hover:underline">&larr; Back to My Account</a>
-        <button onclick="window.print()"
+        <button data-print
             class="inline-flex items-center gap-2 rounded-lg bg-[#12304f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0a2037] transition-colors">
             Print / Save as PDF
         </button>
@@ -32,7 +32,7 @@ $address = $payment->billing_address ?: ($order?->billing_address ?? []);
 
     <div class="receipt-card mx-auto max-w-2xl bg-white border border-[#dbe4ee] rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-8 sm:p-10 print:p-0">
         <div class="flex items-start justify-between gap-4">
-            <img src="{{ asset('images/logo.png') }}" alt="{{ config('app.name') }}" class="h-10 w-auto" onerror="this.style.display='none'">
+            <img src="{{ asset('images/logo.png') }}" alt="{{ config('app.name') }}" class="h-10 w-auto" data-img-fallback="hide">
             <div class="text-right">
                 <p class="text-xl font-extrabold text-[#12304f]">Receipt</p>
                 <p class="text-sm text-[#5d6e7f]">{{ $receiptNumber }}</p>

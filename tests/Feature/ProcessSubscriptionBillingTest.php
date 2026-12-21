@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\BillingCycle;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\UserRole;
 use App\Mail\ClientRenewalFailedMail;
 use App\Mail\ClientTrialCancelledMail;
 use App\Mail\ClientTrialEndingReminderMail;
@@ -220,5 +221,30 @@ class ProcessSubscriptionBillingTest extends TestCase
         $this->assertSame(3, $order->renewal_attempts);
         $this->assertTrue($order->blockedFromAiGeneration());
         Mail::assertQueued(ClientRenewalFailedMail::class, fn ($mail) => $mail->cancelled === true);
+    }
+
+    /** Audit H-18: missing settings must never look like three declined cards. */
+    public function test_older_saved_cards_are_left_alone_and_admins_told_when_their_api_settings_are_missing(): void
+    {
+        Mail::fake();
+        $this->fakeDetokenizeAndCharge(chargeSucceeds: true);
+        config(['services.empower_payment_api.charge_username' => null, 'services.empower_payment_api.charge_password' => null]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $order = Order::factory()->create([
+            'status' => OrderStatus::Paid, 'payment_status' => PaymentStatus::Paid, 'billing_cycle' => BillingCycle::Annual,
+            'clover_customer_id' => null, 'clover_card_token' => 'tok_old', 'card_expiry_month' => 12, 'card_expiry_year' => (int) now()->addYears(2)->format('Y'),
+            'next_bill_date' => now()->subDay(),
+        ]);
+
+        $this->artisan('subscriptions:process-billing');
+
+        $order->refresh();
+        $this->assertSame(PaymentStatus::Paid, $order->payment_status);
+        $this->assertSame(0, $order->renewal_attempts);
+        $this->assertTrue($order->next_bill_date->isPast());
+        Http::assertNothingSent();
+        $this->assertSame(1, $admin->notifications()->count());
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'billing.older_card_settings_missing']);
     }
 }

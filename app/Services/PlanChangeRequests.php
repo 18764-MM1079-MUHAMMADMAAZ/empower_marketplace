@@ -88,7 +88,15 @@ class PlanChangeRequests
             return;
         }
 
-        $request->update(['status' => $status, 'resolved_by' => $by->id, 'resolved_at' => now()]);
+        // Only the first of two admins acting at once resolves it; the second finds it already closed.
+        $claimed = PlanChangeRequest::whereKey($request->id)->where('status', $request->status)
+            ->update(['status' => $status, 'resolved_by' => $by->id, 'resolved_at' => now()]);
+
+        if ($claimed === 0) {
+            return;
+        }
+
+        $request->refresh();
 
         $account = $request->account;
         ActivityLog::record($status === PlanChangeRequest::DONE ? 'account.plan_change_done' : 'account.plan_change_cancelled',

@@ -19,8 +19,10 @@ use App\Models\Order;
 use App\Models\PaymentLog;
 use App\Models\User;
 use App\Notifications\PaymentReceivedNotification;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 
 /**
  * Orchestrates free-trial → paid conversion and recurring annual renewals, shared by the portal's
@@ -39,8 +41,38 @@ class TrialBillingService
     /** The client's first paid charge, converting a Trialing order to Paid. */
     public function convertTrialToPaid(Order $order): ChargeResult
     {
+        // One charge per order at a time: a double click, or the client and an admin together,
+        // must never both reach the card.
+        $lock = Cache::lock("order-charge:{$order->id}", 120);
+
+        if (! $lock->get()) {
+            return new ChargeResult(success: false, declineMessage: 'A payment for this subscription is already being processed. Please wait a moment.');
+        }
+
+        try {
+            return $this->convertLockedTrial($order);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function convertLockedTrial(Order $order): ChargeResult
+    {
+        // Read again inside the lock: it may have been converted or cancelled a moment ago.
+        $order->refresh();
+
+        if ($order->payment_status !== PaymentStatus::Trialing || $order->status === OrderStatus::Cancelled) {
+            return new ChargeResult(success: false, declineMessage: 'This free trial is no longer active, so it was not charged.');
+        }
+
         $amount = (float) $order->original_price;
         $result = $this->chargeStoredCard($order, $amount);
+
+        if ($result->outcomeUnknown) {
+            $this->recordUnknownOutcome($order, $amount, 'free trial conversion');
+
+            return $result;
+        }
 
         if (! $result->success) {
             PaymentLog::record(
@@ -168,17 +200,48 @@ class TrialBillingService
      *  count and cancels after MAX_RENEWAL_ATTEMPTS consecutive failures on failure. */
     public function renew(Order $order): ChargeResult
     {
+        $lock = Cache::lock("order-charge:{$order->id}", 120);
+
+        if (! $lock->get()) {
+            return new ChargeResult(success: false, declineMessage: 'A payment for this subscription is already being processed.');
+        }
+
+        try {
+            return $this->renewLocked($order);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function renewLocked(Order $order): ChargeResult
+    {
+        $order->refresh();
+
+        if ($order->renewal_hold_at !== null) {
+            return new ChargeResult(success: false, declineMessage: 'This renewal is on hold until an earlier charge has been checked.');
+        }
+
         $this->applyScheduledChanges($order);
         $order->refresh();
         $amount = $this->renewalAmount($order);
         $result = $this->chargeStoredCard($order, $amount);
+
+        // Sent, no answer: the card may have been charged. Not a failed attempt, no "payment failed"
+        // email, and no automatic retry until someone has checked it (subscriptions:release-hold).
+        if ($result->outcomeUnknown) {
+            $order->update(['renewal_hold_at' => now(), 'last_renewal_attempt_at' => now()]);
+            $this->recordUnknownOutcome($order, $amount, 'renewal');
+
+            return $result;
+        }
 
         if (! $result->success) {
             $order->update([
                 'payment_status' => PaymentStatus::PastDue,
                 'renewal_attempts' => $order->renewal_attempts + 1,
                 'last_renewal_attempt_at' => now(),
-                'last_renewal_error' => $result->declineMessage,
+                // The column is 255 characters; a longer processor message must not stop this update.
+                'last_renewal_error' => Str::limit((string) $result->declineMessage, 250, '') ?: null,
             ]);
 
             PaymentLog::record(
@@ -236,6 +299,52 @@ class TrialBillingService
         $this->notifyAdmins($order);
 
         return $result;
+    }
+
+    private function recordUnknownOutcome(Order $order, float $amount, string $what): void
+    {
+        PaymentLog::record(
+            success: false,
+            amount: $amount,
+            user: $order->user,
+            package: $order->package,
+            order: $order,
+            message: 'OUTCOME UNKNOWN: the charge was sent but the payment processor did not answer. Check it in Clover.',
+        );
+
+        PaymentAlerts::outcomeUnknown($amount, "{$order->user->name} ({$order->user->email})", "{$what}, order #{$order->id}", $order);
+    }
+
+    /**
+     * After an admin has checked a held renewal in Clover. $charged: the money did move, so the
+     * renewal is recorded as paid; otherwise the hold is lifted and the next billing run tries again.
+     */
+    public function releaseHold(Order $order, bool $charged, ?string $transactionId = null): void
+    {
+        if (! $charged) {
+            $order->update(['renewal_hold_at' => null]);
+            ActivityLog::record('order.renewal_hold_released', "Renewal hold lifted for order #{$order->id}: the charge did not go through, so it will be tried again.", user: $order->user, order: $order);
+
+            return;
+        }
+
+        $amount = $this->renewalAmount($order);
+
+        $order->update([
+            'renewal_hold_at' => null,
+            'payment_status' => PaymentStatus::Paid,
+            'payment_reference' => $transactionId ?? $order->payment_reference,
+            'amount_paid' => $amount,
+            'paid_at' => now(),
+            'renewal_attempts' => 0,
+            'last_renewal_error' => null,
+            'next_bill_date' => ($order->billing_cycle ?? BillingCycle::Annual) === BillingCycle::Monthly
+                ? ($order->next_bill_date ?? now())->copy()->addMonth()
+                : ($order->next_bill_date ?? now())->copy()->addYear(),
+        ]);
+
+        ActivityLog::record('order.renewed', "Subscription renewed for {$order->package->name} (\${$amount}), confirmed by hand after the processor did not answer.", user: $order->user, order: $order);
+        PaymentLog::record(success: true, amount: $amount, user: $order->user, package: $order->package, order: $order, transactionId: $transactionId, message: 'Confirmed by hand after an unanswered charge.');
     }
 
     /** @param  'client_requested'|'trial_expired'|'renewal_failed'|'term_ended'  $reason */

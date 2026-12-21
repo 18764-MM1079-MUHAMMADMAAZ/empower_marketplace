@@ -47,6 +47,8 @@ class UserSessions
             ->get(['id', 'ip_address', 'user_agent', 'last_activity', 'payload'])
             ->map(fn (object $row) => [
                 'id' => $row->id,
+                // What the page shows and sends back: never the session id itself.
+                'key' => hash('sha256', $row->id),
                 ...self::describe($row->user_agent),
                 'ip' => $row->ip_address,
                 'sign_in_method' => $row->id === $currentId ? session('sign_in_method') : self::signInMethod($row->payload),

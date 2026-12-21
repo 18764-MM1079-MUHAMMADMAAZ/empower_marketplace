@@ -58,6 +58,16 @@ new class extends Component
 
     public function confirmPassword(): void
     {
+        $key = 'confirm-password:'.auth()->id();
+
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($key, 5)) {
+            $this->addError('password', 'Too many attempts. Please wait a minute and try again.');
+
+            return;
+        }
+
+        \Illuminate\Support\Facades\RateLimiter::hit($key, 60);
+
         $this->validate(['password' => 'required|current_password'], [
             'password.current_password' => 'That password is incorrect.',
         ]);

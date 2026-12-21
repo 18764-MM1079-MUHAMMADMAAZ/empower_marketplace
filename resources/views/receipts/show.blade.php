@@ -28,7 +28,7 @@
 <body class="min-h-screen bg-gray-50 font-sans antialiased py-10 print:py-0">
 
     <div class="no-print mx-auto max-w-2xl px-4 mb-4 flex justify-end">
-        <button onclick="window.print()"
+        <button data-print
             class="inline-flex items-center gap-2 rounded-lg bg-[#12304f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0a2037] transition-colors">
             Print / Save as PDF
         </button>
@@ -38,7 +38,7 @@
         class="receipt-card mx-auto max-w-2xl bg-white border border-gray-200 rounded-2xl shadow-lg p-10 print:p-0 print:max-w-none print:rounded-none">
 
         <img src="{{ asset('images/logo.png') }}" alt="{{ config('app.name') }}" class="h-12 w-auto"
-            onerror="this.style.display='none'">
+            data-img-fallback="hide">
 
         <div class="mt-4 bg-[#1a9bd7] px-8 py-7 print:rounded-none">
             @php $summary = $order->receiptSummary($practice); @endphp

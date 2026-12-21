@@ -155,7 +155,7 @@ new class extends Component
                 continue;
             }
 
-            GeneratedDocument::firstOrCreate([
+            GeneratedDocument::firstOrCreateOnce([
                 'order_id' => $order->id,
                 'document_type' => $docType,
                 'osha_location_id' => null,
@@ -180,7 +180,7 @@ new class extends Component
                 $submission->intakeUploads
                     ->where('upload_type', $uploadType)
                     ->reject(fn (IntakeUpload $upload) => $upload->ai_extraction_status === AiExtractionStatus::NotApplicable)
-                    ->each(fn (IntakeUpload $upload) => GeneratedDocument::firstOrCreate([
+                    ->each(fn (IntakeUpload $upload) => GeneratedDocument::firstOrCreateOnce([
                         'order_id' => $order->id,
                         'document_type' => $docType,
                         'osha_location_id' => null,
@@ -192,7 +192,7 @@ new class extends Component
 
             if ($docType->isPerLocation()) {
                 foreach ($oshaLocations as $location) {
-                    GeneratedDocument::firstOrCreate([
+                    GeneratedDocument::firstOrCreateOnce([
                         'order_id' => $order->id,
                         'document_type' => $docType,
                         'osha_location_id' => $location->id,
@@ -201,7 +201,7 @@ new class extends Component
                 }
 
                 if ($oshaLocations->isEmpty()) {
-                    GeneratedDocument::firstOrCreate([
+                    GeneratedDocument::firstOrCreateOnce([
                         'order_id' => $order->id,
                         'document_type' => $docType,
                         'osha_location_id' => null,
@@ -209,7 +209,7 @@ new class extends Component
                     ], ['status' => DocumentStatus::Pending]);
                 }
             } else {
-                GeneratedDocument::firstOrCreate([
+                GeneratedDocument::firstOrCreateOnce([
                     'order_id' => $order->id,
                     'document_type' => $docType,
                     'osha_location_id' => null,
@@ -421,6 +421,23 @@ new class extends Component
         }
 
         $form = $this->teamForm;
+
+        try {
+            $this->validate(
+                collect($form)->keys()->mapWithKeys(fn (string $key) => ["teamForm.{$key}" => match (true) {
+                    str_ends_with($key, '_email') => 'nullable|email|max:150',
+                    $key === 'hotline_poster_count' => 'nullable|integer|min:0|max:999',
+                    in_array($key, ['locations', 'committee_members', 'board_members', 'other_entities'], true) => 'nullable|string|max:5000',
+                    in_array($key, ['uses_ehcp_hotline', 'committee_none'], true) => 'nullable',
+                    default => 'nullable|string|max:255',
+                }])->all(),
+                attributes: collect($form)->keys()->mapWithKeys(fn (string $key) => ["teamForm.{$key}" => str_replace('_', ' ', $key)])->all(),
+            );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->dispatch('toast', message: collect($e->errors())->flatten()->first(), type: 'error');
+
+            throw $e;
+        }
 
         $practice->update([
             'legal_practice_name' => trim($form['legal_practice_name']) ?: null,
@@ -667,7 +684,11 @@ new class extends Component
             ->firstOrFail();
 
         if ($upload->storage_path) {
-            Storage::disk('local')->delete($upload->storage_path);
+            // One stored file can serve several upload rows (a batch checkout, a package change):
+            // it is only removed with the last row that points at it.
+            if (! IntakeUpload::where('storage_path', $upload->storage_path)->whereKeyNot($upload->id)->exists()) {
+                Storage::disk('local')->delete($upload->storage_path);
+            }
         }
 
         // generated_documents.intake_upload_id is nullOnDelete (not cascade), so without this
@@ -1171,7 +1192,7 @@ new class extends Component
     <div data-tour="uploads" class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
         <h3 class="text-sm font-semibold text-navy mb-3">Uploaded Forms</h3>
         @forelse($submission->intakeUploads as $upload)
-            <div class="flex items-center justify-between gap-3 py-2.5 border-b border-empower-border last:border-b-0">
+            <div wire:key="upload-{{ $upload->id }}" class="flex items-center justify-between gap-3 py-2.5 border-b border-empower-border last:border-b-0">
                 <div>
                     <p class="text-sm font-semibold text-empower-text">{{ $upload->original_filename }}</p>
                     <p class="text-xs text-empower-muted">{{ $upload->upload_type->value }} &middot; {{ $upload->fileSizeForHumans() }} &middot;
@@ -1460,7 +1481,7 @@ new class extends Component
                         $aiSelected = ! $manualUploadOnly && $reviewable && $document->delivery_source === DocumentDeliverySource::AiGenerated;
                         $customSelected = $reviewable && $document->delivery_source === DocumentDeliverySource::Custom;
                     @endphp
-                    <div @class([
+                    <div wire:key="review-doc-{{ $document->id }}" @class([
                         'rounded-xl border border-empower-border p-4',
                         'md:col-span-2 md:w-[calc(50%-0.5rem)] md:justify-self-center' => $loop->last && $documentsForReview->count() % 2 === 1,
                     ])>

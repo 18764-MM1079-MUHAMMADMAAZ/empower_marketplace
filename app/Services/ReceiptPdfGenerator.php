@@ -19,7 +19,7 @@ class ReceiptPdfGenerator
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(false);
         $pdf->AddPage();
-        $pdf->writeHTML($html, true, false, true, false, '');
+        $pdf->writeHTML(PdfHtml::withoutRemoteResources($html), true, false, true, false, '');
 
         return (string) $pdf->Output('', 'S');
     }

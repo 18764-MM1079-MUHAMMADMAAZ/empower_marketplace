@@ -92,7 +92,7 @@ class IntakeReminderSendingTest extends TestCase
         $noOne->users()->update(['users.is_active' => false]);
         $this->assertSame(0, $sender->send($noOne));
 
-        Mail::assertNothingSent();
+        Mail::assertNothingOutgoing();
     }
 
     public function test_send_due_only_sends_to_accounts_that_are_due_and_in_the_category(): void
@@ -127,7 +127,7 @@ class IntakeReminderSendingTest extends TestCase
 
         config(['intake.reminders_enabled' => false]);
         $this->artisan('intake:send-reminders')->assertSuccessful();
-        Mail::assertNothingSent();
+        Mail::assertNothingOutgoing();
 
         config(['intake.reminders_enabled' => true]);
         $this->artisan('intake:send-reminders')->assertSuccessful();

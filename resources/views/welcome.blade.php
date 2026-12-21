@@ -284,7 +284,7 @@
                         class="inline-block whitespace-nowrap rounded-full bg-[#3a9bd5] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2b82b8] transition-colors">Take
                         the 3-question quiz</button>
                     <button type="button"
-                        onclick="window.dispatchEvent(new CustomEvent('open-contact', { detail: { topic: 'package' } }))"
+                        data-open-contact="package"
                         class="inline-block whitespace-nowrap rounded-full border border-[#9ed3e9] bg-white px-4 py-2 text-sm font-semibold text-[#2b82b8] hover:bg-[#eaf5fb] transition-colors">Contact
                         us</button>
                 </div>
@@ -536,7 +536,7 @@
                     </ul>
                     @endif
                     <button type="button"
-                        onclick="window.dispatchEvent(new CustomEvent('open-contact', { detail: { topic: 'quote' } }))"
+                        data-open-contact="quote"
                         class="block w-full rounded-full bg-[#1c3457] py-3 text-center text-sm font-semibold text-white hover:bg-[#162a46] transition-colors">Request
                         a Quote</button>
                 </div>
@@ -587,7 +587,7 @@
                     </div>
                     <div class="lg:text-right shrink-0">
                         <button type="button"
-                            onclick="window.dispatchEvent(new CustomEvent('open-contact', { detail: { topic: 'legal' } }))"
+                            data-open-contact="legal"
                             class="inline-block rounded-full bg-[#1c3457] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#162a46] transition-colors">Contact
                             us about this add-on</button>
                     </div>
@@ -840,7 +840,7 @@
                             class="inline-block rounded-full bg-[#3a9bd5] px-6 py-3 text-sm font-semibold text-white hover:bg-[#2b82b8] transition-colors shadow-lg">Explore
                             Packages</a>
                         <button type="button"
-                            onclick="window.dispatchEvent(new CustomEvent('open-contact', { detail: { topic: 'general' } }))"
+                            data-open-contact="general"
                             class="inline-block rounded-full border border-[#9ed3e9] bg-white px-6 py-3 text-sm font-semibold text-[#2b82b8] hover:bg-[#eaf5fb] transition-colors">Talk
                             to the team</button>
                     </div>
@@ -1052,7 +1052,7 @@
                 </p>
                 <div class="mt-8 flex flex-wrap justify-center gap-3">
                     <button type="button"
-                        onclick="window.dispatchEvent(new CustomEvent('open-contact', { detail: { topic: 'general' } }))"
+                        data-open-contact="general"
                         class="inline-block rounded-full bg-[#3a9bd5] px-8 py-3.5 text-sm font-semibold text-white hover:bg-[#2b82b8] transition-colors shadow-lg">Contact
                         Us</button>
                     <a href="#pricing"

@@ -12,6 +12,7 @@ use App\Models\IntakeSubmission;
 use App\Models\Order;
 use App\Models\PlanChangeRequest;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -45,6 +46,22 @@ class PackageChangeOrders
     }
 
     public function approve(PlanChangeRequest $request, User $admin): Order
+    {
+        // Two admins (or a double click) approving the same request must make one order, not two.
+        $lock = Cache::lock("plan-change-request:{$request->id}", 120);
+
+        if (! $lock->get()) {
+            throw ValidationException::withMessages(['pkg' => 'This request is being handled right now. Please refresh in a moment.']);
+        }
+
+        try {
+            return $this->approveLocked($request->refresh(), $admin);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function approveLocked(PlanChangeRequest $request, User $admin): Order
     {
         if (! $request->isPending()) {
             throw ValidationException::withMessages(['pkg' => 'This request has already been handled.']);

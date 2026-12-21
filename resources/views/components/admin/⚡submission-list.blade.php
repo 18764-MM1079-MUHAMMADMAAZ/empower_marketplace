@@ -61,8 +61,9 @@ new class extends Component
             ->when(! in_array($this->status, ['all', 'overdue'], true), fn ($q) => $q->where('status', $this->status))
             ->when($this->search !== '', function ($q) {
                 $search = $this->search;
-                $q->whereHas('order.user.practice', fn ($q) => $q->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('order.user', fn ($q) => $q->where('email', 'like', "%{$search}%"));
+                // Grouped, so the "or" stays inside the search and never switches the status filter off.
+                $q->where(fn ($q) => $q->whereHas('order.user.practice', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('order.user', fn ($q) => $q->where('email', 'like', "%{$search}%")));
             })
             ->latest('submitted_at')
             ->paginate(10);

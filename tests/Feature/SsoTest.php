@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\UserRole;
 use App\Mail\WelcomeCredentialsMail;
 use App\Models\Practice;
 use App\Models\SsoLoginToken;
@@ -180,5 +181,38 @@ class SsoTest extends TestCase
 
         $response->assertRedirect(route('login'));
         $this->assertGuest();
+    }
+
+    public function test_no_link_is_issued_for_an_admin_or_a_deactivated_user(): void
+    {
+        [, $rawKey] = $this->createPartner();
+        User::factory()->create(['email' => 'boss@empower.test', 'role' => UserRole::Admin]);
+        User::factory()->create(['email' => 'gone@practice.com', 'is_active' => false]);
+
+        foreach (['boss@empower.test', 'gone@practice.com'] as $email) {
+            $this->postJson('/api/sso/token', ['email' => $email], ['X-Sso-Api-Key' => $rawKey])->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('sso_login_tokens', 0);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'sso.token_refused']);
+    }
+
+    public function test_a_link_does_not_sign_in_an_admin_or_a_user_deactivated_after_it_was_issued(): void
+    {
+        [$partner] = $this->createPartner();
+
+        foreach ([['role' => UserRole::Admin], ['is_active' => false]] as $state) {
+            $user = User::factory()->create($state);
+            $raw = Str::random(64);
+            SsoLoginToken::create([
+                'user_id' => $user->id, 'sso_partner_id' => $partner->id, 'token_hash' => hash('sha256', $raw),
+                'expires_at' => now()->addSeconds(60), 'requested_ip' => '127.0.0.1',
+            ]);
+
+            $this->get(route('sso.consume', ['token' => $raw]))->assertRedirect(route('login'));
+            $this->assertGuest();
+            // The link is spent: it can't be tried again.
+            $this->assertNotNull(SsoLoginToken::where('user_id', $user->id)->value('consumed_at'));
+        }
     }
 }

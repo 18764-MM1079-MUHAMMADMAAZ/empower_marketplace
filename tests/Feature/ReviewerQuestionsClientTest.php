@@ -50,7 +50,7 @@ class ReviewerQuestionsClientTest extends TestCase
         Livewire::actingAs($user)
             ->test('portal')
             ->set('step', 4)
-            ->assertSeeInOrder(['First question?', 'My first answer.', 'Second question?', 'Send reply']);
+            ->assertSeeInOrder(['First question?', 'My first answer.', 'Second question?', 'Send', 'reply']);
     }
 
     public function test_client_can_reply_to_a_specific_question_and_admins_are_notified(): void

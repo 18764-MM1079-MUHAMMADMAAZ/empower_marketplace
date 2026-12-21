@@ -59,7 +59,7 @@ new class extends Component
     {
         $rows = $this->baseQuery()->get()->map(fn (ActivityLog $log) => [
             $log->created_at?->toDateTimeString(),
-            $log->user?->name ?? 'System',
+            $log->actorLabel(),
             $log->event_type,
             $log->description,
             $log->order_id,
@@ -109,7 +109,7 @@ new class extends Component
                 @forelse($this->logs as $log)
                     <tr class="hover:bg-page/60 transition-colors">
                         <td class="px-5 py-3.5 text-empower-muted text-xs whitespace-nowrap">{{ $log->created_at?->format('M j, Y g:ia') }}</td>
-                        <td class="px-5 py-3.5 text-empower-text">{{ $log->user?->name ?? 'System' }}</td>
+                        <td class="px-5 py-3.5 text-empower-text">{{ $log->actorLabel() }}</td>
                         <td class="px-5 py-3.5">
                             <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[0.65rem] font-extrabold uppercase tracking-wider bg-[#eef6fb] text-empower-muted">
                                 {{ $log->event_type }}

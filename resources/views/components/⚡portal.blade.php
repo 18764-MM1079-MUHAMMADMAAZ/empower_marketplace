@@ -47,19 +47,24 @@ use App\Services\CloverPayApiClient;
 use App\Services\EmpowerPaymentApiClient;
 use App\Services\FinanceOrderForms;
 use App\Services\IntakeReviewStarter;
+use App\Services\PaymentAlerts;
 use App\Services\TrialBillingService;
 use App\Support\UsStates;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -90,6 +95,8 @@ new class extends Component
 
     public string $discountCodeInput = '';
 
+    // Only applyDiscountCode() sets this, after checking the code belongs to this customer's domain.
+    #[Locked]
     public ?int $appliedDiscountCodeId = null;
 
     public string $billingCycle = 'annual';
@@ -317,11 +324,14 @@ new class extends Component
     #[Computed]
     public function batchOrders(): Collection
     {
-        if (empty($this->orderIds)) {
+        // orderIds lives in the browser between requests, so it is only ever a filter over the
+        // signed-in user's own orders: an id that isn't theirs (or any id from a guest) finds nothing.
+        if (empty($this->orderIds) || ! auth()->check()) {
             return collect();
         }
 
         return Order::with(['package', 'intakeSubmission.intakeUploads', 'intakeSubmission.reviewerQuestions'])
+            ->where('user_id', auth()->id())
             ->whereIn('id', $this->orderIds)
             ->get();
     }
@@ -668,6 +678,13 @@ new class extends Component
         return null;
     }
 
+    /** The question bank, read once per request: Step 3 lists it and counts it. */
+    #[Computed]
+    public function intakeSectionBank(): Collection
+    {
+        return IntakeSection::with('questions.policies')->orderBy('sort_order')->get();
+    }
+
     #[Computed]
     public function answerSummaryRows(): array
     {
@@ -706,7 +723,7 @@ new class extends Component
         $answersByQuestionId = $this->primarySubmission?->intakeAnswers()->get()->keyBy('intake_question_id')->all() ?? [];
         $removed = [];
 
-        foreach (IntakeSection::with('questions.policies')->orderBy('sort_order')->get() as $section) {
+        foreach ($this->intakeSectionBank as $section) {
             $eligibleQuestions = $section->questions->reject(function (IntakeQuestion $question) use ($practice, $selectedServices, &$removed) {
                 $reason = $this->questionRemovedReason($question, $practice, $selectedServices);
 
@@ -813,7 +830,7 @@ new class extends Component
         $policyDefault = 0;
         $open = 0;
 
-        foreach (IntakeSection::with('questions')->orderBy('sort_order')->get() as $section) {
+        foreach ($this->intakeSectionBank as $section) {
             $eligibleQuestions = $section->questions->reject(
                 fn (IntakeQuestion $q) => $this->questionRemovedReason($q, $practice, $selectedServices) !== null
             );
@@ -879,11 +896,14 @@ new class extends Component
     #[Computed]
     public function currentOrder(): ?Order
     {
-        if (! $this->dashboardOrderId) {
+        // Same rule as batchOrders: dashboardOrderId only ever picks among the user's own orders.
+        if (! $this->dashboardOrderId || ! auth()->check()) {
             return null;
         }
 
-        return Order::with(['package', 'intakeSubmission.intakeUploads'])->find($this->dashboardOrderId);
+        return Order::with(['package', 'intakeSubmission.intakeUploads'])
+            ->where('user_id', auth()->id())
+            ->find($this->dashboardOrderId);
     }
 
     #[Computed]
@@ -907,11 +927,11 @@ new class extends Component
     #[Computed]
     public function generatedDocuments(): Collection
     {
-        if (! $this->dashboardOrderId) {
+        if (! $this->currentOrder) {
             return collect();
         }
 
-        return GeneratedDocument::where('order_id', $this->dashboardOrderId)
+        return GeneratedDocument::where('order_id', $this->currentOrder->id)
             ->with('intakeUpload')
             ->orderBy('document_type')
             ->get();
@@ -1030,6 +1050,25 @@ new class extends Component
         return true;
     }
 
+    /**
+     * Checkout actions that reach the payment processor, send mail or test a code are limited per
+     * visitor address, so the page can't be used to try stolen cards or guess discount codes.
+     */
+    private function tooManyAttempts(string $what, int $max, string $errorField): bool
+    {
+        $key = "portal-{$what}:".request()->ip();
+
+        if (RateLimiter::tooManyAttempts($key, $max)) {
+            $this->addError($errorField, 'Too many attempts. Please wait a few minutes and try again.');
+
+            return true;
+        }
+
+        RateLimiter::hit($key, 600);
+
+        return false;
+    }
+
     private function refuseCardPaymentForPartner(): bool
     {
         if (! $this->isSsoClient()) {
@@ -1063,6 +1102,10 @@ new class extends Component
     public function signUpForUpdates(): void
     {
         $this->validate(['updatesEmail' => 'required|email:rfc,filter|max:255'], [], ['updatesEmail' => 'email']);
+
+        if ($this->tooManyAttempts('updates', 3, 'updatesEmail')) {
+            return;
+        }
 
         $lead = Lead::create([
             'name' => auth()->user()?->name ?: $this->updatesEmail,
@@ -1422,6 +1465,19 @@ new class extends Component
         $this->goToStep(2);
     }
 
+    /** The step is a public property, so a browser can try to set it directly: it is held to the
+     *  same rule as goToStep(). Steps set by the component itself do not pass through here. */
+    public function updatingStep(mixed $value): void
+    {
+        abort_unless(is_numeric($value) && $this->canReach((int) $value), 403);
+    }
+
+    /** Certified and waiting for review, or approved: the certification on record must not change. */
+    private function certificationIsOnRecord(): bool
+    {
+        return in_array($this->primarySubmission?->status, [IntakeSubmissionStatus::Submitted, IntakeSubmissionStatus::UnderReview, IntakeSubmissionStatus::Approved], true);
+    }
+
     /** The child wizard component finished the documents/basics/team/questions flow — advance
      *  to Step 3's certification screen. */
     #[On('intake-wizard-complete')]
@@ -1469,12 +1525,20 @@ new class extends Component
      *  once a later request syncs the deferred change, same as any other field on this step. */
     public function updatedCertifiedByName(string $value): void
     {
+        if ($this->certificationIsOnRecord()) {
+            return;
+        }
+
         $this->applyPartnerCertifier();
         $this->primarySubmission?->update(['certified_by_name' => $this->certifiedByName]);
     }
 
     public function updatedCertifiedByTitle(string $value): void
     {
+        if ($this->certificationIsOnRecord()) {
+            return;
+        }
+
         $this->applyPartnerCertifier();
         $this->primarySubmission?->update(['certified_by_title' => $this->certifiedByTitle]);
     }
@@ -1533,7 +1597,8 @@ new class extends Component
 
         $submission = $this->primarySubmission;
 
-        if (! $submission) {
+        // An approved intake is closed (see canReach()).
+        if (! $submission || $submission->status === IntakeSubmissionStatus::Approved) {
             return;
         }
 
@@ -1674,15 +1739,18 @@ new class extends Component
             return;
         }
 
+        if ($this->tooManyAttempts('discount', 10, 'discountCodeInput')) {
+            return;
+        }
+
         // Codes are managed per domain: only the customer's own domain's codes can be applied.
         $discountCode = DiscountCode::whereRaw('UPPER(code) = ?', [$code])
             ->where('source', DiscountCode::domainFor(auth()->user()))
             ->first();
 
         if (! $discountCode) {
-            $this->addError('discountCodeInput', DiscountCode::whereRaw('UPPER(code) = ?', [$code])->exists()
-                ? 'This discount code is not valid for your account.'
-                : 'This discount code is invalid.');
+            // One message whether the code is unknown or belongs to another partner: no hint that it exists.
+            $this->addError('discountCodeInput', 'This discount code is invalid.');
 
             return;
         }
@@ -2290,6 +2358,15 @@ new class extends Component
         $practice = $user->practice ?? Practice::create(['user_id' => $user->id, 'name' => '']);
         $practice->update(['billable_providers_count' => $providers]);
 
+        // Counted before the order exists, in one statement that only succeeds while a use is left,
+        // so two people enrolling at the same moment cannot both take the last use of a code.
+        if ($discountCode && ! $discountCode->claimUse()) {
+            $this->appliedDiscountCodeId = null;
+            $this->addError('discountCodeInput', 'This discount code is no longer valid. Please remove it and try again.');
+
+            return;
+        }
+
         $order = Order::create([
             'user_id' => $user->id,
             'external_practice_id' => $this->activeExternalPracticeId(),
@@ -2321,7 +2398,6 @@ new class extends Component
         );
 
         if ($discountCode) {
-            $discountCode->increment('used_count');
             $this->appliedDiscountCodeId = null;
             $this->discountCodeInput = '';
         }
@@ -2341,12 +2417,49 @@ new class extends Component
 
     public function pay(string $cardName = '', string $cardNumber = '', string $cardExpiry = '', string $cardCvc = '', bool $termsAccepted = false, ?array $cloverCard = null): void
     {
+        // One payment per visitor at a time: a double click never reaches the card twice.
+        $lock = Cache::lock('checkout:'.(auth()->id() ?? session()->getId()), 150);
+
+        if (! $lock->get()) {
+            $this->addError('payment', 'Your payment is already being processed. Please wait a moment.');
+
+            return;
+        }
+
+        // A code with a use limit is checked and counted by one checkout at a time, so two people
+        // paying at the same moment cannot both take its last use.
+        $limitedCode = $this->appliedDiscountCodeId ? DiscountCode::whereKey($this->appliedDiscountCodeId)->whereNotNull('max_uses')->value('id') : null;
+        $codeLock = $limitedCode ? Cache::lock('discount-use:'.$limitedCode, 150) : null;
+
+        if ($codeLock && ! $codeLock->get()) {
+            $lock->release();
+            $this->addError('payment', 'Another checkout is using this discount code right now. Please try again in a moment.');
+
+            return;
+        }
+
+        try {
+            $this->takePayment($cardName, $cardNumber, $cardExpiry, $cardCvc, $termsAccepted, $cloverCard);
+        } finally {
+            $codeLock?->release();
+            $lock->release();
+        }
+    }
+
+    private function takePayment(string $cardName, string $cardNumber, string $cardExpiry, string $cardCvc, bool $termsAccepted, ?array $cloverCard): void
+    {
         if ($this->refuseCardPaymentForPartner()) {
             return;
         }
 
         if ($this->refuseWhileGated() || $this->refuseSecondPackage()) {
             return;
+        }
+
+        // With Clover's own card fields the card is never typed into this page. If a request
+        // carries a card number or security code anyway, it is dropped here and goes no further.
+        if ($this->usesCloverCardFields) {
+            $cardNumber = $cardExpiry = $cardCvc = '';
         }
 
         $cardNumber = preg_replace('/\D/', '', $cardNumber ?? '');
@@ -2358,7 +2471,12 @@ new class extends Component
         // only happens via a bypass attempt (e.g. calling pay() directly, skipping the popup).
         $this->validateTermsAcceptance($termsAccepted);
 
-        $packages = Package::whereIn('id', array_filter([$this->selectedPackageId]))->get();
+        if ($this->tooManyAttempts('pay', 6, 'payment')) {
+            return;
+        }
+
+        // Only a package that is on sale: one switched off by an admin can't be bought by its id.
+        $packages = Package::whereIn('id', array_filter([$this->selectedPackageId]))->where('is_active', true)->get();
 
         if ($packages->isEmpty()) {
             $this->addError('selectedPackageId', 'Please select at least one package.');
@@ -2389,7 +2507,8 @@ new class extends Component
         if ($this->appliedDiscountCodeId) {
             $discountCode = DiscountCode::find($this->appliedDiscountCodeId);
 
-            if (! $discountCode || $discountCode->type !== DiscountType::Percentage || ! $discountCode->isCurrentlyValid()) {
+            if (! $discountCode || $discountCode->type !== DiscountType::Percentage || ! $discountCode->isCurrentlyValid()
+                || $discountCode->source !== DiscountCode::domainFor(auth()->user())) {
                 $this->appliedDiscountCodeId = null;
                 $this->addError('discountCodeInput', 'This discount code is no longer valid. Please remove it and try again.');
 
@@ -2443,6 +2562,27 @@ new class extends Component
             ]);
         }
 
+        // Sent, but the processor never answered: the card may have been charged, so the client is
+        // told not to try again and every admin is alerted to check it.
+        if ($chargeResult->outcomeUnknown) {
+            $who = auth()->user() ? auth()->user()->name.' ('.auth()->user()->email.')' : "{$this->accountName} ({$this->accountEmail})";
+
+            PaymentLog::record(
+                success: false,
+                amount: $chargeAmount,
+                user: auth()->user(),
+                guestEmail: auth()->guest() ? $this->accountEmail : null,
+                package: $packages->count() === 1 ? $packages->first() : null,
+                message: 'OUTCOME UNKNOWN: the charge was sent but the payment processor did not answer. Check it in Clover.',
+                billingAddress: $billingAddress,
+            );
+            PaymentAlerts::outcomeUnknown($chargeAmount, $who, "checkout, {$productName}");
+
+            $this->addError('payment', ChargeResult::UNKNOWN_MESSAGE);
+
+            return;
+        }
+
         if (! $chargeResult->success) {
             PaymentLog::record(
                 success: false,
@@ -2488,133 +2628,175 @@ new class extends Component
             ] : [];
         }
 
-        // Charge succeeded — only now do we create an account or any orders, so a decline never
-        // leaves behind an orphaned guest account.
-        $newAccount = false;
+        // The card has been charged. That fact is written down before anything else, so whatever
+        // happens next there is a record of the money; the account and order are then created
+        // together or not at all.
+        $chargeLog = PaymentLog::record(
+            success: true,
+            amount: $chargeAmount,
+            user: auth()->user(),
+            guestEmail: auth()->guest() ? $this->accountEmail : null,
+            package: $packages->first(),
+            transactionId: $chargeResult->transactionId,
+            message: 'Card charged; the order is being created.',
+            billingAddress: $billingAddress,
+        );
+        $wasGuest = auth()->guest();
+        $who = $wasGuest ? "{$this->accountName} ({$this->accountEmail})" : auth()->user()->name.' ('.auth()->user()->email.')';
 
-        if (auth()->guest()) {
-            $generatedPassword = Str::password(16);
+        DB::beginTransaction();
 
-            $user = User::create([
-                'name' => $this->accountName,
-                'email' => $this->accountEmail,
-                'password' => $generatedPassword,
-                'role' => UserRole::Client,
-                // Emailed in the welcome message, so it must be changed at first login (spec §4).
-                'must_change_password' => true,
-            ]);
+        try {
+            // Charge succeeded — only now do we create an account or any orders, so a decline never
+            // leaves behind an orphaned guest account.
+            $newAccount = false;
 
-            Practice::create([
-                'user_id' => $user->id,
-                'name' => '',
-            ]);
+            if (auth()->guest()) {
+                $generatedPassword = Str::password(16);
 
-            $this->sendWelcome($user, $generatedPassword, $packages);
-            $newAccount = true;
+                $user = User::create([
+                    'name' => $this->accountName,
+                    'email' => $this->accountEmail,
+                    'password' => $generatedPassword,
+                    'role' => UserRole::Client,
+                    // Emailed in the welcome message, so it must be changed at first login (spec §4).
+                    'must_change_password' => true,
+                ]);
 
-            Auth::login($user);
-            $this->newAccountEmail = $user->email;
+                Practice::create([
+                    'user_id' => $user->id,
+                    'name' => '',
+                ]);
 
-            // The layout's account menu (<livewire:header-account-menu />) lives outside this
-            // component and was rendered while the visitor was still a guest — nothing else
-            // prompts it to notice this mid-request login, so it'd otherwise keep showing "Login"
-            // until the next full page load.
-            $this->dispatch('user-logged-in');
-        }
+                $this->sendWelcome($user, $generatedPassword, $packages);
+                $newAccount = true;
 
-        // The provider count is confirmed here, at checkout, rather than later in the intake
-        // wizard — it drives the price charged above, so it needs to be on the Practice record
-        // before the wizard's own (now read-only) confirmation screen renders.
-        auth()->user()->practice?->update(['billable_providers_count' => $providers]);
+                Auth::login($user);
+                $this->newAccountEmail = $user->email;
 
-        $batchId = (string) Str::ulid();
-        $orderIds = [];
-        $placedOrders = [];
+                // The layout's account menu (<livewire:header-account-menu />) lives outside this
+                // component and was rendered while the visitor was still a guest — nothing else
+                // prompts it to notice this mid-request login, so it'd otherwise keep showing "Login"
+                // until the next full page load.
+                $this->dispatch('user-logged-in');
+            }
 
-        foreach ($packages as $package) {
-            $packagePrice = ($package->priceForCycle($cycle) ?? 0.0) * $providers;
-            $packageShare = $originalAmount > 0 ? $packagePrice / $originalAmount * $discountAmount : 0.0;
+            // The provider count is confirmed here, at checkout, rather than later in the intake
+            // wizard — it drives the price charged above, so it needs to be on the Practice record
+            // before the wizard's own (now read-only) confirmation screen renders.
+            auth()->user()->practice?->update(['billable_providers_count' => $providers]);
 
-            $order = Order::create([
-                'user_id' => auth()->id(),
-                'external_practice_id' => $this->activeExternalPracticeId(),
-                'external_practice_name' => $this->activeExternalPracticeName(),
-                'package_id' => $package->id,
-                'checkout_batch_id' => $batchId,
-                'status' => OrderStatus::Paid,
-                'payment_status' => PaymentStatus::Paid,
-                'payment_reference' => $chargeResult->transactionId,
-                'billing_address' => $billingAddress,
-                'billing_cycle' => $cycle,
-                'amount_paid' => $packagePrice - $packageShare,
-                'original_price' => $packagePrice,
-                'discount_amount' => $packageShare,
-                'discount_code_id' => $discountCode?->id,
-                'discount_code' => $discountCode?->code,
-                'discount_percentage' => $discountCode?->percentage,
-                'paid_at' => now(),
-                'terms_accepted_at' => now(),
-                'terms_accepted_ip' => request()->ip(),
-                'next_bill_date' => $cycle === BillingCycle::Monthly ? now()->addMonth() : now()->addYear(),
-                ...$savedCardFields,
-            ]);
+            $batchId = (string) Str::ulid();
+            $orderIds = [];
+            $placedOrders = [];
 
-            ActivityLog::record(
-                'order.paid',
-                "Payment received for {$package->name} (\${$order->amount_paid}).",
-                user: auth()->user(),
-                order: $order,
-            );
+            foreach ($packages as $package) {
+                $packagePrice = ($package->priceForCycle($cycle) ?? 0.0) * $providers;
+                $packageShare = $originalAmount > 0 ? $packagePrice / $originalAmount * $discountAmount : 0.0;
 
-            ActivityLog::record(
-                'order.terms_accepted',
-                "Accepted the Terms & Conditions and the CareCloud MSA for {$package->name}.",
-                user: auth()->user(),
-                order: $order,
-            );
+                $order = Order::create([
+                    'user_id' => auth()->id(),
+                    'external_practice_id' => $this->activeExternalPracticeId(),
+                    'external_practice_name' => $this->activeExternalPracticeName(),
+                    'package_id' => $package->id,
+                    'checkout_batch_id' => $batchId,
+                    'status' => OrderStatus::Paid,
+                    'payment_status' => PaymentStatus::Paid,
+                    'payment_reference' => $chargeResult->transactionId,
+                    'billing_address' => $billingAddress,
+                    'billing_cycle' => $cycle,
+                    'amount_paid' => $packagePrice - $packageShare,
+                    'original_price' => $packagePrice,
+                    'discount_amount' => $packageShare,
+                    'discount_code_id' => $discountCode?->id,
+                    'discount_code' => $discountCode?->code,
+                    'discount_percentage' => $discountCode?->percentage,
+                    'paid_at' => now(),
+                    'terms_accepted_at' => now(),
+                    'terms_accepted_ip' => request()->ip(),
+                    'next_bill_date' => $cycle === BillingCycle::Monthly ? now()->addMonth() : now()->addYear(),
+                    ...$savedCardFields,
+                ]);
 
-            PaymentLog::record(
-                success: true,
-                amount: (float) $order->amount_paid,
-                user: auth()->user(),
-                package: $package,
-                order: $order,
-                transactionId: $chargeResult->transactionId,
-                billingAddress: $billingAddress,
-            );
+                ActivityLog::record(
+                    'order.paid',
+                    "Payment received for {$package->name} (\${$order->amount_paid}).",
+                    user: auth()->user(),
+                    order: $order,
+                );
 
-            $admins = User::where('role', UserRole::Admin)->get();
+                ActivityLog::record(
+                    'order.terms_accepted',
+                    "Accepted the Terms & Conditions and the CareCloud MSA for {$package->name}.",
+                    user: auth()->user(),
+                    order: $order,
+                );
 
-            $admins->filter(fn (User $admin) => $admin->wantsEmail(AdminEmail::Payments))->each(function (User $admin) use ($order) {
+                // The first order takes over the row written the moment the card was charged.
+                if ($orderIds === []) {
+                    $chargeLog->update(['user_id' => auth()->id(), 'guest_email' => null, 'package_id' => $package->id, 'order_id' => $order->id, 'amount' => (float) $order->amount_paid, 'message' => null]);
+                } else {
+                    PaymentLog::record(
+                        success: true,
+                        amount: (float) $order->amount_paid,
+                        user: auth()->user(),
+                        package: $package,
+                        order: $order,
+                        transactionId: $chargeResult->transactionId,
+                        billingAddress: $billingAddress,
+                    );
+                }
+
+                $admins = User::where('role', UserRole::Admin)->get();
+
+                $admins->filter(fn (User $admin) => $admin->wantsEmail(AdminEmail::Payments))->each(function (User $admin) use ($order) {
+                    try {
+                        Mail::to($admin->email)->queue(new AdminPaymentReceivedMail($order));
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
+                });
+
                 try {
-                    Mail::to($admin->email)->queue(new AdminPaymentReceivedMail($order));
+                    Notification::send($admins, new PaymentReceivedNotification($order));
                 } catch (\Throwable $e) {
                     report($e);
                 }
-            });
 
-            try {
-                Notification::send($admins, new PaymentReceivedNotification($order));
-            } catch (\Throwable $e) {
-                report($e);
+                try {
+                    Mail::to($order->user->email)->queue(new ClientPaymentReceiptMail($order));
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+
+                app(FinanceOrderForms::class)->sendNewOrder($order);
+
+                $orderIds[] = $order->id;
+                $placedOrders[] = $order->setRelation('package', $package);
             }
 
-            try {
-                Mail::to($order->user->email)->queue(new ClientPaymentReceiptMail($order));
-            } catch (\Throwable $e) {
-                report($e);
+            $this->announceLms($placedOrders, newAccount: $newAccount);
+            $this->dispatch('lms-access-changed');
+
+            $discountCode?->increment('used_count');
+
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            report($e);
+
+            if ($wasGuest && auth()->check()) {
+                Auth::logout();
+                $this->newAccountEmail = null;
             }
 
-            app(FinanceOrderForms::class)->sendNewOrder($order);
+            $chargeLog->update(['message' => 'CHARGED, ORDER NOT CREATED. Create the order by hand or refund this charge.']);
+            PaymentAlerts::chargedWithoutOrder($chargeAmount, $who, "checkout, {$productName}", $chargeResult->transactionId, $e);
 
-            $orderIds[] = $order->id;
-            $placedOrders[] = $order->setRelation('package', $package);
+            $this->addError('payment', 'Your card was charged, but we could not finish setting up your order. Please don\'t pay again: our team has been told and will contact you shortly.');
+
+            return;
         }
-
-        $this->announceLms($placedOrders, newAccount: $newAccount);
-        $this->dispatch('lms-access-changed');
-
-        $discountCode?->increment('used_count');
         $this->appliedDiscountCodeId = null;
 
         $this->orderIds = $orderIds;
@@ -2650,11 +2832,21 @@ new class extends Component
             return;
         }
 
+        // With Clover's own card fields the card is never typed into this page. If a request
+        // carries a card number or security code anyway, it is dropped here and goes no further.
+        if ($this->usesCloverCardFields) {
+            $cardNumber = $cardExpiry = $cardCvc = '';
+        }
+
         $cardNumber = preg_replace('/\D/', '', $cardNumber ?? '');
 
         $this->validateBillingAndCardFields($cardName, $cardNumber, $cardExpiry, $cardCvc, $cloverCard);
 
         $this->validateTermsAcceptance($termsAccepted);
+
+        if ($this->tooManyAttempts('pay', 6, 'payment')) {
+            return;
+        }
 
         $package = $this->selectedPackageId ? Package::find($this->selectedPackageId) : null;
 
@@ -2675,7 +2867,8 @@ new class extends Component
 
         $discountCode = $this->appliedDiscountCodeId ? DiscountCode::find($this->appliedDiscountCodeId) : null;
 
-        if (! $discountCode || $discountCode->type !== DiscountType::FreeTrial || ! $discountCode->isCurrentlyValid()) {
+        if (! $discountCode || $discountCode->type !== DiscountType::FreeTrial || ! $discountCode->isCurrentlyValid()
+            || $discountCode->source !== DiscountCode::domainFor(auth()->user())) {
             $this->appliedDiscountCodeId = null;
             $this->addError('discountCodeInput', 'This discount code is no longer valid. Please remove it and try again.');
 
@@ -2769,6 +2962,14 @@ new class extends Component
 
         $perProviderPrice = $package->priceForCycle($cycle) ?? 0.0;
 
+        // Counted before the order exists, in one statement that only succeeds while a use is left.
+        if (! $discountCode->claimUse()) {
+            $this->appliedDiscountCodeId = null;
+            $this->addError('discountCodeInput', 'This discount code is no longer valid. Please remove it and try again.');
+
+            return;
+        }
+
         $order = Order::create([
             'user_id' => auth()->id(),
             'external_practice_id' => $this->activeExternalPracticeId(),
@@ -2825,7 +3026,6 @@ new class extends Component
         $this->announceLms([$order->setRelation('package', $package)], newAccount: $newAccount);
         $this->dispatch('lms-access-changed');
 
-        $discountCode->increment('used_count');
         $this->appliedDiscountCodeId = null;
 
         $this->orderIds = [$order->id];
@@ -2883,6 +3083,10 @@ new class extends Component
     {
         $order = Order::where('user_id', auth()->id())->findOrFail($orderId);
 
+        if ($this->tooManyAttempts('card', 6, 'payment')) {
+            return false;
+        }
+
         // CloverPayAPI: the new card is saved at Clover (a new customer), and renewals charge it.
         // Also moves a subscription saved with the older API over to Clover.
         if ($this->usesCloverCardFields) {
@@ -2916,6 +3120,12 @@ new class extends Component
             unset($this->userOrders, $this->batchOrders, $this->currentOrder);
 
             return true;
+        }
+
+        // With Clover's own card fields the card is never typed into this page. If a request
+        // carries a card number or security code anyway, it is dropped here and goes no further.
+        if ($this->usesCloverCardFields) {
+            $cardNumber = $cardExpiry = $cardCvc = '';
         }
 
         $cardNumber = preg_replace('/\D/', '', $cardNumber ?? '');
@@ -3041,6 +3251,15 @@ new class extends Component
             return;
         }
 
+        // The Submit button only shows on a paid order whose intake is still to be certified; a
+        // direct call is held to the same rule.
+        if ($this->batchOrders->contains(fn ($o) => ! $o->isPaid())
+            || in_array($this->primarySubmission?->status, [IntakeSubmissionStatus::Submitted, IntakeSubmissionStatus::UnderReview, IntakeSubmissionStatus::Approved], true)) {
+            $this->addError('intake', 'This intake can\'t be submitted right now.');
+
+            return;
+        }
+
         if ($this->missingRequiredDocuments) {
             $this->addError('documents', 'Please upload at least one existing document before submitting – your package reviews and updates the documents you already have.');
 
@@ -3083,17 +3302,20 @@ new class extends Component
 
         $certifiedAt = now();
 
-        $primarySubmission->update([
-            'status' => IntakeSubmissionStatus::Submitted,
-            'reviewer_notes' => null,
-            'submitted_at' => $certifiedAt,
-            'certified_by_name' => $this->certifiedByName,
-            'certified_by_title' => $this->certifiedByTitle,
-            'certified_signature' => $this->certifiedSignature,
-            'certified_at' => $certifiedAt,
-        ]);
+        // The intake and its order change state together, or not at all.
+        DB::transaction(function () use ($primarySubmission, $primaryOrder, $certifiedAt) {
+            $primarySubmission->update([
+                'status' => IntakeSubmissionStatus::Submitted,
+                'reviewer_notes' => null,
+                'submitted_at' => $certifiedAt,
+                'certified_by_name' => $this->certifiedByName,
+                'certified_by_title' => $this->certifiedByTitle,
+                'certified_signature' => $this->certifiedSignature,
+                'certified_at' => $certifiedAt,
+            ]);
 
-        Order::where('id', $primaryOrder->id)->update(['status' => OrderStatus::IntakeSubmitted]);
+            Order::where('id', $primaryOrder->id)->update(['status' => OrderStatus::IntakeSubmitted]);
+        });
 
         ActivityLog::record(
             'submission.submitted',
@@ -3224,11 +3446,20 @@ new class extends Component
     {
         $submission = $this->batchOrders->firstWhere('id', $orderId)?->intakeSubmission;
 
-        $submission?->update(['status' => IntakeSubmissionStatus::Draft]);
+        // Only a submission the reviewer sent back can be reopened this way.
+        if ($submission?->status !== IntakeSubmissionStatus::Rejected) {
+            return;
+        }
+
+        $submission->update(['status' => IntakeSubmissionStatus::Draft]);
 
         unset($this->completedMilestone, $this->batchOrders, $this->primarySubmission);
         $this->goToStep(2);
     }
+
+    /** What the waiting screen showed at the last check: statuses, reviewer notes and questions. */
+    #[Locked]
+    public string $waitingSignature = '';
 
     public function checkApproval(): void
     {
@@ -3239,7 +3470,37 @@ new class extends Component
             unset($this->completedMilestone, $this->batchOrders);
             $this->step = 5;
             $this->welcomeApprovedClient();
+
+            return;
         }
+
+        // Sent back for resubmission while the client waits: the intake is a draft again, so the
+        // page goes where a reload would put it (Step 3 to certify again, or Step 2 if the wizard
+        // is not finished) and no longer says "In review".
+        if ($this->step === 4 && $orders->contains(fn ($o) => $o->intakeSubmission?->status === IntakeSubmissionStatus::Draft)) {
+            $this->step = $orders->contains(fn ($o) => $o->intakeSubmission?->status === IntakeSubmissionStatus::Draft && $o->intakeSubmission->wizard_screen !== 'done') ? 2 : 3;
+            unset($this->completedMilestone, $this->batchOrders, $this->primarySubmission);
+
+            return;
+        }
+
+        // This runs every 5 seconds for as long as a client waits. The page is only drawn again
+        // when something it shows has changed; otherwise the check costs two small queries.
+        $submissions = $orders->map(fn ($o) => $o->intakeSubmission)->filter();
+        $questions = \App\Models\ReviewerQuestion::whereIn('intake_submission_id', $submissions->modelKeys())
+            ->selectRaw('count(*) as total, max(updated_at) as latest')->first();
+
+        $signature = sha1($submissions->map(fn ($s) => $s->id.'|'.$s->status->value.'|'.$s->updated_at)->implode(',')
+            .'#'.$orders->map(fn ($o) => $o->id.'|'.$o->updated_at)->implode(',')
+            .'#'.($questions->total ?? 0).'|'.($questions->latest ?? ''));
+
+        if ($signature === $this->waitingSignature) {
+            $this->skipRender();
+
+            return;
+        }
+
+        $this->waitingSignature = $signature;
     }
 
     /** Clears the one-shot post-submit loading animation once its client-side timer finishes. */
@@ -3591,6 +3852,7 @@ $progressPct = match (true) {
                     Back</button>
             </aside>
         </div>
+
         @if($this->partnerTermsPending)
         {{-- The checkout's Terms & Conditions popup, for a partner client. Opening the link is required
         before the box can be ticked: it goes through route('carecloud.msa'), which records it in the

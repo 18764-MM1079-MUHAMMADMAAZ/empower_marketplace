@@ -28,6 +28,7 @@ Thumbs.db
 /changes
 /tmp_tpl_check
 *.md
+/.claude
 /moodle-plugin
 /my-account-plan.md
 /lms-enrollment-plan.md
@@ -38,3 +39,6 @@ Thumbs.db
 /tools/shots
 
 Test_Report.docx
+
+# Audit report (contains security findings; never commit)
+/mythos-audit-report.html

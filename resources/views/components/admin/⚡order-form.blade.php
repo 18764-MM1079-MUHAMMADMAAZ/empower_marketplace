@@ -93,6 +93,15 @@ new class extends Component
     public function delete(): void
     {
         $order = Order::findOrFail($this->orderId);
+
+        if ($order->holdsComplianceRecords()) {
+            $message = "Order #{$order->id} ".str_replace('Deactivate the user instead.', 'Cancel it instead.', Order::KEEP_MESSAGE);
+            $this->addError('delete', $message);
+            $this->dispatch('toast', message: $message, type: 'error');
+
+            return;
+        }
+
         $order->deleteCascadingFiles();
         $order->delete();
 

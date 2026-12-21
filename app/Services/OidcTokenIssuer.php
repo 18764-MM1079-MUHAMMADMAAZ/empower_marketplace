@@ -130,6 +130,33 @@ class OidcTokenIssuer
         return file_get_contents($path);
     }
 
+    /**
+     * The claims of an ID token this application signed, or null. Expiry is not checked: the LMS
+     * sends the token back at sign-out, often long after it expired, only to show who is leaving.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function verifiedClaims(string $jwt): ?array
+    {
+        $segments = explode('.', $jwt);
+
+        if (count($segments) !== 3) {
+            return null;
+        }
+
+        $decode = fn (string $value): string => (string) base64_decode(strtr($value, '-_', '+/'), true);
+        $header = json_decode($decode($segments[0]), true);
+
+        if (($header['alg'] ?? null) !== 'RS256') {
+            return null;
+        }
+
+        $valid = openssl_verify($segments[0].'.'.$segments[1], $decode($segments[2]), $this->publicKeyPem(), OPENSSL_ALGO_SHA256);
+        $claims = json_decode($decode($segments[1]), true);
+
+        return $valid === 1 && is_array($claims) ? $claims : null;
+    }
+
     private function base64Url(string $value): string
     {
         return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');

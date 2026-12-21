@@ -222,7 +222,7 @@ new class extends Component
                 <tbody>
                 @foreach ($plans as $name => [$colour, $desc])
                     @php $l = $A->where('plan', $name); $s = $stats($l); @endphp
-                    <tr class="row" onclick="location.href='{{ $accountsUrl(['plan' => $name]) }}'">
+                    <tr class="row" data-href="{{ $accountsUrl(['plan' => $name]) }}">
                         <td><div class="cell2"><b style="display:flex;align-items:center;gap:8px"><i class="pdot" style="background:{{ $colour }}"></i>{{ $name }}</b><small>{{ $desc }}</small></div></td>
                         <td class="num">{{ $s['acc'] }}</td>
                         <td><div class="mp"><div class="tr"><i class="ab" style="width:{{ $pc($s['acc'], $A->count()) }}%;background:{{ $colour }}"></i></div><span>{{ $pc($s['acc'], $A->count()) }}%</span></div></td>
@@ -348,7 +348,7 @@ new class extends Component
                             $st = $r['state']; $ad = $r['admin']; $e = $r['lastEmail']; $acc = $r['account'];
                             $custom = $acc->reminder_window_days !== null || $acc->reminder_every_days !== null || $acc->reminder_after_every_days !== null;
                         @endphp
-                        <tr class="row" onclick="location.href='{{ $accountUrl($r) }}'" tabindex="0">
+                        <tr class="row" data-href="{{ $accountUrl($r) }}" data-href-enter tabindex="0">
                             <td class="w180"><div class="cell2"><b>{{ $acc->displayName() }}</b><small>{{ $acc->domainLabel() }}, {{ $plural($r['providers'], 'provider') }}</small></div></td>
                             <td class="hm">@if ($r['plan'])<span class="bdg b-pri" title="{{ $r['plan'] }}"><i class="pdot" style="background:{{ $plans[$r['plan']][0] ?? 'var(--pri)' }};width:8px;height:8px"></i>{{ $r['plan'] }}</span>@else<span class="m">No plan yet</span>@endif</td>
                             <td><span class="pst"><span class="bdg {{ $bc }}">{{ $bl }}</span>@if ($bx)<span class="stepx">{{ $bx }}</span>@endif</span></td>
@@ -367,7 +367,7 @@ new class extends Component
                                 @endif
                             </td>
                             <td class="num hs">{{ $r['sent'] }}</td>
-                            <td class="num">@if ($st->category !== null && $st->canRemind)<button type="button" class="btn sm" onclick="event.stopPropagation()" wire:click="remind({{ $acc->id }})" wire:confirm="Send the reminder to {{ $acc->displayName() }} now?"><x-au.icon name="send" />Remind</button>@else<span class="m">{{ $st->category === null ? 'No reminders' : 'Paused' }}</span>@endif</td>
+                            <td class="num">@if ($st->category !== null && $st->canRemind)<button type="button" class="btn sm" data-row-stop wire:click="remind({{ $acc->id }})" wire:confirm="Send the reminder to {{ $acc->displayName() }} now?"><x-au.icon name="send" />Remind</button>@else<span class="m">{{ $st->category === null ? 'No reminders' : 'Paused' }}</span>@endif</td>
                         </tr>
                     @endforeach
                     </tbody>

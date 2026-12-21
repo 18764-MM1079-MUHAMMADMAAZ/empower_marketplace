@@ -291,14 +291,15 @@ class LmsOnboarding
 
     /**
      * Runs the LMS setup now, so "Go to LMS" can open the dashboard straight after. If the LMS
-     * is unreachable it is queued to retry (60s, then 5 min) and the screen says so.
+     * is unreachable or slow it is queued to retry (60s, then 5 min) and the screen says so.
      */
     public function setUp(LmsMembership $membership): bool
     {
         try {
             // Run directly, not dispatchSync: a first failure here is retried from the queue, so
             // admins only hear about it (failed()) once every retry is used up.
-            (new JoinLmsPractice($membership))->handle(app(MoodleClient::class));
+            // At most 25 seconds here: a slow LMS must not hold the page past the web server's limit.
+            (new JoinLmsPractice($membership))->handle(app(MoodleClient::class)->within(25));
 
             return $membership->fresh()->joined_at !== null;
         } catch (\Throwable $e) {

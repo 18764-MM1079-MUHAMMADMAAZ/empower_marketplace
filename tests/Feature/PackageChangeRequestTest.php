@@ -85,8 +85,8 @@ class PackageChangeRequestTest extends TestCase
 
         $page->call('openPackage')->set('pkgTo', (string) $pro->id)->set('reason', 'Cost')->call('requestPackage')->assertHasNoErrors();
 
-        Mail::assertSent(PackageChangeRequestMail::class, fn ($m) => $m->hasTo($admin->email));
-        Mail::assertNotSent(PackageChangeRequestMail::class, fn ($m) => $m->hasTo($off->email));
+        Mail::assertQueued(PackageChangeRequestMail::class, fn ($m) => $m->hasTo($admin->email));
+        Mail::assertNotQueued(PackageChangeRequestMail::class, fn ($m) => $m->hasTo($off->email));
 
         $html = (new PackageChangeRequestMail(PlanChangeRequest::firstOrFail()))->render();
         $this->assertStringContainsString('Professional Compliance', $html);

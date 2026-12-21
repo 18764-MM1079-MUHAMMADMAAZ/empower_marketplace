@@ -19,6 +19,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Durable store
+    |--------------------------------------------------------------------------
+    |
+    | Sign-in and payment attempt limits, the LMS single sign-on tokens and the
+    | scheduler's overlap locks must survive a deploy. `php artisan cache:clear`
+    | (and `optimize:clear`) empty the default store only, so these three are
+    | kept in this store, in the database, whatever CACHE_STORE is set to.
+    |
+    */
+
+    'durable' => env('CACHE_DURABLE_STORE', 'database'),
+
+    'limiter' => env('CACHE_DURABLE_STORE', 'database'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Stores
     |--------------------------------------------------------------------------
     |

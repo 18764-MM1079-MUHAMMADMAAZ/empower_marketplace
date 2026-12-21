@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 /**
  * Wraps MTBC's Empower Payment API (a separate, newer API from the plain one-shot Clover_Api
@@ -104,7 +105,12 @@ class EmpowerPaymentApiClient
             return new ChargeResult(success: false, declineMessage: 'Payment processing is not configured.');
         }
 
-        $this->throttle();
+        try {
+            $this->throttle();
+        } catch (EmpowerPaymentApiException $e) {
+            // Nothing was sent, so this is a plain "try again", never an unknown outcome.
+            return new ChargeResult(success: false, declineMessage: $e->getMessage());
+        }
 
         $body = [
             'username' => config('services.empower_payment_api.charge_username'),
@@ -113,19 +119,27 @@ class EmpowerPaymentApiClient
             ...$params,
         ];
 
+        // True only while the charge itself is on the wire (not while fetching the service token).
+        $posted = false;
+
         try {
-            $response = Http::asJson()->timeout(30)->withToken($this->accessToken())->post("{$baseUrl}/api/payment/Create_Charge", $body);
+            $token = $this->accessToken();
+            $posted = true;
+            $response = Http::asJson()->timeout(30)->withToken($token)->post("{$baseUrl}/api/payment/Create_Charge", $body);
 
             if ($response->status() === 401) {
                 // The cached token may have expired early or been rejected — clear and retry once,
                 // same as postAuthenticated().
                 Cache::forget(self::TOKEN_CACHE_KEY);
-                $response = Http::asJson()->timeout(30)->withToken($this->accessToken())->post("{$baseUrl}/api/payment/Create_Charge", $body);
+                $posted = false;
+                $token = $this->accessToken();
+                $posted = true;
+                $response = Http::asJson()->timeout(30)->withToken($token)->post("{$baseUrl}/api/payment/Create_Charge", $body);
             }
         } catch (\Throwable $e) {
-            Log::error('Empower Payment API charge request failed to send', ['error' => $e->getMessage()]);
+            Log::error('Empower Payment API charge request failed to send', ['error' => $e->getMessage(), 'posted' => $posted]);
 
-            return new ChargeResult(success: false, declineMessage: 'Could not reach the payment processor. Please try again.');
+            return ChargeResult::fromSendFailure($e, $posted);
         }
 
         $json = $response->json();
@@ -135,7 +149,7 @@ class EmpowerPaymentApiClient
             // never contains card/cvv, only transaction metadata, so this is safe to log in full.
             Log::info('Empower Payment API charge succeeded', [
                 'http_status' => $response->status(),
-                'body' => $json,
+                'transaction_id' => $json['data']['id'] ?? null,
             ]);
 
             return new ChargeResult(success: true, transactionId: $json['data']['id'] ?? null);
@@ -143,10 +157,12 @@ class EmpowerPaymentApiClient
 
         Log::warning('Empower Payment API charge declined or failed', [
             'http_status' => $response->status(),
-            'body' => $json ?? $response->body(),
+            // The processor's message only: a full reply can carry card or customer details.
+            'message' => Str::limit((string) $this->extractErrorMessage($json), 300),
         ]);
 
-        return new ChargeResult(success: false, declineMessage: $this->extractErrorMessage($json));
+        return ChargeResult::unknownForStatus($response->status())
+            ?? new ChargeResult(success: false, declineMessage: $this->extractErrorMessage($json));
     }
 
     /** @param  array<string, mixed>  $body
@@ -225,7 +241,15 @@ class EmpowerPaymentApiClient
     private function throttle(): void
     {
         if (RateLimiter::tooManyAttempts(self::RATE_LIMIT_KEY, self::RATE_LIMIT_MAX_ATTEMPTS)) {
-            sleep(RateLimiter::availableIn(self::RATE_LIMIT_KEY));
+            $wait = RateLimiter::availableIn(self::RATE_LIMIT_KEY);
+
+            // A scheduled run can wait its turn; a person at checkout is told to try again instead
+            // of the page hanging for up to a minute.
+            if ($wait > 5 && ! app()->runningInConsole()) {
+                throw new EmpowerPaymentApiException('The payment service is busy. Please try again in a minute.');
+            }
+
+            sleep($wait);
         }
 
         RateLimiter::hit(self::RATE_LIMIT_KEY, self::RATE_LIMIT_DECAY_SECONDS);

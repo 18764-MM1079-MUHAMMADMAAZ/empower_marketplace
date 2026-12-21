@@ -31,7 +31,8 @@ class LaunchGateTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test('admin.launch-gate')
-            ->assertSeeInOrder(['Open', 'Open since', 'type="datetime-local"', 'Save date', 'Open now']);
+            // The two button labels wrap onto a second line in the page, so each word is matched on its own.
+            ->assertSeeInOrder(['type="datetime-local"', 'Open since', 'wire:click="save"', 'Save', 'date', 'wire:click="openNow"', 'Open', 'now']);
     }
 
     public function test_admin_can_save_a_launch_date_that_closes_purchases(): void
@@ -88,7 +89,7 @@ class LaunchGateTest extends TestCase
             ->call('signUpForUpdates')
             ->assertHasNoErrors();
 
-        Mail::assertSent(PreLaunchSignupMail::class, function (PreLaunchSignupMail $mail) {
+        Mail::assertQueued(PreLaunchSignupMail::class, function (PreLaunchSignupMail $mail) {
             return $mail->hasTo('interested@practice.com')
                 && $mail->packageName === 'Essential Compliance'
                 && str_contains($mail->render(), 'November 11, 2026');

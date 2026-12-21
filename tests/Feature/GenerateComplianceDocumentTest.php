@@ -181,7 +181,7 @@ class GenerateComplianceDocumentTest extends TestCase
         $this->assertEquals($admin->id, $document->reviewed_by);
         $this->assertTrue($document->isReady());
 
-        Mail::assertSent(ClientDocumentsApprovedMail::class, fn ($mail) => $mail->order->id === $order->id
+        Mail::assertQueued(ClientDocumentsApprovedMail::class, fn ($mail) => $mail->order->id === $order->id
             && $mail->documents->contains('id', $document->id));
     }
 

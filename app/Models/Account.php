@@ -75,7 +75,11 @@ class Account extends Model
             $query->where(fn (Builder $q) => $q->whereIn('user_id', $userIds)->whereNull('external_practice_id'));
 
             if ($this->isPartner() && filled($this->external_practice_id)) {
-                $query->orWhere('external_practice_id', $this->external_practice_id);
+                // The same id can exist at both partners, so the order must also come from this
+                // account's partner: its buyer's practice carries the partner name.
+                $query->orWhere(fn (Builder $q) => $q
+                    ->where('external_practice_id', $this->external_practice_id)
+                    ->whereHas('user.practice', fn (Builder $practice) => $practice->where('source_system', $this->source)));
             } else {
                 $query->orWhereIn('user_id', $userIds);
             }

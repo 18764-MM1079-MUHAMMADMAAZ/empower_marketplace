@@ -49,7 +49,7 @@ $containerClass = match (true) {
                     <a href="{{ route('home') }}" class="flex items-center gap-2.5">
                         <span class="inline-flex items-center rounded-lg bg-white px-2.5 py-1.5">
                             <img src="{{ asset('images/logo.webp') }}" alt="Empower" class="h-[28px] sm:h-[45px] w-auto"
-                                onerror="this.parentElement.innerHTML='<span class=\'font-bold text-navy text-sm\'>EMPOWER</span>'">
+                                data-img-fallback="text" data-fallback-class="font-bold text-navy text-sm" data-fallback-text="EMPOWER">
                         </span>
                         <span
                             class="hidden md:block text-[0.6rem] font-extrabold tracking-widest uppercase text-empower-muted">Marketplace</span>
@@ -61,7 +61,7 @@ $containerClass = match (true) {
                     <livewire:header-lms-button />
                     @endif
                     @if($isAdmin)
-                    <button type="button" data-tour-button onclick="window.startAdminTour?.()" aria-label="Take a tour of this page"
+                    <button type="button" data-tour-button data-start-tour aria-label="Take a tour of this page"
                         class="tour-attention inline-flex h-9 w-9 md:h-auto md:w-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-empower-border bg-white md:px-3 md:py-1.5 text-xs font-bold text-navy hover:bg-page transition-colors">
                         <svg class="tour-bolt h-3.5 w-3.5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                         <span class="hidden md:inline">Take a tour</span>

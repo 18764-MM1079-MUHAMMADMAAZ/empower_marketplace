@@ -3,6 +3,7 @@
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Livewire\Component;
 
@@ -39,9 +40,21 @@ new class extends Component
     {
         $this->validate();
 
+        $key = 'reset-password:'.sha1(mb_strtolower($this->email).'|'.request()->ip());
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            $this->addError('email', 'Too many attempts. Please wait a minute and try again.');
+
+            return;
+        }
+
+        RateLimiter::hit($key, 60);
+
         $user = User::where('email', $this->email)->first();
 
-        if ($user && Hash::check($this->password, $user->password)) {
+        // Only someone holding a valid reset link is told the new password matches the current one.
+        // Without that check this form would confirm a password guess for any email address.
+        if ($user && Password::broker()->tokenExists($user, $this->token) && Hash::check($this->password, $user->password)) {
             $this->addError('password', 'Your new password must be different from your current password.');
 
             return;
@@ -55,7 +68,13 @@ new class extends Component
                 'token' => $this->token,
             ],
             function ($user) {
-                $user->forceFill(['password' => Hash::make($this->password), 'must_change_password' => false])->save();
+                $user->forceFill(['password' => Hash::make($this->password), 'must_change_password' => false, 'remember_token' => \Illuminate\Support\Str::random(60)])->save();
+
+                // A reset is what someone does when the old password may be known to another
+                // person: every device still signed in with it is signed out.
+                if (config('session.driver') === 'database') {
+                    \Illuminate\Support\Facades\DB::connection(config('session.connection'))->table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+                }
             }
         );
 

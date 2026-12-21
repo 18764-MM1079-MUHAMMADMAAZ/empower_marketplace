@@ -54,6 +54,13 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Scripts must carry a per-response nonce to run (content security policy). CSP_SCRIPT_NONCE=false
+    // goes back to allowing every inline script, if a third-party script turns out to need it.
+    'csp_script_nonce' => (bool) env('CSP_SCRIPT_NONCE', true),
+
+    // Comma-separated host names the app answers to in production (see bootstrap/app.php). Empty = any.
+    'trusted_hosts' => env('TRUSTED_HOSTS'),
+
     /*
     |--------------------------------------------------------------------------
     | Public Launch Date

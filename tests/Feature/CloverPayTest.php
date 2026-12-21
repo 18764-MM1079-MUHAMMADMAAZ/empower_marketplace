@@ -7,14 +7,17 @@ use App\Enums\CardBrand;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
+use App\Models\ActivityLog;
 use App\Models\DiscountCode;
 use App\Models\Order;
 use App\Models\Package;
+use App\Models\PaymentLog;
 use App\Models\User;
 use App\Services\CloverPayApiClient;
 use App\Services\TrialBillingService;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -414,5 +417,169 @@ class CloverPayTest extends TestCase
         $this->get(route('portal', ['package' => $package->slug]))
             ->assertSee('placeholder="4242424242424242"', false)
             ->assertDontSee('id="checkout-card-number"', false);
+    }
+
+    // --- Money that may have moved (audit H-10, H-11, H-15, H-16) ---
+
+    /** The request was sent and the reply never came: cURL's read timeout. */
+    private function noAnswer(): \Closure
+    {
+        return fn () => throw new ConnectionException('cURL error 28: Operation timed out after 45001 milliseconds with 0 bytes received');
+    }
+
+    public function test_a_charge_that_gets_no_answer_is_not_called_a_decline(): void
+    {
+        User::factory()->create(['role' => UserRole::Admin]);
+        $this->replies['/charge-saved-card'] = $this->noAnswer();
+
+        $this->checkout()
+            ->call('pay', 'Jane Provider', '', '', '', true, self::CARD)
+            ->assertHasErrors('payment')
+            ->assertSee("couldn't confirm whether your card was charged")
+            ->assertDontSee("haven't been charged");
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'payment.outcome_unknown']);
+        $this->assertSame(1, PaymentLog::where('success', false)->where('message', 'like', 'OUTCOME UNKNOWN%')->count());
+        $this->assertSame(1, User::where('role', UserRole::Admin)->first()->notifications()->count());
+    }
+
+    public function test_a_charge_that_could_not_be_sent_is_still_an_ordinary_failure(): void
+    {
+        $this->replies['/charge-saved-card'] = fn () => throw new ConnectionException('cURL error 7: Failed to connect to pay.test port 443');
+
+        $result = app(CloverPayApiClient::class)->chargeSavedCard(['name' => 'Jane', 'address1' => '1 Road', 'city' => 'Town', 'state' => 'NJ', 'zip' => '08873'], 'Professional', 10, 'CUST123');
+
+        $this->assertFalse($result->success);
+        $this->assertFalse($result->outcomeUnknown);
+    }
+
+    public function test_a_charge_is_on_record_even_when_the_order_cannot_be_saved(): void
+    {
+        User::factory()->create(['role' => UserRole::Admin]);
+        // The order insert fails after the card has been charged.
+        Order::creating(fn () => throw new \RuntimeException('database went away'));
+
+        $this->checkout()
+            ->call('pay', 'Jane Provider', '', '', '', true, self::CARD)
+            ->assertHasErrors('payment')
+            ->assertSee('Your card was charged, but we could not finish setting up your order');
+
+        Order::flushEventListeners();
+
+        // Nothing half-made: no account, no order. But the charge is written down and flagged.
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['email' => 'jane@practice.com']);
+        $this->assertDatabaseCount('orders', 0);
+        $log = PaymentLog::where('transaction_id', 'TXN123')->sole();
+        $this->assertTrue((bool) $log->success);
+        $this->assertStringStartsWith('CHARGED, ORDER NOT CREATED', $log->message);
+        $this->assertSame('jane@practice.com', $log->guest_email);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'payment.charged_without_order']);
+    }
+
+    public function test_a_successful_payment_leaves_one_payment_log_tied_to_the_order(): void
+    {
+        $this->checkout()->call('pay', 'Jane Provider', '', '', '', true, self::CARD)->assertHasNoErrors();
+
+        $log = PaymentLog::sole();
+        $this->assertSame(Order::sole()->id, $log->order_id);
+        $this->assertNull($log->message);
+        $this->assertNull($log->guest_email);
+    }
+
+    public function test_checkout_stops_after_too_many_payment_attempts(): void
+    {
+        $this->replies['/charge-saved-card'] = $this->declineReply();
+
+        foreach (range(1, 6) as $attempt) {
+            $this->checkout()->call('pay', 'Jane Provider', '', '', '', true, self::CARD)->assertDontSee('Too many attempts');
+        }
+
+        $this->checkout()->call('pay', 'Jane Provider', '', '', '', true, self::CARD)->assertSee('Too many attempts');
+        $this->assertCount(6, $this->sent('/charge-saved-card'));
+    }
+
+    public function test_a_renewal_that_gets_no_answer_is_held_not_failed_or_retried(): void
+    {
+        $order = Order::factory()->create([
+            'status' => OrderStatus::Paid, 'payment_status' => PaymentStatus::Paid, 'billing_cycle' => BillingCycle::Annual,
+            'clover_customer_id' => 'CUST123', 'card_expiry_month' => 12, 'card_expiry_year' => (int) now()->addYears(2)->format('Y'),
+            'next_bill_date' => now()->subDay(), 'original_price' => 999,
+        ]);
+        $this->replies['/charge-saved-card'] = $this->noAnswer();
+
+        $this->artisan('subscriptions:process-billing');
+
+        $order->refresh();
+        $this->assertNotNull($order->renewal_hold_at);
+        $this->assertSame(PaymentStatus::Paid, $order->payment_status);
+        $this->assertSame(0, $order->renewal_attempts);
+        Mail::assertNothingQueued();
+
+        // The next day's run leaves it alone.
+        $this->artisan('subscriptions:process-billing');
+        $this->assertSame(1, PaymentLog::where('message', 'like', 'OUTCOME UNKNOWN%')->count());
+
+        // Checked in Clover: it did go through.
+        $this->artisan('subscriptions:release-hold', ['order' => $order->id, '--charged' => true, '--transaction' => 'TXN999'])->assertSuccessful();
+
+        $order->refresh();
+        $this->assertNull($order->renewal_hold_at);
+        $this->assertSame('TXN999', $order->payment_reference);
+        $this->assertTrue($order->next_bill_date->isFuture());
+    }
+
+    public function test_lifting_a_hold_without_a_charge_lets_the_next_run_try_again(): void
+    {
+        $order = Order::factory()->create([
+            'status' => OrderStatus::Paid, 'payment_status' => PaymentStatus::Paid, 'billing_cycle' => BillingCycle::Annual,
+            'clover_customer_id' => 'CUST123', 'card_expiry_month' => 12, 'card_expiry_year' => (int) now()->addYears(2)->format('Y'),
+            'next_bill_date' => now()->subDay(), 'original_price' => 999, 'renewal_hold_at' => now(),
+        ]);
+
+        $this->artisan('subscriptions:release-hold', ['order' => $order->id])->assertSuccessful();
+        $this->artisan('subscriptions:process-billing');
+
+        $this->assertTrue($order->fresh()->next_bill_date->isFuture());
+        $this->assertCount(1, $this->sent('/charge-saved-card'));
+    }
+
+    public function test_a_trial_that_is_already_being_charged_or_was_cancelled_is_not_charged(): void
+    {
+        $order = Order::factory()->trialing()->create(['clover_customer_id' => 'CUST123', 'clover_card_token' => null, 'original_price' => 1299]);
+
+        // Someone else is charging it right now.
+        $lock = Cache::lock("order-charge:{$order->id}", 60);
+        $lock->get();
+        $this->assertFalse(app(TrialBillingService::class)->convertTrialToPaid($order)->success);
+        $lock->release();
+
+        // Cancelled a moment ago, on a copy of the order loaded before that.
+        $stale = Order::find($order->id);
+        $order->update(['status' => OrderStatus::Cancelled]);
+        $this->assertFalse(app(TrialBillingService::class)->convertTrialToPaid($stale)->success);
+
+        $this->assertCount(0, $this->sent('/charge-saved-card'));
+        $this->assertSame(PaymentStatus::Trialing, $order->fresh()->payment_status);
+    }
+
+    public function test_a_very_long_decline_message_or_browser_name_does_not_break_the_record(): void
+    {
+        $order = Order::factory()->create([
+            'status' => OrderStatus::Paid, 'payment_status' => PaymentStatus::Paid, 'billing_cycle' => BillingCycle::Annual,
+            'clover_customer_id' => 'CUST123', 'card_expiry_month' => 12, 'card_expiry_year' => (int) now()->addYears(2)->format('Y'),
+            'next_bill_date' => now()->subDay(), 'original_price' => 999,
+        ]);
+        $this->replies['/charge-saved-card'] = $this->declineReply(str_repeat('Declined by the issuer. ', 40));
+
+        $this->artisan('subscriptions:process-billing');
+
+        $this->assertSame(1, $order->fresh()->renewal_attempts);
+        $this->assertLessThanOrEqual(255, strlen($order->fresh()->last_renewal_error));
+
+        $this->withHeader('User-Agent', str_repeat('Mozilla ', 80));
+        request()->headers->set('User-Agent', str_repeat('Mozilla ', 80));
+        $this->assertLessThanOrEqual(255, strlen(ActivityLog::record('test.event', 'Long browser name.')->user_agent));
     }
 }

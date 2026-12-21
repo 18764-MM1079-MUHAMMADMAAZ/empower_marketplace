@@ -91,6 +91,22 @@ class ProcessIntakeUpload implements ShouldQueue
     }
 
     /**
+     * Called when the worker gives up on this job, including when it stops the job for running too
+     * long (handle()'s own catch never runs then). Without it the upload would say "Processing" for ever.
+     */
+    public function failed(?\Throwable $e): void
+    {
+        $failed = [
+            'ai_extraction_status' => AiExtractionStatus::Failed,
+            'ai_error_message' => 'The document took too long to read, or the background job stopped. Please try again.',
+            'processed_at' => now(),
+        ];
+
+        $this->upload->update($failed);
+        $this->siblingUploads()->each(fn (IntakeUpload $sibling) => $sibling->update($failed));
+    }
+
+    /**
      * Other IntakeUpload rows pointing at the same stored file (created when one upload
      * satisfies several orders from the same batch checkout) — no reason to re-run AI
      * extraction on an identical document once the primary upload has a result.

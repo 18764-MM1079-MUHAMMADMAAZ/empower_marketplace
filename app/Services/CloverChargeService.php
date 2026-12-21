@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Wraps MTBC's Clover charge gateway (a direct card-charge API — no client-side tokenization
@@ -45,19 +46,27 @@ class CloverChargeService
             ...$params,
         ];
 
+        // True only while the charge itself is on the wire (not while fetching the service token).
+        $posted = false;
+
         try {
-            $response = Http::asJson()->timeout(30)->withToken($this->tokenProvider->accessToken())->post($baseUrl, $body);
+            $token = $this->tokenProvider->accessToken();
+            $posted = true;
+            $response = Http::asJson()->timeout(30)->withToken($token)->post($baseUrl, $body);
 
             if ($response->status() === 401) {
                 // The cached token may have expired early or been rejected — clear and retry
                 // once, same as EmpowerPaymentApiClient's own 401 handling.
                 $this->tokenProvider->invalidateAccessToken();
-                $response = Http::asJson()->timeout(30)->withToken($this->tokenProvider->accessToken())->post($baseUrl, $body);
+                $posted = false;
+                $token = $this->tokenProvider->accessToken();
+                $posted = true;
+                $response = Http::asJson()->timeout(30)->withToken($token)->post($baseUrl, $body);
             }
         } catch (\Throwable $e) {
-            Log::error('Clover charge request failed to send', ['error' => $e->getMessage()]);
+            Log::error('Clover charge request failed to send', ['error' => $e->getMessage(), 'posted' => $posted]);
 
-            return new ChargeResult(success: false, declineMessage: 'Could not reach the payment processor. Please try again.');
+            return ChargeResult::fromSendFailure($e, $posted);
         }
 
         $json = $response->json();
@@ -68,10 +77,12 @@ class CloverChargeService
 
         Log::warning('Clover charge declined or failed', [
             'http_status' => $response->status(),
-            'body' => $json ?? $response->body(),
+            // The processor's message only: a full reply can carry card or customer details.
+            'message' => Str::limit((string) $this->extractErrorMessage($json), 300),
         ]);
 
-        return new ChargeResult(success: false, declineMessage: $this->extractErrorMessage($json));
+        return ChargeResult::unknownForStatus($response->status())
+            ?? new ChargeResult(success: false, declineMessage: $this->extractErrorMessage($json));
     }
 
     /** @param  array<string, mixed>|null  $json */

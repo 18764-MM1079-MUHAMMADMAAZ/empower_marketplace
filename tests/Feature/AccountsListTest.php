@@ -69,4 +69,33 @@ class AccountsListTest extends TestCase
                 && count($export->headings()) === count($export->collection()->first());
         });
     }
+
+    public function test_search_finds_an_account_by_city_or_specialty(): void
+    {
+        $this->practice('Aspen Neurology')->update(['address' => '12 Main St, Springfield, IL 62701', 'specialty' => 'Neurology']);
+        $this->practice('Blue Heron Clinic')->update(['address' => '9 Lake Rd, Madison, WI 53703', 'specialty' => 'Pediatrics']);
+
+        Livewire::actingAs($this->admin())->test('admin.accounts-list')
+            ->set('search', 'springfield')->assertSee('Aspen Neurology')->assertDontSee('Blue Heron Clinic')
+            ->set('search', 'pediatrics')->assertSee('Blue Heron Clinic')->assertDontSee('Aspen Neurology');
+    }
+
+    public function test_the_export_fills_in_the_practice_details(): void
+    {
+        $this->practice('Aspen Neurology')->update([
+            'dba_name' => 'Aspen Brain Care', 'specialty' => 'Neurology', 'tax_id' => '12-3456789',
+            'address' => '12 Main St, Springfield, IL 62701', 'main_email' => 'office@aspen.test',
+        ]);
+        Excel::fake();
+
+        Livewire::actingAs($this->admin())->test('admin.accounts-list')->call('export');
+
+        Excel::assertDownloaded('accounts-'.now()->format('Y-m-d').'.xlsx', function (AccountsExport $export) {
+            $row = array_combine($export->headings(), $export->collection()->first());
+
+            return $row['DBA'] === 'Aspen Brain Care' && $row['Specialty'] === 'Neurology'
+                && $row['Tax ID (EIN)'] === '12-3456789' && $row['Main email'] === 'office@aspen.test'
+                && $row['Primary address'] === '12 Main St, Springfield, IL 62701';
+        });
+    }
 }

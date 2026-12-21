@@ -48,7 +48,7 @@ class DocumentDownloadTest extends TestCase
     {
         $document = $this->makeCompletedDocument(User::factory()->create());
 
-        $this->get(route('documents.download', $document))->assertRedirect(route('login'));
+        $this->get(route('documents.download', $document))->assertRedirect(route('home'));
     }
 
     public function test_owner_can_download_their_pdf(): void

@@ -99,16 +99,23 @@ return [
         'student_role_id' => env('MOODLE_STUDENT_ROLE_ID', 5),
         // Login method for provisioned accounts: IOMAD's OpenID Connect plugin (Marketplace single sign-on).
         'auth' => env('MOODLE_AUTH_PLUGIN', 'iomadoidc'),
-        'state_course_ids' => ['TX' => 7, 'NC' => 8, 'NY' => 9, 'IL' => 10, 'CO' => 11],
+        // MOODLE_STATE_COURSE_IDS overrides the map for an LMS whose ids differ, e.g. "TX:7,NC:8".
+        'state_course_ids' => collect(explode(',', (string) env('MOODLE_STATE_COURSE_IDS', 'TX:7,NC:8,NY:9,IL:10,CO:11')))
+            ->map(fn (string $pair) => explode(':', trim($pair)))
+            ->filter(fn (array $pair) => count($pair) === 2 && $pair[0] !== '' && is_numeric($pair[1]))
+            ->mapWithKeys(fn (array $pair) => [strtoupper($pair[0]) => (int) $pair[1]])
+            ->all(),
 
         // Practice onboarding (v6, lms-practice-onboarding-plan.md): courses by role, not package.
         // Everyone: the 6 standard courses (C&E, Cybersecurity, Harassment Prevention, HIPAA
         // Privacy, HIPAA Security, OSHA) + the state course. Admin and Office Manager also get
         // 13, Role of Compliance Officer.
-        'standard_course_ids' => [6, 12, 14, 15, 16, 18],
+        // MOODLE_STANDARD_COURSE_IDS (comma-separated) overrides the list for an LMS whose ids differ.
+        'standard_course_ids' => array_map('intval', array_filter(explode(',', (string) env('MOODLE_STANDARD_COURSE_IDS', '6,12,14,15,16,18')), 'strlen')),
         'role_course_ids' => [
-            'admin' => [13],
-            'office_manager' => [13],
+            // MOODLE_COMPLIANCE_OFFICER_COURSE_ID overrides the id of "Role of Compliance Officer".
+            'admin' => [(int) env('MOODLE_COMPLIANCE_OFFICER_COURSE_ID', 13)],
+            'office_manager' => [(int) env('MOODLE_COMPLIANCE_OFFICER_COURSE_ID', 13)],
         ],
         // Language for new LMS users. Empty = the LMS default (en_us on live). The staging LMS
         // has no en_us language pack, so it needs MOODLE_USER_LANG=en.

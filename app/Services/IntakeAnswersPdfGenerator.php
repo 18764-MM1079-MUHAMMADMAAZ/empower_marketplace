@@ -35,7 +35,7 @@ class IntakeAnswersPdfGenerator
         $pdf->setHeaderMargin(8);
         $pdf->setPrintHeader(true);
         $pdf->AddPage();
-        $pdf->writeHTML($html, true, false, true, false, '');
+        $pdf->writeHTML(PdfHtml::withoutRemoteResources($html), true, false, true, false, '');
 
         return (string) $pdf->Output('', 'S');
     }

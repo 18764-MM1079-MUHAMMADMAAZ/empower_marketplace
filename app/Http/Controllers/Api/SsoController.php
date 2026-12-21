@@ -52,6 +52,18 @@ class SsoController extends Controller
 
         $user = User::where('email', $validated['email'])->first();
 
+        // Partners sign in their own clients. An Empower admin, a deactivated user or a suspended
+        // practice never gets a link, whoever asks.
+        if ($user && ($user->isAdmin() || $user->signInBlockMessage() !== null)) {
+            ActivityLog::record(
+                'sso.token_refused',
+                "SSO login token refused for {$user->email} via {$partner->name}: ".($user->isAdmin() ? 'admin account' : 'account not active').'.',
+                user: $user,
+            );
+
+            return response()->json(['message' => 'This account cannot be signed in through a partner.'], 403);
+        }
+
         if (! $user) {
             $generatedPassword = Str::password(16);
 

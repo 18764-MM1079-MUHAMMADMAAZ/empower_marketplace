@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Cache;
 
 #[Fillable([
     'order_id', 'osha_location_id', 'intake_upload_id', 'document_type', 'status',
@@ -22,6 +23,22 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class GeneratedDocument extends Model
 {
+    /**
+     * firstOrCreate() for a document row, one caller at a time per order.
+     *
+     * The location and upload columns can be empty, and MySQL treats empty values as different from
+     * each other, so a unique index cannot stop two requests from creating the same document twice.
+     * A short lock per order does: the second caller waits, then finds the first caller's row.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @param  array<string, mixed>  $values
+     */
+    public static function firstOrCreateOnce(array $attributes, array $values = []): self
+    {
+        return Cache::lock('generated-document:'.($attributes['order_id'] ?? 'none'), 15)
+            ->block(10, fn () => static::firstOrCreate($attributes, $values));
+    }
+
     /** @use HasFactory<GeneratedDocumentFactory> */
     use HasFactory;
 

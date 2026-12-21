@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\PaymentLog;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -13,7 +14,7 @@ use Illuminate\Queue\SerializesModels;
 /** Receipt for a prorated charge made when a client adds providers from My Account. */
 class ClientPlanChangeReceiptMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     public function __construct(public PaymentLog $payment, public int $providers) {}
 

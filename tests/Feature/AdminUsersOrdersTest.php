@@ -165,19 +165,18 @@ class AdminUsersOrdersTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $admin->id]);
     }
 
-    public function test_admin_can_delete_a_user_and_all_their_files_are_removed(): void
+    /** A user who never paid and never submitted an intake: an abandoned checkout. */
+    public function test_admin_can_delete_a_user_with_an_abandoned_checkout_and_their_files_are_removed(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $user = User::factory()->create();
         Storage::disk('local')->put('practice-logos/logo.png', 'fake-logo');
         $practice = Practice::factory()->create(['user_id' => $user->id, 'logo_path' => 'practice-logos/logo.png']);
         $package = Package::factory()->create();
-        $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id]);
-        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id]);
+        $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'status' => OrderStatus::PendingPayment, 'payment_status' => PaymentStatus::Pending]);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft]);
         Storage::disk('local')->put('intake/upload.pdf', 'fake-upload');
         $upload = IntakeUpload::factory()->create(['intake_submission_id' => $submission->id, 'storage_path' => 'intake/upload.pdf']);
-        Storage::disk('local')->put('compliance/doc.pdf', 'fake-doc');
-        $document = GeneratedDocument::factory()->create(['order_id' => $order->id, 'pdf_storage_path' => 'compliance/doc.pdf']);
 
         Livewire::actingAs($admin)
             ->test('admin.user-form', ['user' => $user])
@@ -188,12 +187,32 @@ class AdminUsersOrdersTest extends TestCase
         $this->assertDatabaseMissing('practices', ['id' => $practice->id]);
         $this->assertDatabaseMissing('orders', ['id' => $order->id]);
         $this->assertDatabaseMissing('intake_uploads', ['id' => $upload->id]);
-        $this->assertDatabaseMissing('generated_documents', ['id' => $document->id]);
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'user.deleted']);
 
         Storage::disk('local')->assertMissing('practice-logos/logo.png');
         Storage::disk('local')->assertMissing('intake/upload.pdf');
-        Storage::disk('local')->assertMissing('compliance/doc.pdf');
+    }
+
+    /** Deleting a user deletes their orders, intake and documents with them, so it is refused once those are evidence. */
+    public function test_a_user_whose_orders_hold_compliance_records_cannot_be_deleted(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $package = Package::factory()->create();
+
+        $paid = User::factory()->create();
+        Order::factory()->create(['user_id' => $paid->id, 'package_id' => $package->id]);
+
+        $submitted = User::factory()->create();
+        $unpaid = Order::factory()->create(['user_id' => $submitted->id, 'package_id' => $package->id, 'status' => OrderStatus::PendingPayment, 'payment_status' => PaymentStatus::Pending]);
+        IntakeSubmission::factory()->create(['order_id' => $unpaid->id, 'status' => IntakeSubmissionStatus::UnderReview]);
+
+        Livewire::actingAs($admin)->test('admin.user-form', ['user' => $paid])->call('delete')->assertHasErrors('delete')->assertNoRedirect();
+        Livewire::actingAs($admin)->test('admin.users-directory')->call('deleteUser', $submitted->id);
+
+        $this->assertNotNull($paid->fresh());
+        $this->assertNotNull($submitted->fresh());
+        $this->assertDatabaseCount('orders', 2);
+        $this->assertDatabaseMissing('activity_logs', ['event_type' => 'user.deleted']);
     }
 
     public function test_admin_can_delete_a_user_from_the_users_list(): void
@@ -598,14 +617,15 @@ class AdminUsersOrdersTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'order.updated']);
     }
 
-    public function test_admin_can_delete_an_order_and_its_files_are_removed(): void
+    public function test_admin_can_delete_an_unpaid_order_and_its_files_are_removed(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $client = User::factory()->create();
         $package = Package::factory()->create();
-        $order = Order::factory()->create(['user_id' => $client->id, 'package_id' => $package->id]);
-        Storage::disk('local')->put('compliance/doc.pdf', 'fake-doc');
-        $document = GeneratedDocument::factory()->create(['order_id' => $order->id, 'pdf_storage_path' => 'compliance/doc.pdf']);
+        $order = Order::factory()->create(['user_id' => $client->id, 'package_id' => $package->id, 'status' => OrderStatus::PendingPayment, 'payment_status' => PaymentStatus::Pending]);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft]);
+        Storage::disk('local')->put('intake/upload.pdf', 'fake-upload');
+        IntakeUpload::factory()->create(['intake_submission_id' => $submission->id, 'storage_path' => 'intake/upload.pdf']);
 
         Livewire::actingAs($admin)
             ->test('admin.order-form', ['order' => $order])
@@ -613,7 +633,26 @@ class AdminUsersOrdersTest extends TestCase
             ->assertRedirect(route('admin.orders'));
 
         $this->assertDatabaseMissing('orders', ['id' => $order->id]);
-        $this->assertDatabaseMissing('generated_documents', ['id' => $document->id]);
-        Storage::disk('local')->assertMissing('compliance/doc.pdf');
+        Storage::disk('local')->assertMissing('intake/upload.pdf');
+    }
+
+    public function test_an_order_that_holds_compliance_records_cannot_be_deleted(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $client = User::factory()->create();
+        $package = Package::factory()->create();
+        $order = Order::factory()->create(['user_id' => $client->id, 'package_id' => $package->id, 'status' => OrderStatus::PendingPayment, 'payment_status' => PaymentStatus::Pending]);
+        Storage::disk('local')->put('compliance/doc.pdf', 'fake-doc');
+        $document = GeneratedDocument::factory()->create(['order_id' => $order->id, 'pdf_storage_path' => 'compliance/doc.pdf']);
+
+        Livewire::actingAs($admin)
+            ->test('admin.order-form', ['order' => $order])
+            ->call('delete')
+            ->assertHasErrors('delete')
+            ->assertNoRedirect();
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id]);
+        $this->assertDatabaseHas('generated_documents', ['id' => $document->id]);
+        Storage::disk('local')->assertExists('compliance/doc.pdf');
     }
 }

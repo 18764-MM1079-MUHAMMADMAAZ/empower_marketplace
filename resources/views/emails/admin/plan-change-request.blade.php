@@ -4,9 +4,9 @@
 {{ $client->name }} ({{ $client->email }}) asked to change their plan from My Account.
 
 <x-mail::panel>
-**Package:** {{ $order->package?->name ?? '—' }}@if(! empty($change['package'])) → **{{ $change['package'] }}**@endif (order #{{ $order->id }})<br>
-**Billable providers:** {{ $change['current_providers'] }}@if($change['providers'] !== $change['current_providers']) → **{{ $change['providers'] }}**@else (no change)@endif<br>
-**Billing period:** {{ ucfirst($change['current_cycle']) }}@if($change['cycle'] !== $change['current_cycle']) → **{{ ucfirst($change['cycle']) }}**@else (no change)@endif<br>
+**Package (order #{{ $order->id }}):** {{ $order->package?->name ?? '—' }}@if(! empty($change['package'])) → **{{ $change['package'] }}**@endif<br>
+**Billable providers:** {{ $change['current_providers'] }}@if($change['providers'] !== $change['current_providers']) → **{{ $change['providers'] }}**@else {{ '(no change)' }}@endif<br>
+**Billing period:** {{ ucfirst($change['current_cycle']) }}@if($change['cycle'] !== $change['current_cycle']) → **{{ ucfirst($change['cycle']) }}**@else {{ '(no change)' }}@endif<br>
 @if($change['note'])
 **Note:**<br>
 {{ $change['note'] }}

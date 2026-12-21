@@ -51,7 +51,7 @@ class AccountDetailIntakeTest extends TestCase
 
         $this->assertSame(IntakeSubmissionStatus::Approved, $submission->fresh()->status);
         $this->assertTrue(ActivityLog::where('event_type', 'submission.approved')->exists());
-        Mail::assertSent(ClientSubmissionStatusMail::class);
+        Mail::assertQueued(ClientSubmissionStatusMail::class);
     }
 
     public function test_sending_back_needs_notes_and_then_shows_as_sent_back(): void

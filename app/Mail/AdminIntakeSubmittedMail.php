@@ -2,15 +2,18 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\IntakeSubmission;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class AdminIntakeSubmittedMail extends Mailable
+class AdminIntakeSubmittedMail extends Mailable implements ShouldQueue
 {
-    use SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     public function __construct(public IntakeSubmission $submission) {}
 

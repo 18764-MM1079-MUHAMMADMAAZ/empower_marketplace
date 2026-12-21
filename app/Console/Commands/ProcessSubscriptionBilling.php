@@ -5,13 +5,19 @@ namespace App\Console\Commands;
 use App\Enums\AccountStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\UserRole;
 use App\Mail\ClientTrialEndingReminderMail;
+use App\Models\ActivityLog;
 use App\Models\Order;
+use App\Models\User;
+use App\Notifications\ClientNotification;
 use App\Services\TrialBillingService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 
 /**
  * Daily pass over every free-trial and converted-subscription order: sends the trial-ending
@@ -37,6 +43,7 @@ class ProcessSubscriptionBilling extends Command
         $reminders = $this->sendTrialEndingReminders();
         $cancelled = $this->cancelLapsedTrials();
         $ended = $this->endCancelledSubscriptions();
+        $this->olderCardsCanBeCharged = $this->checkOlderCardSettings();
         $renewals = $this->processRenewals();
 
         $this->components->info(
@@ -44,6 +51,42 @@ class ProcessSubscriptionBilling extends Command
         );
 
         return self::SUCCESS;
+    }
+
+    /** False when the settings for cards saved with the older payment API are missing. */
+    private bool $olderCardsCanBeCharged = true;
+
+    /**
+     * Subscriptions saved before CloverPayAPI renew through the older Empower Payment API. If its
+     * settings are missing every such renewal would look like a declined card, and three of those
+     * cancel a paying subscription. So those renewals are left untouched and the admins are told.
+     */
+    private function checkOlderCardSettings(): bool
+    {
+        $settings = config('services.empower_payment_api');
+
+        if (filled($settings['base_url'] ?? null) && filled($settings['charge_username'] ?? null) && filled($settings['charge_password'] ?? null)) {
+            return true;
+        }
+
+        $waiting = Order::query()->whereNull('clover_customer_id')->whereNotNull('clover_card_token')
+            ->where('status', '!=', OrderStatus::Cancelled)->whereNotNull('next_bill_date')->whereDate('next_bill_date', '<=', now())->count();
+
+        if ($waiting > 0) {
+            $message = "{$waiting} subscription renewal(s) use a card saved with the older payment API, and its settings (EMPOWER_PAYMENT_API_BASE_URL and the charge username and password) are missing on this server. They were not charged and not marked as failed. Add the settings, or ask the clients to update their card.";
+
+            Log::critical('Older saved cards cannot be charged: payment API settings missing', ['renewals_waiting' => $waiting]);
+            $this->components->error($message);
+
+            try {
+                ActivityLog::record('billing.older_card_settings_missing', $message);
+                Notification::send(User::where('role', UserRole::Admin)->where('is_active', true)->get(), new ClientNotification('Renewals not charged', $message, route('admin.payment-logs')));
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        return false;
     }
 
     private function sendTrialEndingReminders(): int
@@ -130,6 +173,10 @@ class ProcessSubscriptionBilling extends Command
             ->whereNull('cancels_at')
             // Nor for a practice whose account Empower set to inactive.
             ->whereDoesntHave('user.practice.account', fn ($account) => $account->where('status', AccountStatus::Inactive))
+            // Nor while an unanswered charge is waiting to be checked (subscriptions:release-hold).
+            ->whereNull('renewal_hold_at')
+            // Nor a card saved with the older payment API while that API's settings are missing.
+            ->when(! $this->olderCardsCanBeCharged, fn ($orders) => $orders->whereNotNull('clover_customer_id'))
             ->whereNotNull('next_bill_date')
             ->whereDate('next_bill_date', '<=', now())
             ->where('renewal_attempts', '<', count(self::RETRY_OFFSETS_DAYS))

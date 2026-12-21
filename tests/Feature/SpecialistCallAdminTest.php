@@ -145,18 +145,18 @@ class SpecialistCallAdminTest extends TestCase
         $component = Livewire::actingAs($this->admin())->test('admin.specialist-call-list');
 
         $component->call('setStatus', $call->id, 'scheduled');
-        Mail::assertNothingSent(); // deferred until after the response
+        Mail::assertNothingOutgoing(); // deferred until after the response
         defer()->invoke();
-        Mail::assertSent(ClientSpecialistCallMail::class, fn ($m) => $m->event === 'scheduled' && $m->hasTo($call->user->email)
+        Mail::assertQueued(ClientSpecialistCallMail::class, fn ($m) => $m->event === 'scheduled' && $m->hasTo($call->user->email)
             && str_contains($m->render(), 'confirmed'));
 
         $component->call('setStatus', $call->id, 'cancelled');
         defer()->invoke();
-        Mail::assertSent(ClientSpecialistCallMail::class, fn ($m) => $m->event === 'cancelled');
+        Mail::assertQueued(ClientSpecialistCallMail::class, fn ($m) => $m->event === 'cancelled');
 
         $component->call('setStatus', $call->id, 'completed');
         defer()->invoke();
-        Mail::assertSent(ClientSpecialistCallMail::class, 2);
+        Mail::assertQueued(ClientSpecialistCallMail::class, 2);
     }
 
     public function test_client_gets_a_confirmation_email_when_booking_a_call(): void
@@ -179,7 +179,7 @@ class SpecialistCallAdminTest extends TestCase
             ->call('bookSpecialistCall')
             ->assertHasNoErrors();
 
-        Mail::assertSent(ClientSpecialistCallMail::class, fn ($m) => $m->event === 'requested' && $m->hasTo($user->email));
+        Mail::assertQueued(ClientSpecialistCallMail::class, fn ($m) => $m->event === 'requested' && $m->hasTo($user->email));
     }
 
     public function test_the_status_badge_updates_in_the_same_response_as_the_change(): void

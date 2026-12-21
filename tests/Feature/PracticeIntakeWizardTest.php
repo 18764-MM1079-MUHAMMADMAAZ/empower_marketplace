@@ -22,6 +22,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -2153,7 +2154,7 @@ class PracticeIntakeWizardTest extends TestCase
             'notes' => 'Not sure about the HIPAA security section.',
         ]);
 
-        Mail::assertSent(NewSpecialistCallRequestMail::class, fn ($mail) => $mail->hasTo($admin->email));
+        Mail::assertQueued(NewSpecialistCallRequestMail::class, fn ($mail) => $mail->hasTo($admin->email));
         $this->assertSame(1, $admin->fresh()->unreadNotifications()->count());
     }
 
@@ -2288,7 +2289,7 @@ class PracticeIntakeWizardTest extends TestCase
             ->assertSet('screen', 'intro')
             ->assertSet('returnToScreen', 'b_profile')
             ->assertSeeText('Your intake is ready')
-            ->assertSeeText('Back to the questions')
+            ->assertSeeInOrder(['Back', 'to the questions'])
             ->call('backToQuestions')
             ->assertSet('screen', 'b_profile')
             ->assertSet('returnToScreen', null);
@@ -2401,5 +2402,95 @@ class PracticeIntakeWizardTest extends TestCase
             ->call('continueFromDocuments', true)
             ->assertSet('specialty', 'Exercise Physiology')
             ->assertSeeHtml('<option value="Exercise Physiology" selected>Exercise Physiology</option>');
+    }
+
+    /** A finished Essential intake: every screen reached, position 'done'. */
+    private function finishedIntake(User $user, string $screen = 'done'): IntakeSubmission
+    {
+        Practice::factory()->create(['user_id' => $user->id, 'name' => 'Clinic LLC', 'source_system' => null]);
+
+        return IntakeSubmission::factory()->create([
+            'order_id' => $this->makeEssentialOrder($user)->id,
+            'wizard_screen' => $screen,
+            'wizard_reached_screens' => ['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo', 't_practice', 't_officers', 't_it', 't_hotline', 't_leadership', 'services'],
+        ]);
+    }
+
+    private function fillPracticeScreen(Testable $wizard): Testable
+    {
+        return $wizard
+            ->set('legalPracticeName', 'Clinic LLC')
+            ->set('dbaName', 'Clinic Care')
+            ->set('mainPhone', '(555) 555-5555')
+            ->set('mainEmail', 'office@clinic.test')
+            ->set('practiceLocations', ['1 Main St']);
+    }
+
+    public function test_editing_one_screen_of_a_finished_intake_keeps_it_finished_and_returns_to_step_3(): void
+    {
+        $user = User::factory()->create();
+        $submission = $this->finishedIntake($user);
+
+        $wizard = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$submission->order_id], 'editScreen' => 't_practice'])
+            ->assertSet('screen', 't_practice')
+            ->assertSet('returnToReview', true);
+
+        // Opening the screen did not move the saved position.
+        $this->assertSame('done', $submission->fresh()->wizard_screen);
+
+        // A screen that does not validate stays open, and the intake is still finished.
+        $wizard->set('legalPracticeName', ' ')->call('continueFromPractice')
+            ->assertNotDispatched('intake-wizard-complete');
+        $this->assertSame('done', $submission->fresh()->wizard_screen);
+
+        $this->fillPracticeScreen($wizard)->call('continueFromPractice')
+            ->assertHasNoErrors()
+            ->assertDispatched('intake-wizard-complete');
+
+        $this->assertSame('done', $submission->fresh()->wizard_screen);
+        $this->assertSame('Clinic Care', $user->practice->fresh()->dba_name);
+    }
+
+    public function test_going_back_during_an_edit_of_a_finished_intake_keeps_it_finished(): void
+    {
+        $user = User::factory()->create();
+        $submission = $this->finishedIntake($user);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$submission->order_id], 'editScreen' => 't_officers'])
+            ->call('backToPractice')
+            ->assertSet('screen', 't_practice');
+
+        $this->assertSame('done', $submission->fresh()->wizard_screen);
+    }
+
+    public function test_an_edit_link_on_an_unfinished_intake_still_moves_through_the_wizard(): void
+    {
+        $user = User::factory()->create();
+        $submission = $this->finishedIntake($user, 't_it');
+
+        $wizard = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$submission->order_id], 'editScreen' => 't_practice'])
+            ->assertSet('returnToReview', false);
+
+        $this->fillPracticeScreen($wizard)->call('continueFromPractice')
+            ->assertHasNoErrors()
+            ->assertNotDispatched('intake-wizard-complete')
+            ->assertSet('screen', 't_officers');
+
+        $this->assertSame('t_officers', $submission->fresh()->wizard_screen);
+    }
+
+    public function test_the_edit_flag_cannot_be_set_from_the_browser(): void
+    {
+        $user = User::factory()->create();
+        $submission = $this->finishedIntake($user, 't_it');
+
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+
+        Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$submission->order_id]])
+            ->set('returnToReview', true);
     }
 }

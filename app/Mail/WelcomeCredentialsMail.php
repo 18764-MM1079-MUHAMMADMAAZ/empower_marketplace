@@ -3,9 +3,11 @@
 namespace App\Mail;
 
 use App\Listeners\LogIntakeEmail;
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\IntakeEmail;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -13,9 +15,10 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Queue\SerializesModels;
 
-class WelcomeCredentialsMail extends Mailable implements ShouldQueue
+/** Carries a temporary password, so its queued copy is encrypted in the jobs and failed_jobs tables. */
+class WelcomeCredentialsMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     /** @param  bool  $includesLms  the sign-up bought an LMS package: the email also explains how to
      *  start training ("Go to LMS", pick a role), so they get one welcome email (gap 2, spec §4). */

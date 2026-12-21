@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Enums\SignupReminderStage;
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
@@ -17,7 +18,7 @@ use Illuminate\Support\Facades\URL;
 /** "Finish signing up" reminder (reminders:send-signup): the 1st, 2nd or 3rd nudge for a stage. */
 class SignupReminderMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     public function __construct(
         public User $user,

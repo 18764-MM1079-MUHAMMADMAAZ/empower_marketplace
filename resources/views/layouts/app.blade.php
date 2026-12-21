@@ -17,7 +17,7 @@
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="flex h-16 items-center justify-between">
                 <a href="{{ route('home') }}" class="flex items-center gap-2">
-                    <img src="{{ asset('images/logo.png') }}" alt="Empower" class="h-[34px] sm:h-[45px] w-auto brightness-0 invert" onerror="this.style.display='none'">
+                    <img src="{{ asset('images/logo.png') }}" alt="Empower" class="h-[34px] sm:h-[45px] w-auto brightness-0 invert" data-img-fallback="hide">
                     <span class="text-lg font-semibold text-white">Empower</span>
                 </a>
 

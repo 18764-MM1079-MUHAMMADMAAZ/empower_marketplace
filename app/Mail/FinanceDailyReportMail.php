@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Exports\FinanceDailyExport;
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\Order;
 use App\Services\OrderFormPdfGenerator;
 use Illuminate\Bus\Queueable;
@@ -23,7 +24,7 @@ use Maatwebsite\Excel\Facades\Excel;
  */
 class FinanceDailyReportMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     /**
      * @param  Collection<int, array<string, mixed>>  $rows

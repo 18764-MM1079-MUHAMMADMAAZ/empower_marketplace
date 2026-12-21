@@ -97,24 +97,38 @@ class CloverPayApiClient
         return new SavedCardResult(success: false, declineMessage: $this->errorMessage($json));
     }
 
-    /** null when the request couldn't be sent at all (network, no token). */
+    /** Why the last send() returned null: could not be sent, or sent with no answer (outcome unknown). */
+    private ?ChargeResult $lastSendFailure = null;
+
+    /** null when the request couldn't be sent at all (network, no token) or was sent and never answered. */
     private function send(string $path, array $body): ?Response
     {
         $url = rtrim((string) config('services.clover_pay.base_url'), '/').$path;
 
+        $this->lastSendFailure = null;
+        // True only while the request itself is on the wire (not while fetching the service token).
+        $posted = false;
+
         try {
-            $post = fn () => Http::asJson()->acceptJson()->timeout(45)->withToken($this->token())->post($url, $body);
+            $post = function () use ($url, $body, &$posted) {
+                $token = $this->token();
+                $posted = true;
+
+                return Http::asJson()->acceptJson()->timeout(45)->withToken($token)->post($url, $body);
+            };
             $response = $post();
 
             // A rejected JWT (expired early, revoked) is the only 401 with this header; a payment
             // problem is a 400 with a message. Fetch a new token and try once more.
             if ($response->status() === 401 && str_starts_with((string) $response->header('WWW-Authenticate'), 'Bearer')) {
                 Cache::forget(self::TOKEN_CACHE_KEY);
+                $posted = false;
                 $response = $post();
             }
 
             return $response;
         } catch (\Throwable $e) {
+            $this->lastSendFailure = ChargeResult::fromSendFailure($e, $posted);
             Log::error('CloverPayAPI request failed to send', ['path' => $path, 'exception' => $e::class, 'error' => $e->getMessage()]);
 
             return null;
@@ -162,7 +176,7 @@ class CloverPayApiClient
     private function toChargeResult(?Response $response, string $what, float $amount, string $productName): ChargeResult
     {
         if ($response === null) {
-            return new ChargeResult(success: false, declineMessage: 'Could not reach the payment processor. Please try again.');
+            return $this->lastSendFailure ?? new ChargeResult(success: false, declineMessage: 'Could not reach the payment processor. Please try again.');
         }
 
         $json = $response->json();
@@ -175,6 +189,10 @@ class CloverPayApiClient
         }
 
         Log::warning("CloverPayAPI {$what} declined or failed", ['http_status' => $response->status(), 'body' => $this->redact($json ?? $response->body())]);
+
+        if ($unknown = ChargeResult::unknownForStatus($response->status())) {
+            return $unknown;
+        }
 
         // Clover's charge id is kept even for a decline, for tracing it with MTBC.
         return new ChargeResult(success: false, transactionId: $this->cloverError($json)['charge'] ?? null, declineMessage: $this->errorMessage($json));

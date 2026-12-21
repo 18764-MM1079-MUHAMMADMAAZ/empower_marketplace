@@ -22,7 +22,7 @@
                 <a href="https://carecloud.com/privacy-policy/" target="_blank" rel="noopener noreferrer" class="hover:underline">Privacy Policy</a>
                 <a href="https://carecloud.app.box.com/v/ProactiveComplianceTerms" target="_blank" rel="noopener noreferrer" class="hover:underline">Terms of Use</a>
                 @if($contactLink)
-                <button type="button" onclick="window.dispatchEvent(new CustomEvent('open-contact', { detail: { topic: 'general' } }))"
+                <button type="button" data-open-contact="general"
                     class="hover:underline">Contact us</button>
                 @endif
             </nav>

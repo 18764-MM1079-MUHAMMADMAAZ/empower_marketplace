@@ -24,6 +24,7 @@
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
+        <env name="CACHE_DURABLE_STORE" value="array"/>
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="DB_URL" value=""/>
@@ -39,6 +40,8 @@
         <!-- The older card form's charge gateway: a fixed test address, so payment tests don't
              depend on what a developer's .env has (it's faked in every test). -->
         <env name="CLOVER_MTBC_BASE_URL" value="https://clover-mtbc.test/api/Create_Charge"/>
+        <env name="EMPOWER_PAYMENT_API_CHARGE_USERNAME" value="test-merchant"/>
+        <env name="EMPOWER_PAYMENT_API_CHARGE_PASSWORD" value="test-merchant-password"/>
         <env name="CLOVER_PAY_API_BASE_URL" value=""/>
         <env name="CLOVER_PAY_API_SECRET_KEY" value=""/>
         <env name="CLOVER_PAY_API_USERNAME" value=""/>

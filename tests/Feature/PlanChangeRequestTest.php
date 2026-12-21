@@ -76,9 +76,11 @@ class PlanChangeRequestTest extends TestCase
         $this->assertSame(BillingCycle::Annual, $order->fresh()->billing_cycle);
         Http::assertNothingSent();
 
-        Mail::assertSent(PlanChangeRequestMail::class, fn ($mail) => $mail->hasTo($admin->email)
-            && $mail->change['providers'] === 5 && $mail->change['cycle'] === 'monthly' && $mail->change['note'] === 'From next month please');
-        Mail::assertNotSent(PlanChangeRequestMail::class, fn ($mail) => $mail->hasTo($optedOut->email));
+        Mail::assertQueued(PlanChangeRequestMail::class, fn ($mail) => $mail->hasTo($admin->email)
+            && $mail->change['providers'] === 5 && $mail->change['cycle'] === 'monthly' && $mail->change['note'] === 'From next month please'
+            // The email itself has to render: a template error here is caught and only logged.
+            && str_contains($mail->render(), 'Plan change requested') && str_contains($mail->render(), 'From next month please'));
+        Mail::assertNotQueued(PlanChangeRequestMail::class, fn ($mail) => $mail->hasTo($optedOut->email));
         $this->assertSame('Plan change requested', $admin->notifications()->first()?->data['title']);
         $this->assertSame(1, $optedOut->notifications()->count(), 'Opting out of the email keeps the bell.');
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'plan.change_requested', 'user_id' => $user->id, 'description' => 'Requested a plan change: 3 → 5 billable providers, billed monthly, note added']);
@@ -93,7 +95,7 @@ class PlanChangeRequestTest extends TestCase
             ->call('sendRequest')
             ->assertHasErrors(['requestedProviders']);
 
-        Mail::assertNothingSent();
+        Mail::assertNothingOutgoing();
     }
 
     public function test_monthly_cannot_be_requested_without_a_monthly_price(): void
@@ -226,8 +228,8 @@ class PlanChangeRequestTest extends TestCase
 
         $request = PlanChangeRequest::firstOrFail();
         $this->assertSame([$user->account->id, $order->package_id, $advanced->id, 'pending', $user->id], [$request->account_id, $request->from_package_id, $request->to_package_id, $request->status, $request->requested_by]);
-        Mail::assertSent(PlanChangeRequestMail::class, fn ($m) => $m->hasTo($admin->email) && $m->change['package'] === 'Advanced Compliance');
-        Mail::assertNotSent(PackageChangeRequestMail::class);
+        Mail::assertQueued(PlanChangeRequestMail::class, fn ($m) => $m->hasTo($admin->email) && $m->change['package'] === 'Advanced Compliance');
+        Mail::assertNotQueued(PackageChangeRequestMail::class);
         $this->assertSame(1, DB::table('notifications')->where('notifiable_id', $admin->id)->count());
     }
 

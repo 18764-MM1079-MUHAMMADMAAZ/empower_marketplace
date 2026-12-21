@@ -117,6 +117,7 @@ Route::get('/oauth/authorize', [OidcController::class, 'authorize'])->name('oidc
 Route::post('/oauth/token', [OidcController::class, 'token'])->name('oidc.token')->middleware('throttle:60,1');
 Route::match(['get', 'post'], '/oauth/userinfo', [OidcController::class, 'userinfo'])->name('oidc.userinfo');
 Route::get('/oidc/logout', [OidcController::class, 'logout'])->name('oidc.logout');
+Route::post('/oidc/logout', [OidcController::class, 'logout'])->name('oidc.logout.confirm');
 Route::get('/lms/launch', [OidcController::class, 'launch'])->name('lms.launch')->middleware('auth');
 // First "Go to LMS": confirm the practice and pick a role (LMS practice onboarding, v6 A1/B1).
 Route::get('/lms/setup', fn () => view('lms.setup'))->name('lms.setup')->middleware('auth');

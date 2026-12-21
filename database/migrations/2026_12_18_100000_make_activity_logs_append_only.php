@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The activity log is the evidence trail, so the database refuses to change it: rows can't be deleted and
@@ -16,6 +17,23 @@ return new class extends Migration
     {
         $driver = DB::getDriverName();
 
+        // On MySQL, creating a trigger needs the TRIGGER privilege (and, with binary logging on,
+        // log_bin_trust_function_creators). A database user without them must not stop the whole
+        // deployment: the model still refuses edits and deletes, and this is logged so the
+        // triggers can be added later with "php artisan migrate:refresh --path=" on this file.
+        try {
+            $this->createTriggers($driver);
+        } catch (Throwable $e) {
+            if ($driver === 'sqlite') {
+                throw $e;
+            }
+
+            Log::critical('Activity log triggers could not be created; the log is protected by the application only.', ['error' => $e->getMessage()]);
+        }
+    }
+
+    private function createTriggers(string $driver): void
+    {
         $this->dropTriggers($driver);
 
         if ($driver === 'sqlite') {

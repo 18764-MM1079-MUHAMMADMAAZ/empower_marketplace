@@ -13,10 +13,12 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 new class extends Component
 {
+    #[Locked]
     public ?int $userId = null;
 
     public string $name = '';
@@ -32,6 +34,7 @@ new class extends Component
 
     public string $password = '';
 
+    #[Locked]
     public ?int $practiceId = null;
 
     public string $practiceName = '';
@@ -246,6 +249,36 @@ new class extends Component
             'password' => [$this->userId ? 'nullable' : 'required', 'string', Password::defaults()],
         ];
 
+        // The practice fields are checked with the user's, so nothing is saved when either is wrong.
+        if ($this->practiceId) {
+            $rules += [
+                'practiceName' => 'nullable|string|max:150',
+                'practiceAddress' => 'nullable|string|max:255',
+                'practiceSpecialty' => 'nullable|string|max:100',
+                'practiceBillableProvidersCount' => 'nullable|integer|min:1|max:9999',
+                'practiceComplianceOfficerName' => 'nullable|string|max:150',
+                'practiceComplianceOfficerPhone' => 'nullable|string|max:30',
+                'practiceComplianceOfficerEmail' => 'nullable|email|max:150',
+                'practiceHipaaPrivacyOfficerName' => 'nullable|string|max:150',
+                'practiceHipaaPrivacyOfficerPhone' => 'nullable|string|max:30',
+                'practiceHipaaPrivacyOfficerEmail' => 'nullable|email|max:150',
+                'practiceHipaaSecurityOfficerName' => 'nullable|string|max:150',
+                'practiceHipaaSecurityOfficerPhone' => 'nullable|string|max:30',
+                'practiceHipaaSecurityOfficerEmail' => 'nullable|email|max:150',
+                'practiceReleaseOfInfoOfficerName' => 'nullable|string|max:150',
+                'practiceReleaseOfInfoOfficerPhone' => 'nullable|string|max:30',
+                'practiceReleaseOfInfoOfficerEmail' => 'nullable|email|max:150',
+                'practiceItVendorName' => 'nullable|string|max:150',
+                'practiceComplianceHotlineNumber' => 'nullable|string|max:30',
+                'practiceComplianceHotlineEmail' => 'nullable|email|max:150',
+                'practiceHotlinePosterCount' => 'nullable|integer|min:0|max:999',
+                'practiceCommitteeMembers.*.name' => 'nullable|string|max:150',
+                'practiceCommitteeMembers.*.title' => 'nullable|string|max:150',
+                'practiceGoverningBoardMembers.*.name' => 'nullable|string|max:150',
+                'practiceGoverningBoardMembers.*.title' => 'nullable|string|max:150',
+            ];
+        }
+
         $this->validate($rules, [
             'name.regex' => 'Please enter a valid name using letters only.',
         ]);
@@ -292,33 +325,6 @@ new class extends Component
         }
 
         if ($this->practiceId) {
-            $this->validate([
-                'practiceName' => 'nullable|string|max:150',
-                'practiceAddress' => 'nullable|string|max:255',
-                'practiceSpecialty' => 'nullable|string|max:100',
-                'practiceBillableProvidersCount' => 'nullable|integer|min:1|max:9999',
-                'practiceComplianceOfficerName' => 'nullable|string|max:150',
-                'practiceComplianceOfficerPhone' => 'nullable|string|max:30',
-                'practiceComplianceOfficerEmail' => 'nullable|email|max:150',
-                'practiceHipaaPrivacyOfficerName' => 'nullable|string|max:150',
-                'practiceHipaaPrivacyOfficerPhone' => 'nullable|string|max:30',
-                'practiceHipaaPrivacyOfficerEmail' => 'nullable|email|max:150',
-                'practiceHipaaSecurityOfficerName' => 'nullable|string|max:150',
-                'practiceHipaaSecurityOfficerPhone' => 'nullable|string|max:30',
-                'practiceHipaaSecurityOfficerEmail' => 'nullable|email|max:150',
-                'practiceReleaseOfInfoOfficerName' => 'nullable|string|max:150',
-                'practiceReleaseOfInfoOfficerPhone' => 'nullable|string|max:30',
-                'practiceReleaseOfInfoOfficerEmail' => 'nullable|email|max:150',
-                'practiceItVendorName' => 'nullable|string|max:150',
-                'practiceComplianceHotlineNumber' => 'nullable|string|max:30',
-                'practiceComplianceHotlineEmail' => 'nullable|email|max:150',
-                'practiceHotlinePosterCount' => 'nullable|integer|min:0|max:999',
-                'practiceCommitteeMembers.*.name' => 'nullable|string|max:150',
-                'practiceCommitteeMembers.*.title' => 'nullable|string|max:150',
-                'practiceGoverningBoardMembers.*.name' => 'nullable|string|max:150',
-                'practiceGoverningBoardMembers.*.title' => 'nullable|string|max:150',
-            ]);
-
             $filterMembers = fn (array $members) => collect($members)
                 ->filter(fn ($m) => trim($m['name'] ?? '') !== '')
                 ->values()
@@ -474,20 +480,14 @@ new class extends Component
             return;
         }
 
-        $user = User::findOrFail($this->userId);
-        $name = "{$user->name} ({$user->email})";
+        try {
+            $name = app(\App\Services\UserRemoval::class)->delete(User::findOrFail($this->userId), auth()->user());
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->addError('delete', $e->errors()['delete'][0]);
+            $this->dispatch('toast', message: $e->errors()['delete'][0], type: 'error');
 
-        if ($user->practice?->logo_path) {
-            Storage::disk('local')->delete($user->practice->logo_path);
+            return;
         }
-
-        foreach ($user->orders as $order) {
-            $order->deleteCascadingFiles();
-        }
-
-        $user->delete();
-
-        ActivityLog::record('user.deleted', "{$name} was deleted.", user: auth()->user());
 
         session()->flash('toast', "{$name} deleted.");
         $this->redirect(route('admin.users'), navigate: true);

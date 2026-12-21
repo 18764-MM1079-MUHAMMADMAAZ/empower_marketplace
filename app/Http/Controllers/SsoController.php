@@ -27,6 +27,22 @@ class SsoController extends Controller
             return $invalidRedirect;
         }
 
+        // A partner link only ever signs in a client who could sign in themselves: never an Empower
+        // admin, and never a deactivated user or one whose practice account is suspended.
+        $user = $loginToken->user;
+
+        if (! $user || $user->isAdmin() || $user->signInBlockMessage() !== null) {
+            SsoLoginToken::valid()->where('id', $loginToken->id)->update(['consumed_at' => now()]);
+
+            ActivityLog::record(
+                'sso.login_refused',
+                "A partner sign-in link ({$loginToken->ssoPartner->name}) was refused: ".($user?->isAdmin() ? 'admin account' : 'account not active').'.',
+                user: $user,
+            );
+
+            return redirect()->route('login')->with('status', 'This account can\'t be signed in from a partner link. Please log in normally.');
+        }
+
         $claimed = SsoLoginToken::valid()->where('id', $loginToken->id)->update(['consumed_at' => now()]);
 
         if ($claimed === 0) {

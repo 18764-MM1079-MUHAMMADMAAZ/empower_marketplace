@@ -7,6 +7,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Credential-verification clients for the "Sign in with talkEHR" and "Sign in with CareCloud" buttons
@@ -62,7 +63,8 @@ class EmpowerSsoApiClient
                 Log::warning('SSO login declined or failed', [
                     'provider' => $provider,
                     'http_status' => $response->status(),
-                    'body' => $json ?? $response->body(),
+                    // The partner's message only: a full reply can carry a person's details.
+                    'message' => Str::limit(is_array($json) ? (string) json_encode($json['message'] ?? $json['error'] ?? null) : (string) $response->body(), 300),
                 ]);
             }
 
@@ -78,7 +80,8 @@ class EmpowerSsoApiClient
         $data = $json['data'] ?? null;
 
         if (! is_array($data) || ! isset($data['email'])) {
-            Log::warning('SSO login succeeded but returned no usable data', ['provider' => $provider, 'body' => $json]);
+            // Field names only: the reply itself holds the person's name and practice.
+            Log::warning('SSO login succeeded but returned no usable data', ['provider' => $provider, 'keys' => array_keys($json ?? []), 'data_keys' => is_array($data) ? array_keys($data) : null]);
 
             return new EmpowerSsoLoginResult(success: false, declineMessage: 'Invalid username or password.');
         }
@@ -88,10 +91,10 @@ class EmpowerSsoApiClient
         // talkEHR nests the specialty under "practice"; CareCloud sends it at the top level of "data".
         $specialty = trim((string) (($practice['specialty'] ?? null) ?: ($data['specialty'] ?? null) ?: ($data['specialization'] ?? null) ?: ''));
 
-        // TEMPORARY diagnostic (remove once confirmed): whether the partner sent the practice's phone
+        // Diagnostic, written only when LOG_LEVEL=debug: whether the partner sent the practice's phone
         // and address, and whether the practices list carries any details. Presence flags, counts
         // and IDs only, no personal data.
-        Log::warning('SSO login practice details', [
+        Log::debug('SSO login practice details', [
             'provider' => $provider,
             'selected_practice_id' => $data['selected_practice_id'] ?? null,
             'practice_object_id' => $practice['id'] ?? null,

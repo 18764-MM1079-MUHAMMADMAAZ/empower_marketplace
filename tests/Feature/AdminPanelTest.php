@@ -706,7 +706,7 @@ class AdminPanelTest extends TestCase
             'order_id' => $submission->order_id,
         ]);
 
-        Mail::assertSent(ClientReviewerQuestionMail::class, fn ($mail) => $mail->hasTo($submission->order->user->email)
+        Mail::assertQueued(ClientReviewerQuestionMail::class, fn ($mail) => $mail->hasTo($submission->order->user->email)
             && $mail->question->is($question));
     }
 
@@ -986,7 +986,7 @@ class AdminPanelTest extends TestCase
             ->test('admin.submission-detail', ['submission' => $submission])
             ->call('approve');
 
-        Mail::assertSent(ClientSubmissionStatusMail::class, fn ($mail) => $mail->hasTo($submission->order->user->email));
+        Mail::assertQueued(ClientSubmissionStatusMail::class, fn ($mail) => $mail->hasTo($submission->order->user->email));
     }
 
     public function test_admin_can_reject_a_submission_with_notes(): void
@@ -1104,7 +1104,7 @@ class AdminPanelTest extends TestCase
             ->test('admin.submission-detail', ['submission' => $submission])
             ->call('sendBackForResubmission');
 
-        Mail::assertSent(ClientSubmissionStatusMail::class, function ($mail) use ($client) {
+        Mail::assertQueued(ClientSubmissionStatusMail::class, function ($mail) use ($client) {
             $html = $mail->render();
 
             return $mail->hasTo($client->email)
@@ -1185,7 +1185,7 @@ class AdminPanelTest extends TestCase
             ->set('reviewerNotes', 'Please re-upload a signed copy.')
             ->call('reject');
 
-        Mail::assertSent(ClientSubmissionStatusMail::class, fn ($mail) => $mail->hasTo($submission->order->user->email));
+        Mail::assertQueued(ClientSubmissionStatusMail::class, fn ($mail) => $mail->hasTo($submission->order->user->email));
     }
 
     public function test_rejecting_without_notes_fails_validation(): void
@@ -1290,7 +1290,7 @@ class AdminPanelTest extends TestCase
             ->test('admin.submission-detail', ['submission' => $submission])
             ->call('approve');
 
-        Mail::assertSent(ClientDocumentsApprovedMail::class, function ($mail) use ($clientEmail, $docOne, $docTwo) {
+        Mail::assertQueued(ClientDocumentsApprovedMail::class, function ($mail) use ($clientEmail, $docOne, $docTwo) {
             $ids = $mail->documents->pluck('id')->all();
 
             return $mail->hasTo($clientEmail)
@@ -1339,7 +1339,7 @@ class AdminPanelTest extends TestCase
             ->call('approve');
 
         $this->assertNull($document->fresh()->reviewed_at);
-        Mail::assertNotSent(ClientDocumentsApprovedMail::class);
+        Mail::assertNotQueued(ClientDocumentsApprovedMail::class);
     }
 
     public function test_every_ai_document_offers_a_custom_file_upload_even_without_its_questionnaire(): void
@@ -1734,7 +1734,7 @@ class AdminPanelTest extends TestCase
         $this->assertSame(IntakeSubmissionStatus::Approved, $submission->fresh()->status);
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'document.approved']);
 
-        Mail::assertSent(ClientDocumentsApprovedMail::class);
+        Mail::assertQueued(ClientDocumentsApprovedMail::class);
     }
 
     public function test_approving_a_document_that_is_not_ready_does_nothing(): void
@@ -2344,7 +2344,7 @@ class AdminPanelTest extends TestCase
     public function test_admin_can_delete_a_payment_log_from_the_list(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
-        $log = PaymentLog::factory()->create(['transaction_id' => 'DELETE_ME_TXN_ID']);
+        $log = PaymentLog::factory()->declined()->create(['transaction_id' => 'DELETE_ME_TXN_ID']);
 
         Livewire::actingAs($admin)
             ->test('admin.payment-log-list')
@@ -2358,7 +2358,7 @@ class AdminPanelTest extends TestCase
     public function test_admin_can_delete_a_payment_log_from_the_detail_page(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
-        $log = PaymentLog::factory()->create();
+        $log = PaymentLog::factory()->declined()->create();
 
         Livewire::actingAs($admin)
             ->test('admin.payment-log-detail', ['paymentLog' => $log])
@@ -2901,7 +2901,7 @@ class AdminPanelTest extends TestCase
             ->call('send')
             ->assertHasNoErrors();
 
-        Mail::assertSent(DiscountCodeSharedMail::class, fn ($mail) => $mail->hasTo('jane@practice.com') && $mail->discountCode->is($discountCode));
+        Mail::assertQueued(DiscountCodeSharedMail::class, fn ($mail) => $mail->hasTo('jane@practice.com') && $mail->discountCode->is($discountCode));
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'discount_code.shared']);
     }
 
@@ -2918,7 +2918,7 @@ class AdminPanelTest extends TestCase
             ->call('send')
             ->assertHasNoErrors();
 
-        Mail::assertSent(DiscountCodeSharedMail::class, fn ($mail) => $mail->hasTo('lead@practice.com'));
+        Mail::assertQueued(DiscountCodeSharedMail::class, fn ($mail) => $mail->hasTo('lead@practice.com'));
     }
 
     public function test_admin_can_send_a_discount_code_to_a_freeform_email_address(): void
@@ -2933,7 +2933,7 @@ class AdminPanelTest extends TestCase
             ->call('send')
             ->assertHasNoErrors();
 
-        Mail::assertSent(DiscountCodeSharedMail::class, fn ($mail) => $mail->hasTo('custom@practice.com'));
+        Mail::assertQueued(DiscountCodeSharedMail::class, fn ($mail) => $mail->hasTo('custom@practice.com'));
     }
 
     public function test_sending_a_discount_code_dedupes_recipients_across_all_sources(): void
@@ -2952,7 +2952,7 @@ class AdminPanelTest extends TestCase
             ->call('send')
             ->assertHasNoErrors();
 
-        Mail::assertSentCount(3);
+        Mail::assertQueuedCount(3);
     }
 
     public function test_sending_a_discount_code_requires_at_least_one_recipient(): void
@@ -2966,7 +2966,7 @@ class AdminPanelTest extends TestCase
             ->call('send')
             ->assertHasErrors(['recipients']);
 
-        Mail::assertNothingSent();
+        Mail::assertNothingOutgoing();
     }
 
     // ── Intake upload download ───────────────────────────────────────────────
@@ -3229,5 +3229,17 @@ class AdminPanelTest extends TestCase
 
         $this->assertModelMissing($questionnaire);
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'questionnaire.deleted']);
+    }
+
+    /** A successful payment is a financial record: it is never deleted from the admin panel. */
+    public function test_a_successful_payment_log_cannot_be_deleted(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $log = PaymentLog::factory()->create(['transaction_id' => 'KEEP_ME']);
+
+        Livewire::actingAs($admin)->test('admin.payment-log-list')->call('delete', $log->id);
+        Livewire::actingAs($admin)->test('admin.payment-log-detail', ['paymentLog' => $log])->call('delete')->assertNoRedirect();
+
+        $this->assertDatabaseHas('payment_logs', ['id' => $log->id]);
     }
 }

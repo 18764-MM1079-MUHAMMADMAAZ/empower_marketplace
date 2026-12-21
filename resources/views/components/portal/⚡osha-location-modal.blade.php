@@ -1,13 +1,24 @@
 <?php
 
 use App\Models\OshaLocation;
+use App\Models\Practice;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 new class extends Component
 {
+    #[Locked]
     public int $practiceId;
+
+    /** Every request: the practice this dialog writes to is the signed-in user's own. */
+    public function boot(): void
+    {
+        if (isset($this->practiceId)) {
+            abort_unless($this->practiceId === 0 || (auth()->check() && $this->practiceId === Practice::where('user_id', auth()->id())->value('id')), 403);
+        }
+    }
 
     public bool $open = false;
 
@@ -79,6 +90,8 @@ new class extends Component
 
     public function save(): void
     {
+        abort_unless($this->practiceId > 0, 403);
+
         $this->validate();
 
         $data = [

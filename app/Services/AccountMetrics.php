@@ -35,7 +35,9 @@ class AccountMetrics
     {
         $accounts = Account::query()
             ->when($source, fn ($q) => $q->where('source', $source))
-            ->with('practices:id,account_id,billable_providers_count')
+            // Whole rows: the Accounts search and export read the practice's address, specialty,
+            // EIN and the rest from here, and a narrowed select left those blank.
+            ->with('practices')
             ->orderBy('name')
             ->get();
 

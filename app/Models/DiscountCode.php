@@ -65,6 +65,22 @@ class DiscountCode extends Model
         return $this->starts_at !== null && $this->starts_at->copy()->startOfDay()->isFuture();
     }
 
+    /**
+     * Takes one use of the code. A single UPDATE that only matches while a use is left, so it is safe
+     * when two checkouts run at the same moment. False means the limit was reached in the meantime.
+     */
+    public function claimUse(): bool
+    {
+        $claimed = static::query()
+            ->whereKey($this->getKey())
+            ->where(fn ($q) => $q->whereNull('max_uses')->orWhereColumn('used_count', '<', 'max_uses'))
+            ->increment('used_count');
+
+        $this->refresh();
+
+        return $claimed > 0;
+    }
+
     public function hasReachedUsageLimit(): bool
     {
         return $this->max_uses !== null && $this->used_count >= $this->max_uses;

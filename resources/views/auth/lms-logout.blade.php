@@ -15,10 +15,11 @@ $message ??= 'Signing you out…';
     {{-- Moodle's OpenID Connect front-channel logout URL (with the session ID) ends the LMS
     session; the iframe is never shown. Moodle refuses to render inside a frame, but the request,
     and the logout, still run. Then on to $next: home after a logout, the LMS for "Go to LMS". --}}
-    <iframe src="{{ $logoutUrl }}" title="Empower LMS sign-out" hidden onload="done()"></iframe>
-    <script>
+    <iframe src="{{ $logoutUrl }}" title="Empower LMS sign-out" hidden id="lms-logout-frame"></iframe>
+    <script nonce="{{ Vite::cspNonce() }}">
         var left = false;
         function done() { if (!left) { left = true; window.location.replace(@js($next)); } }
+        document.getElementById('lms-logout-frame').addEventListener('load', done);
         setTimeout(done, 3000);
     </script>
 </body>

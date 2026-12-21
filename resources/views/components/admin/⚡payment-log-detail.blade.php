@@ -23,6 +23,14 @@ new class extends Component
     public function delete(): void
     {
         $log = $this->log;
+
+        // A successful payment is a record of money received: it stays. Failed attempts can go.
+        if ($log->success) {
+            $this->dispatch('toast', message: 'A successful payment is a financial record and can\'t be deleted.', type: 'error');
+
+            return;
+        }
+
         $label = $log->transaction_id ?? $log->guest_email ?? $log->user?->name ?? "#{$log->id}";
         $log->delete();
 

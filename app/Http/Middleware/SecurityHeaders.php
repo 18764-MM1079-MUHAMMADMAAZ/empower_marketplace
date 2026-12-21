@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Services\CloverPayApiClient;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -18,6 +19,10 @@ class SecurityHeaders
 {
     public function handle(Request $request, Closure $next): Response
     {
+        // A fresh value for every response. Vite and Livewire put it on the script tags they write;
+        // a script without it does not run, so one injected into a page is refused by the browser.
+        $nonce = config('app.csp_script_nonce') ? Vite::useCspNonce() : null;
+
         $response = $next($request);
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');
@@ -31,7 +36,10 @@ class SecurityHeaders
 
         $response->headers->set('Content-Security-Policy', implode('; ', [
             "default-src 'self'",
-            trim("script-src 'self' 'unsafe-inline' 'unsafe-eval' {$clover['script']}"),
+            // 'unsafe-eval' stays: Alpine evaluates the expressions written in the page's attributes.
+            // 'unsafe-inline' is only kept with debug on (Laravel's error page needs it) or when
+            // the nonce is switched off with CSP_SCRIPT_NONCE=false.
+            trim("script-src 'self' ".($nonce !== null && ! config('app.debug') ? "'nonce-{$nonce}'" : "'unsafe-inline'")." 'unsafe-eval' {$clover['script']}"),
             "style-src 'self' 'unsafe-inline' https://fonts.bunny.net https://fonts.googleapis.com",
             "font-src 'self' https://fonts.bunny.net https://fonts.gstatic.com data:",
             // Clover's card form footer shows its lock icon and logo from the SDK's host.

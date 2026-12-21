@@ -68,6 +68,7 @@ class HeaderAccountMenuTest extends TestCase
 
         Livewire::test('portal')
             ->set('selectedPackageId', $package->id)
+            ->set('billableProviders', 1)
             ->set('accountName', 'Jane Provider')
             ->set('accountEmail', 'jane@practice.com')
             ->set('billingAddress1', '7 Clyde Road')
@@ -91,6 +92,7 @@ class HeaderAccountMenuTest extends TestCase
         Livewire::actingAs($user)
             ->test('portal')
             ->set('selectedPackageId', $package->id)
+            ->set('billableProviders', 1)
             ->set('billingAddress1', '7 Clyde Road')
             ->set('billingCity', 'Somerset')
             ->set('billingState', 'NJ')

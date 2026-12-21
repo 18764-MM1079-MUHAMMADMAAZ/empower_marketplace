@@ -29,9 +29,9 @@ new class extends Component
 
     public function signOutDevice(string $sessionId): void
     {
-        $device = $this->devices->firstWhere('id', $sessionId);
+        $device = $this->devices->firstWhere('key', $sessionId);
 
-        if (! $device || $device['current'] || ! UserSessions::for(auth()->user())->signOut($sessionId)) {
+        if (! $device || $device['current'] || ! UserSessions::for(auth()->user())->signOut($device['id'])) {
             $this->dispatch('toast', message: 'That device is already signed out.', type: 'error');
             unset($this->devices);
 
@@ -143,7 +143,7 @@ $others = $this->devices->where('current', false)->count();
             @php
             $method = UserSessions::signInMethodLabel($device['sign_in_method']);
             @endphp
-            <li class="flex flex-wrap items-center justify-between gap-3 p-4" wire:key="device-{{ $device['id'] }}" data-device @if($device['current']) data-current-device @endif>
+            <li class="flex flex-wrap items-center justify-between gap-3 p-4" wire:key="device-{{ $device['key'] }}" data-device @if($device['current']) data-current-device @endif>
                 <div class="flex items-start gap-3 min-w-0">
                     <span class="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-lg bg-[#f1f5f9] text-[#334155]" aria-hidden="true">
                         @if($device['mobile'])
@@ -176,7 +176,7 @@ $others = $this->devices->where('current', false)->count();
                 @if($device['current'])
                 <span class="text-xs text-[#5d6e7f]">Current session</span>
                 @else
-                <button type="button" wire:click="signOutDevice(@js($device['id']))"
+                <button type="button" wire:click="signOutDevice(@js($device['key']))"
                     class="inline-flex h-9 items-center rounded-lg border border-[#cbd5e1] bg-white px-3.5 text-xs font-semibold text-[#173045] hover:bg-[#f4f7fb] transition-colors"
                     wire:loading.attr="disabled" wire:target="signOutDevice">
                     Sign out

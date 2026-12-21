@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\OrderStatus;
 use App\Mail\FinanceDailyReportMail;
+use App\Models\ActivityLog;
 use App\Models\Order;
 use App\Services\FinanceOrderForms;
 use Illuminate\Console\Attributes\Description;
@@ -24,10 +25,35 @@ use Illuminate\Support\Facades\Mail;
 #[Description('Emails Finance a daily CSV of new subscriptions and cancellations')]
 class SendFinanceDailyReport extends Command
 {
+    /** The activity log entry that marks a day as reported (or checked and found empty). */
+    private const REPORTED = 'finance.daily_report';
+
+    /** How far back a run looks for days an earlier run missed. */
+    private const CATCH_UP_DAYS = 14;
+
     public function handle(): int
     {
-        $date = $this->option('date') ? Carbon::parse($this->option('date')) : now()->subDay();
+        if ($this->option('date')) {
+            return $this->report(Carbon::parse($this->option('date')));
+        }
 
+        // Yesterday, plus any day since the last report that was missed (server or cron down at
+        // 07:00). Each day is its own report and is marked in the activity log once handled.
+        $yesterday = now()->subDay()->startOfDay();
+        $last = ActivityLog::where('event_type', self::REPORTED)->latest('id')->first()?->metadata['date'] ?? null;
+        $from = $last ? Carbon::parse($last)->addDay()->startOfDay() : $yesterday->copy();
+        $from = $from->max($yesterday->copy()->subDays(self::CATCH_UP_DAYS - 1));
+
+        for ($date = $from; $date->lte($yesterday); $date = $date->copy()->addDay()) {
+            $this->report($date->copy());
+            ActivityLog::record(self::REPORTED, "Finance daily report handled for {$date->toDateString()}.", metadata: ['date' => $date->toDateString()]);
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function report(Carbon $date): int
+    {
         $rows = $this->newSubscriptionRows($date)->concat($this->reversalRows($date));
 
         if ($rows->isEmpty()) {

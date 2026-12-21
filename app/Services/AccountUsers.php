@@ -68,6 +68,11 @@ class AccountUsers
         }
 
         $user->forceFill(['is_active' => $active])->save();
+
+        // Turning a login off ends that person's sessions on every device straight away.
+        if (! $active && config('session.driver') === 'database') {
+            DB::connection(config('session.connection'))->table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+        }
         $this->log($user, 'login', 'Login '.($active ? 'turned on' : 'turned off').' by the Empower team', $by);
     }
 

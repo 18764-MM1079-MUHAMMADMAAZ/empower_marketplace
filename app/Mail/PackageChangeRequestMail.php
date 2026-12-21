@@ -2,16 +2,19 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\PlanChangeRequest;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 /** To admins: someone asked, on an account page, to move the account to another package. */
-class PackageChangeRequestMail extends Mailable
+class PackageChangeRequestMail extends Mailable implements ShouldQueue
 {
-    use SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     public function __construct(public PlanChangeRequest $request) {}
 

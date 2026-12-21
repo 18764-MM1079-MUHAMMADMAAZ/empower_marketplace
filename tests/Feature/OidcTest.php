@@ -442,11 +442,19 @@ class OidcTest extends TestCase
             ->assertRedirect(config('oidc.moodle.launch_url'));
     }
 
+    /** What the LMS sends back at sign-out: the ID token this application issued to that user. */
+    private function hintFor(User $user): string
+    {
+        return app(OidcTokenIssuer::class)->idToken($user, config('oidc.moodle.client_id'), null, time());
+    }
+
     public function test_logging_out_of_the_lms_forgets_its_session(): void
     {
-        $this->actingAs($this->clientWith('professional'))
+        $user = $this->clientWith('professional');
+
+        $this->actingAs($user)
             ->withCookie(LmsBrowserSession::COOKIE, json_encode(['user' => 1, 'sid' => 'x']))
-            ->get(route('oidc.logout'))
+            ->get(route('oidc.logout', ['id_token_hint' => $this->hintFor($user)]))
             ->assertCookieExpired(LmsBrowserSession::COOKIE);
     }
 
@@ -454,17 +462,46 @@ class OidcTest extends TestCase
     {
         $user = $this->clientWith('professional');
 
-        $this->actingAs($user)->get(route('oidc.logout', ['post_logout_redirect_uri' => 'https://lms.test/login/index.php']))
+        $this->actingAs($user)->get(route('oidc.logout', ['id_token_hint' => $this->hintFor($user), 'post_logout_redirect_uri' => 'https://lms.test/login/index.php']))
             ->assertRedirect('https://lms.test/login/index.php');
         $this->assertGuest();
 
-        $this->actingAs($user)->get(route('oidc.logout', ['post_logout_redirect_uri' => 'https://lms.test.evil.com/']))
+        $this->actingAs($user)->get(route('oidc.logout', ['id_token_hint' => $this->hintFor($user), 'post_logout_redirect_uri' => 'https://lms.test.evil.com/']))
             ->assertRedirect(route('login'));
     }
 
     public function test_lms_logout_without_a_return_address_ends_on_the_marketplace_login(): void
     {
-        $this->actingAs($this->clientWith('professional'))->get(route('oidc.logout'))->assertRedirect(route('login'));
+        $user = $this->clientWith('professional');
+
+        $this->actingAs($user)->get(route('oidc.logout', ['id_token_hint' => $this->hintFor($user)]))->assertRedirect(route('login'));
         $this->assertGuest();
+    }
+
+    public function test_a_plain_link_to_the_sign_out_address_asks_first_and_does_not_sign_the_client_out(): void
+    {
+        $user = $this->clientWith('professional');
+        $other = $this->clientWith('professional');
+
+        $this->actingAs($user)->get(route('oidc.logout'))->assertOk()->assertSee('Sign out of Empower Marketplace?');
+        $this->assertAuthenticatedAs($user);
+
+        // Another user's token, a token for another audience and a tampered token prove nothing.
+        $forOtherAudience = app(OidcTokenIssuer::class)->idToken($user, 'some-other-client', null, time());
+        $tampered = substr($this->hintFor($user), 0, -6).'AAAAAA';
+
+        foreach ([$this->hintFor($other), $forOtherAudience, $tampered, 'not-a-token'] as $hint) {
+            $this->actingAs($user)->get(route('oidc.logout', ['id_token_hint' => $hint]))->assertOk()->assertSee('Sign out of Empower Marketplace?');
+            $this->assertAuthenticatedAs($user);
+        }
+
+        $this->actingAs($user)->post(route('oidc.logout.confirm'), ['post_logout_redirect_uri' => 'https://lms.test/login/index.php'])
+            ->assertRedirect('https://lms.test/login/index.php');
+        $this->assertGuest();
+    }
+
+    public function test_the_sign_out_address_with_nobody_signed_in_goes_straight_on(): void
+    {
+        $this->get(route('oidc.logout'))->assertRedirect(route('login'));
     }
 }

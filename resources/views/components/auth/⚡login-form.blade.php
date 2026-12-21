@@ -11,6 +11,7 @@ use App\Services\EmpowerSsoApiClient;
 use App\Services\EmpowerSsoLoginResult;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Mail;
@@ -65,6 +66,14 @@ new class extends Component
     private function throttleKey(): string
     {
         return Str::transliterate(Str::lower($this->email).'|'.request()->ip());
+    }
+
+    /** Wrong passwords for one account from any address: stops a guesser who keeps changing address. */
+    private const MAX_ACCOUNT_FAILURES_PER_HOUR = 20;
+
+    private function accountThrottleKey(): string
+    {
+        return 'login-account:'.sha1(Str::lower(trim($this->email)));
     }
 
     private function ssoThrottleKey(): string
@@ -199,10 +208,17 @@ new class extends Component
             return;
         }
 
+        if (RateLimiter::tooManyAttempts($this->accountThrottleKey(), self::MAX_ACCOUNT_FAILURES_PER_HOUR)) {
+            $this->failWith('email', 'Too many login attempts. Please try again later, or reset your password.');
+
+            return;
+        }
+
         // Check the password without signing in yet: an account with two-step verification still
         // needs its code first.
         if (! Auth::validate(['email' => $this->email, 'password' => $this->password])) {
             RateLimiter::hit($this->throttleKey(), self::LOGIN_DECAY_SECONDS);
+            RateLimiter::hit($this->accountThrottleKey(), 3600);
 
             $attempted = User::where('email', $this->email)->first();
             $this->logFailedSignIn($attempted, $attempted ? 'incorrect password' : 'unknown email', $attempted ? null : $this->email);
@@ -353,6 +369,14 @@ new class extends Component
         }
 
         $key = 'two-factor|'.$user->id;
+        // A second, slower limit: at most 15 wrong codes an hour for one account, however they are spaced.
+        $hourKey = 'two-factor-hour|'.$user->id;
+
+        if (RateLimiter::tooManyAttempts($hourKey, 15)) {
+            $this->failWith('twoFactorCode', 'Too many wrong codes. Please wait '.max(1, (int) ceil(RateLimiter::availableIn($hourKey) / 60)).' minutes and try again.');
+
+            return;
+        }
 
         if (RateLimiter::tooManyAttempts($key, self::MAX_LOGIN_ATTEMPTS)) {
             $this->failWith('twoFactorCode', 'Too many tries. Please wait '.RateLimiter::availableIn($key).' seconds and try again.');
@@ -377,6 +401,7 @@ new class extends Component
 
         if (! $valid) {
             RateLimiter::hit($key, self::LOGIN_DECAY_SECONDS);
+            RateLimiter::hit($hourKey, 3600);
             $this->logFailedSignIn($user, $this->useRecoveryCode ? 'incorrect two-step recovery code' : 'incorrect two-step code');
             $this->failWith('twoFactorCode', $this->useRecoveryCode ? "That recovery code didn't work." : "That code didn't work. Check your authenticator app and try again.");
 
@@ -581,9 +606,8 @@ new class extends Component
         $detailsAvailable = $chosenId === null || $chosenId === $result->selectedPracticeId;
         $chosenName = collect($result->practices)->firstWhere('id', $chosenId)['name'] ?? $result->practiceName;
 
-        // TEMPORARY diagnostic (remove once confirmed), paired with the one in EmpowerSsoApiClient:
-        // which practice was picked, and whether its phone/address could be taken from the response.
-        Log::warning('SSO login practice chosen', [
+        // Diagnostic, written only when LOG_LEVEL=debug: which practice was picked and what came with it.
+        Log::debug('SSO login practice chosen', [
             'provider' => $this->ssoProvider,
             'chosen_practice_id' => $chosenId,
             'selected_practice_id' => $result->selectedPracticeId,
@@ -593,14 +617,32 @@ new class extends Component
         ]);
 
         // Match by the partner's permanent user ID first (emails change), then by email.
-        $user = ($result->externalUserId ? User::where('external_id', $result->externalUserId)->first() : null)
+        $sourceSystem = $this->ssoProvider === 'carecloud' ? 'cch' : 'talkehr';
+
+        // The partner's user id only identifies a user of that partner: an id talkEHR sends never
+        // matches an account that belongs to a CareCloud practice, and the other way round.
+        $user = ($result->externalUserId
+            ? User::where('external_id', $result->externalUserId)
+                ->whereDoesntHave('practice', fn ($practice) => $practice->whereNotNull('source_system')->where('source_system', '!=', $sourceSystem))
+                ->first()
+            : null)
             ?? User::where('email', $result->email)->first();
 
-        $sourceSystem = $this->ssoProvider === 'carecloud' ? 'cch' : 'talkehr';
+        // An Empower admin never signs in through a partner, and a partner's details never overwrite theirs.
+        if ($user?->isAdmin()) {
+            $this->logFailedSignIn($user, 'partner sign-in matched an admin account');
+            $this->failWith('ssoPassword', 'This account can\'t sign in with '.$this->ssoProviderLabel().'. Please log in with your Empower email and password.');
+
+            return;
+        }
 
         if (! $user) {
             $generatedPassword = Str::password(16);
 
+            // The user and their practice are saved together: a failure never leaves a user with no practice.
+            DB::beginTransaction();
+
+            try {
             $user = User::create([
                 'name' => trim("{$result->firstName} {$result->lastName}") ?: $result->email,
                 'email' => $result->email,
@@ -652,6 +694,13 @@ new class extends Component
                 $practiceAttributes['provider_code'] = $result->practiceProviderCode;
             }
             Practice::create($practiceAttributes);
+
+                DB::commit();
+            } catch (\Throwable $e) {
+                DB::rollBack();
+
+                throw $e;
+            }
 
             try {
                 Mail::to($user->email)->queue(new WelcomeCredentialsMail($user, $generatedPassword));

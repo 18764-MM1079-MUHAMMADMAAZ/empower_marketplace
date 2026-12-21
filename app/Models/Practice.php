@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\EncryptedWhenStored;
 use App\Services\AccountResolver;
 use Database\Factories\PracticeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -73,6 +74,7 @@ class Practice extends Model
     {
         return [
             'is_profile_locked' => 'boolean',
+            'tax_id' => EncryptedWhenStored::class,
             'account_status' => 'boolean',
             'be_id' => 'integer',
             'be_parent_id' => 'integer',

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\ClientActivity;
 use App\Services\CompliancePdf;
+use App\Services\PdfHtml;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -60,7 +61,7 @@ class AccountActivityExportController extends Controller
         $pdf->setHeaderMargin(8);
         $pdf->setPrintHeader(true);
         $pdf->AddPage();
-        $pdf->writeHTML($html, true, false, true, false, '');
+        $pdf->writeHTML(PdfHtml::withoutRemoteResources($html), true, false, true, false, '');
 
         return response((string) $pdf->Output('', 'S'), 200, [
             'Content-Type' => 'application/pdf',

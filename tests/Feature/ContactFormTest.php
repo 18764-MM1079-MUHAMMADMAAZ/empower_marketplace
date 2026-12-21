@@ -267,7 +267,7 @@ class ContactFormTest extends TestCase
 
         $lead = Lead::where('email', 'jane@practice.com')->first();
 
-        Mail::assertSent(LeadConfirmationMail::class, function ($mail) use ($lead) {
+        Mail::assertQueued(LeadConfirmationMail::class, function ($mail) use ($lead) {
             return $mail->hasTo('jane@practice.com') && $mail->lead->is($lead)
                 && str_contains($mail->render(), 'Provider Family Medicine');
         });
@@ -283,9 +283,9 @@ class ContactFormTest extends TestCase
 
         $this->fillValid(Livewire::test('contact-dialog'))->call('submit');
 
-        Mail::assertSent(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($admin->email));
-        Mail::assertSent(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($otherAdmin->email));
-        Mail::assertNotSent(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo('client@empower.test'));
+        Mail::assertQueued(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($admin->email));
+        Mail::assertQueued(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($otherAdmin->email));
+        Mail::assertNotQueued(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo('client@empower.test'));
     }
 
     public function test_submitting_does_not_error_when_no_admin_exists(): void
@@ -296,7 +296,7 @@ class ContactFormTest extends TestCase
             ->call('submit')
             ->assertSet('submitted', true);
 
-        Mail::assertNotSent(NewLeadNotificationMail::class);
+        Mail::assertNotQueued(NewLeadNotificationMail::class);
     }
 
     public function test_billable_providers_is_required(): void

@@ -133,6 +133,9 @@ new class extends Component
             return;
         }
 
+        // Checked before it is opened: only a Word file of a sane size reaches the parser.
+        $this->validateOnly('manualTemplateFile', ['manualTemplateFile' => 'file|mimes:docx|max:10240']);
+
         $this->pendingSchema = app(QuestionnaireSchemaGenerator::class)
             ->generate($this->manualTemplateFile->getRealPath(), $this->prefix);
     }
@@ -185,7 +188,8 @@ new class extends Component
         $questionnaireFilePath = null;
 
         if ($this->questionnaireFile) {
-            $filename = $this->title.'.docx';
+            // The title is typed by an admin: slashes, dots and other path characters never reach the file name.
+            $filename = (trim(preg_replace('/[^\p{L}\p{N} _()&,-]+/u', ' ', $this->title)) ?: 'Questionnaire').'.docx';
             Storage::disk('public')->putFileAs('Manuals/Questionnaires', $this->questionnaireFile, $filename);
             $questionnaireFilePath = 'Manuals/Questionnaires/'.$filename;
         }

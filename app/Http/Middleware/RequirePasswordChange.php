@@ -33,7 +33,7 @@ class RequirePasswordChange
         }
 
         if (! $request->isMethod('GET')
-            || $request->routeIs('account', 'password.edit', 'oidc.logout')
+            || $request->routeIs('account', 'password.edit', 'oidc.logout', 'oidc.logout.confirm')
             || str_starts_with($request->path(), 'livewire')) {
             return $next($request);
         }

@@ -291,7 +291,8 @@ class EmpowerPaymentApiClientTest extends TestCase
 
         Log::shouldHaveReceived('info')->withArgs(
             fn (string $message, array $context) => $message === 'Empower Payment API charge succeeded'
-                && $context['body']['data']['id'] === 'TXNABC999'
+                && $context['transaction_id'] === 'TXNABC999'
+                && ! array_key_exists('body', $context)
                 && ! str_contains(json_encode($context), '4111111111111111')
                 && ! str_contains(json_encode($context), '123')
         )->once();

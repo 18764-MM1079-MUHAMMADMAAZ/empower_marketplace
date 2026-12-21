@@ -135,7 +135,7 @@ class PortalTest extends TestCase
         $this->withoutVite()->get(route('portal'))
             ->assertOk()
             ->assertSee('Choose a package to continue')
-            ->assertSee('View packages')
+            ->assertSeeInOrder(['View', 'packages'])
             ->assertDontSee('Payment Details')
             ->assertDontSee('Selected package: Essential');
 
@@ -395,7 +395,7 @@ class PortalTest extends TestCase
             ->set('updatesEmail', 'interested@practice.com')
             ->call('signUpForUpdates')
             ->assertHasNoErrors()
-            ->assertSee('email you as soon as this package is available');
+            ->assertSeeInOrder(['email you as soon as this', 'package is available']);
 
         $this->assertDatabaseHas('leads', [
             'email' => 'interested@practice.com',
@@ -805,7 +805,7 @@ class PortalTest extends TestCase
             ->call('pay', 'Jane Provider', '4242 4242 4242 4242', '12/27', '123')
             ->assertHasErrors(['accountEmail']);
 
-        Mail::assertNothingSent();
+        Mail::assertNothingOutgoing();
     }
 
     public function test_authenticated_user_paying_does_not_require_account_fields(): void
@@ -2354,10 +2354,11 @@ class PortalTest extends TestCase
         $user = User::factory()->create();
         Practice::factory()->create(['user_id' => $user->id]);
         $order = Order::factory()->trialing()->create(['user_id' => $user->id]);
+        // The dashboard is only reached once the intake is approved.
+        IntakeSubmission::factory()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)
             ->test('portal')
-            ->set('step', 5)
             ->set('dashboardOrderId', $order->id)
             ->call('updateTrialCard', $order->id, '4242 4242 4242 4242', '11/28', '321')
             ->assertHasNoErrors();
@@ -2379,10 +2380,11 @@ class PortalTest extends TestCase
         $user = User::factory()->create();
         Practice::factory()->create(['user_id' => $user->id]);
         $order = Order::factory()->trialing()->create(['user_id' => $user->id]);
+        // The dashboard is only reached once the intake is approved.
+        IntakeSubmission::factory()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)
             ->test('portal')
-            ->set('step', 5)
             ->set('dashboardOrderId', $order->id)
             ->call('updateTrialCard', $order->id, '123', '11/28', '321')
             ->assertHasErrors(['cardNumber']);
@@ -2395,10 +2397,11 @@ class PortalTest extends TestCase
         $user = User::factory()->create();
         Practice::factory()->create(['user_id' => $user->id]);
         $order = Order::factory()->trialing()->create(['user_id' => $user->id]);
+        // The dashboard is only reached once the intake is approved.
+        IntakeSubmission::factory()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)
             ->test('portal')
-            ->set('step', 5)
             ->set('dashboardOrderId', $order->id)
             ->assertSee('Free trial active')
             ->assertSee('Proceed with Payment')
@@ -2429,10 +2432,11 @@ class PortalTest extends TestCase
         $user = User::factory()->create();
         Practice::factory()->create(['user_id' => $user->id]);
         $order = Order::factory()->pastDue()->create(['user_id' => $user->id]);
+        // The dashboard is only reached once the intake is approved.
+        IntakeSubmission::factory()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)
             ->test('portal')
-            ->set('step', 5)
             ->set('dashboardOrderId', $order->id)
             ->assertSee('couldn')
             ->assertSee($order->last_renewal_error);
@@ -2443,10 +2447,11 @@ class PortalTest extends TestCase
         $user = User::factory()->create();
         Practice::factory()->create(['user_id' => $user->id]);
         $order = Order::factory()->convertedFromTrial()->create(['user_id' => $user->id]);
+        // The dashboard is only reached once the intake is approved.
+        IntakeSubmission::factory()->approved()->create(['order_id' => $order->id]);
 
         Livewire::actingAs($user)
             ->test('portal')
-            ->set('step', 5)
             ->set('dashboardOrderId', $order->id)
             ->assertSee('Renews')
             ->assertSee($order->next_bill_date->format('M j, Y'));
@@ -2852,7 +2857,7 @@ class PortalTest extends TestCase
         ]);
 
         $page = Livewire::actingAs($user)->test('portal')
-            ->set('step', 3)
+            ->dispatch('intake-wizard-review-requested')
             ->set('certifiedByName', 'Jon Abbey')->set('certifiedByTitle', 'Owner')
             ->set('certifiedSignature', 'Jon Abbey')->set('certifyChecked', true)
             ->call('finalizeIntake')
@@ -2880,7 +2885,7 @@ class PortalTest extends TestCase
             'wizard_skipped_screens' => ['t_officers', 't_it', 't_hotline'],
         ]);
 
-        $rows = collect(Livewire::actingAs($user)->test('portal')->set('step', 3)->instance()->answerSummaryRows)->keyBy('label');
+        $rows = collect(Livewire::actingAs($user)->test('portal')->dispatch('intake-wizard-review-requested')->instance()->answerSummaryRows)->keyBy('label');
 
         $this->assertSame(4, $rows['Practice basics']['done']);
         $this->assertSame(2, $rows['Your team']['done']);
@@ -2983,7 +2988,7 @@ class PortalTest extends TestCase
             'event_type' => 'submission.submitted',
         ]);
 
-        Mail::assertSent(AdminIntakeSubmittedMail::class, fn ($mail) => $mail->hasTo($admin->email));
+        Mail::assertQueued(AdminIntakeSubmittedMail::class, fn ($mail) => $mail->hasTo($admin->email));
 
         $this->assertSame(1, $admin->fresh()->unreadNotifications()->count());
         $this->assertSame('Intake submitted for review', $admin->fresh()->notifications()->first()->data['title']);
@@ -3100,13 +3105,36 @@ class PortalTest extends TestCase
             'payment_status' => PaymentStatus::SimulatedPaid,
             'status' => OrderStatus::Paid,
         ]);
-        IntakeSubmission::factory()->approved()->create(['order_id' => $order->id]);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::UnderReview, 'wizard_screen' => 'done']);
 
-        Livewire::actingAs($user)
-            ->test('portal')
-            ->set('step', 4)
-            ->call('checkApproval')
-            ->assertSet('step', 5);
+        $page = Livewire::actingAs($user)->test('portal')->assertSet('step', 4);
+
+        $submission->update(['status' => IntakeSubmissionStatus::Approved, 'reviewed_at' => now()]);
+
+        $page->call('checkApproval')->assertSet('step', 5);
+    }
+
+    public function test_the_waiting_screen_follows_a_submission_that_was_sent_back(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->locked()->create(['user_id' => $user->id]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
+        $order = Order::factory()->create([
+            'user_id' => $user->id,
+            'package_id' => $package->id,
+            'payment_status' => PaymentStatus::SimulatedPaid,
+            'status' => OrderStatus::Paid,
+        ]);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::UnderReview, 'wizard_screen' => 'done']);
+
+        $page = Livewire::actingAs($user)->test('portal')->assertSet('step', 4);
+
+        // Nothing changed: the check leaves the client where they are.
+        $page->call('checkApproval')->assertSet('step', 4);
+
+        $submission->update(['status' => IntakeSubmissionStatus::Draft]);
+
+        $page->call('checkApproval')->assertSet('step', 3);
     }
 
     public function test_step_4_shows_every_order_in_the_batch_and_waits_for_all_to_be_approved(): void

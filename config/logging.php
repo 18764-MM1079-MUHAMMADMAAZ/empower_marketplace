@@ -7,6 +7,9 @@ use Monolog\Processor\PsrLogMessageProcessor;
 
 return [
 
+    // Comma-separated addresses emailed when an error is reported (App\Services\ErrorAlerts). Empty = off.
+    'alert_email' => env('LOG_ALERT_EMAIL'),
+
     /*
     |--------------------------------------------------------------------------
     | Default Log Channel

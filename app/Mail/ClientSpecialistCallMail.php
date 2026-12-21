@@ -2,15 +2,18 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\SpecialistCallRequest;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class ClientSpecialistCallMail extends Mailable
+class ClientSpecialistCallMail extends Mailable implements ShouldQueue
 {
-    use SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     /** @param 'requested'|'scheduled'|'cancelled' $event */
     public function __construct(public SpecialistCallRequest $call, public string $event) {}

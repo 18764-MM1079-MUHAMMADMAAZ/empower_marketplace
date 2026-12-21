@@ -18,6 +18,7 @@ use App\Models\OshaLocation;
 use App\Models\Practice;
 use App\Services\CompliancePdfGenerator;
 use App\Support\ManualQuestionSets;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Collection;
@@ -31,9 +32,18 @@ use PhpOffice\PhpWord\Settings;
 use PhpOffice\PhpWord\TemplateProcessor;
 use ZipArchive;
 
-class GenerateComplianceDocument implements ShouldQueue
+class GenerateComplianceDocument implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
+
+    /** A second "regenerate" for the same document while one is queued or running is dropped, so two
+     *  workers never write the same files at once. The lock frees itself after 10 minutes at most. */
+    public int $uniqueFor = 600;
+
+    public function uniqueId(): string
+    {
+        return implode(':', [$this->order->id, $this->documentType->value, $this->oshaLocation?->id ?? 0, $this->intakeUpload?->id ?? 0]);
+    }
 
     public function __construct(
         public readonly Order $order,
@@ -51,6 +61,20 @@ class GenerateComplianceDocument implements ShouldQueue
      */
     private bool $wasApprovedBeforeThisRun = false;
 
+    /**
+     * Called when the worker gives up on this job, including when it stops the job for running too
+     * long (handle()'s own catch never runs then). Without it the document would say "Generating" for ever.
+     */
+    public function failed(?\Throwable $e): void
+    {
+        GeneratedDocument::where('order_id', $this->order->id)
+            ->where('document_type', $this->documentType)
+            ->where('osha_location_id', $this->oshaLocation?->id)
+            ->where('intake_upload_id', $this->intakeUpload?->id)
+            ->where('status', DocumentStatus::Generating)
+            ->update(['status' => DocumentStatus::Failed, 'failure_reason' => 'Generating this document took too long, or the background job stopped. Please try again.']);
+    }
+
     public function handle(CompliancePdfGenerator $pdfGenerator): void
     {
         // Uploaded by an admin, never generated. Nothing should dispatch these, but older
@@ -59,7 +83,7 @@ class GenerateComplianceDocument implements ShouldQueue
             return;
         }
 
-        $doc = GeneratedDocument::firstOrCreate(
+        $doc = GeneratedDocument::firstOrCreateOnce(
             [
                 'order_id' => $this->order->id,
                 'document_type' => $this->documentType,

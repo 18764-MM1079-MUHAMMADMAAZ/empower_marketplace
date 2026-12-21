@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
@@ -18,9 +19,8 @@ class DatabaseSeeder extends Seeder
         $this->call(CompliancePolicySeeder::class);
         $this->call(IntakeSectionSeeder::class);
 
-        // Admins: they sign in with this temporary password and must choose their own on
-        // first login (RequirePasswordChange).
-        $temporaryPassword = 'Empower@2026!';
+        // Admins: a new admin gets a random password nobody knows and sets their own with "Forgot
+        // password" on the sign-in page. An admin who already exists is left exactly as they are.
 
         foreach ([
             'Admin' => 'muhammadkashif8@carecloud.com',
@@ -30,11 +30,10 @@ class DatabaseSeeder extends Seeder
             'Adnan Ali' => 'adnanali2@carecloud.com',
             'Lorraine' => 'lorraine@empowerhcp.com',
         ] as $name => $email) {
-            User::updateOrCreate(['email' => $email], [
+            User::firstOrCreate(['email' => $email], [
                 'name' => $name,
                 'role' => UserRole::Admin,
-                'password' => $temporaryPassword,
-                'must_change_password' => true,
+                'password' => Str::password(32),
             ]);
         }
 

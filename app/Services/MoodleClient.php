@@ -17,13 +17,41 @@ class MoodleClient
     /** US state abbreviation => full name, for the states that have their own course. */
     private const STATE_NAMES = ['TX' => 'texas', 'NC' => 'north carolina', 'NY' => 'new york', 'IL' => 'illinois', 'CO' => 'colorado'];
 
+    /** When set, the moment (microtime) after which no further LMS call is started. */
+    private ?float $deadline = null;
+
+    /**
+     * A copy of this client that stops once $seconds have passed. A setup is 8 to 10 calls of up
+     * to 30 seconds each; inside a web request that would outlast the web server's own limit, so
+     * the page uses a budget and hands whatever is left to the queue.
+     */
+    public function within(int $seconds): static
+    {
+        $client = clone $this;
+        $client->deadline = microtime(true) + $seconds;
+
+        return $client;
+    }
+
     /**
      * @param  array<string, mixed>  $params
      * @return array<mixed>
      */
     public function call(string $function, array $params = []): array
     {
-        $response = Http::asForm()->timeout(30)->post(rtrim(config('services.moodle.base_url'), '/').'/webservice/rest/server.php', [
+        $timeout = 30;
+
+        if ($this->deadline !== null) {
+            $left = $this->deadline - microtime(true);
+
+            if ($left < 1) {
+                throw new RuntimeException("Moodle {$function} not started: the time allowed for this request was used up.");
+            }
+
+            $timeout = (int) min(30, ceil($left));
+        }
+
+        $response = Http::asForm()->connectTimeout(10)->timeout($timeout)->post(rtrim(config('services.moodle.base_url'), '/').'/webservice/rest/server.php', [
             'wstoken' => config('services.moodle.token'),
             'wsfunction' => $function,
             'moodlewsrestformat' => 'json',

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\LmsBrowserSession;
 use App\Services\LmsOnboarding;
 use App\Services\OidcTokenIssuer;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -152,7 +153,7 @@ class OidcController extends Controller
 
         $code = Str::random(64);
 
-        Cache::put($this->codeKey($code), [
+        $this->tokens()->put($this->codeKey($code), [
             'user_id' => $user->id,
             'client_id' => $client['client_id'],
             'redirect_uri' => $client['redirect_uri'],
@@ -193,7 +194,7 @@ class OidcController extends Controller
     private function exchangeCode(Request $request, string $clientId): JsonResponse
     {
         // pull() makes the code single use: a replayed code finds nothing.
-        $grant = Cache::pull($this->codeKey((string) $request->input('code')));
+        $grant = $this->tokens()->pull($this->codeKey((string) $request->input('code')));
 
         if (! $grant) {
             return $this->tokenError('invalid_grant', 'code unknown, expired or already used');
@@ -210,7 +211,7 @@ class OidcController extends Controller
      *  supported: single use (rotated), and refused once the client has lost LMS access. */
     private function refresh(Request $request, string $clientId): JsonResponse
     {
-        $grant = Cache::pull($this->refreshTokenKey((string) $request->input('refresh_token')));
+        $grant = $this->tokens()->pull($this->refreshTokenKey((string) $request->input('refresh_token')));
 
         if (! $grant || $grant['client_id'] !== $clientId) {
             return $this->tokenError('invalid_grant', 'refresh token unknown, expired or already used');
@@ -227,8 +228,8 @@ class OidcController extends Controller
 
         $accessToken = Str::random(64);
         $refreshToken = Str::random(64);
-        Cache::put($this->accessTokenKey($accessToken), $user->id, (int) config('oidc.access_token_ttl'));
-        Cache::put($this->refreshTokenKey($refreshToken), ['user_id' => $user->id, 'client_id' => $clientId, 'auth_time' => $authTime], (int) config('oidc.refresh_token_ttl'));
+        $this->tokens()->put($this->accessTokenKey($accessToken), $user->id, (int) config('oidc.access_token_ttl'));
+        $this->tokens()->put($this->refreshTokenKey($refreshToken), ['user_id' => $user->id, 'client_id' => $clientId, 'auth_time' => $authTime], (int) config('oidc.refresh_token_ttl'));
 
         return response()->json([
             'access_token' => $accessToken,
@@ -242,10 +243,11 @@ class OidcController extends Controller
 
     public function userinfo(Request $request): JsonResponse
     {
-        $userId = $request->bearerToken() ? Cache::get($this->accessTokenKey($request->bearerToken())) : null;
+        $userId = $request->bearerToken() ? $this->tokens()->get($this->accessTokenKey($request->bearerToken())) : null;
         $user = $userId ? User::find($userId) : null;
 
-        if (! $user) {
+        // A token issued before the login was turned off (or the practice suspended) stops working.
+        if (! $user || $user->signInBlockMessage() !== null) {
             return response()->json(['error' => 'invalid_token'], 401)
                 ->header('WWW-Authenticate', 'Bearer error="invalid_token"');
         }
@@ -255,8 +257,18 @@ class OidcController extends Controller
 
     /** End-session endpoint: Moodle's "Single Sign Out" sends the browser here when the user logs
      *  out of the LMS, so they're signed out of Marketplace too. */
-    public function logout(Request $request): RedirectResponse
+    /**
+     * Sign-out started by the LMS. A plain link to this address must not be able to sign a client
+     * out of Marketplace, so it acts at once only when the LMS proves who is leaving (the ID token
+     * we issued, sent back as id_token_hint) or when nobody is signed in here. Otherwise the client
+     * is asked to confirm, and the confirmation is a POST with the session's CSRF token.
+     */
+    public function logout(Request $request, OidcTokenIssuer $issuer): RedirectResponse|View
     {
+        if ($request->isMethod('get') && Auth::check() && ! $this->leavingUserIsProven($request, $issuer)) {
+            return view('auth.oidc-logout-confirm', ['target' => (string) $request->query('post_logout_redirect_uri')]);
+        }
+
         // The LMS session has just ended there: nothing left to end from here.
         app(LmsBrowserSession::class)->forget();
 
@@ -264,7 +276,7 @@ class OidcController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        $target = (string) $request->query('post_logout_redirect_uri');
+        $target = (string) $request->input('post_logout_redirect_uri');
 
         // Only ever return to the LMS itself (trailing slash stops lookalike hosts).
         if ($target !== '' && str_starts_with($target, config('oidc.moodle.base_url').'/')) {
@@ -273,6 +285,21 @@ class OidcController extends Controller
 
         // Logged out from the LMS: the Marketplace login page, to sign in again.
         return redirect()->route('login');
+    }
+
+    private function leavingUserIsProven(Request $request, OidcTokenIssuer $issuer): bool
+    {
+        $hint = (string) $request->query('id_token_hint');
+
+        try {
+            $claims = $hint !== '' ? $issuer->verifiedClaims($hint) : null;
+        } catch (\Throwable) {
+            $claims = null;
+        }
+
+        return $claims !== null
+            && (string) ($claims['sub'] ?? '') === (string) Auth::id()
+            && ($claims['aud'] ?? null) === config('oidc.moodle.client_id');
     }
 
     private function errorRedirect(string $error, ?string $state): RedirectResponse
@@ -293,6 +320,12 @@ class OidcController extends Controller
     private function withQuery(string $url, array $params): string
     {
         return $url.(str_contains($url, '?') ? '&' : '?').http_build_query($params);
+    }
+
+    /** The durable cache store: tokens issued to the LMS must survive a deploy that clears the cache. */
+    private function tokens(): Repository
+    {
+        return Cache::store(config('cache.durable'));
     }
 
     private function codeKey(string $code): string

@@ -56,7 +56,7 @@ class CompliancePdfGenerator
         $pdf->AddPage();
 
         if ($manual === null) {
-            $pdf->writeHTML($html, true, false, true, false, '');
+            $pdf->writeHTML(PdfHtml::withoutRemoteResources($html), true, false, true, false, '');
 
             return (string) $pdf->Output('', 'S');
         }
@@ -129,7 +129,7 @@ class CompliancePdfGenerator
                 $bookmarked = true;
             }
 
-            $pdf->writeHTML($chunk, true, false, true, false, '');
+            $pdf->writeHTML(PdfHtml::withoutRemoteResources($chunk), true, false, true, false, '');
         }
     }
 

@@ -367,7 +367,7 @@ new class extends Component
                         $lastReminder = \App\Models\IntakeEmail::where('account_id', $a->id)->where('kind', \App\Models\IntakeEmail::REMINDER)->latest('sent_at')->first();
                         $custom = $a->reminder_window_days !== null || $a->reminder_every_days !== null || $a->reminder_after_every_days !== null;
                     @endphp
-                    <tr class="row" onclick="location.href='{{ route('admin.accounts.show', $a->id) }}'" tabindex="0" wire:key="rc-{{ $a->id }}">
+                    <tr class="row" data-href="{{ route('admin.accounts.show', $a->id) }}" data-href-enter tabindex="0" wire:key="rc-{{ $a->id }}">
                         <td class="pid">{{ $a->pid }}</td>
                         <td class="w180"><div class="cell2"><b>{{ $a->displayName() }}</b><small>{{ $k === 'draft' && $r['step'] !== null ? 'Stopped at '.$steps[$r['step']].', '.($r['step'] + 1).'/4' : $a->domainLabel() }}</small></div></td>
                         <td>{!! $stBadge($a) !!}</td>
@@ -380,7 +380,7 @@ new class extends Component
                             @else<div class="cell2"><b style="font-weight:500">{{ now()->addDays($st->nextInDays)->format('M j') }}</b><small>in {{ $plural($st->nextInDays, 'day') }}{{ $custom ? ', custom' : '' }}</small></div>@endif
                         </td>
                         <td class="hm"><span class="bdg {{ $custom ? 'b-pri' : 'b-neu' }}">{{ $custom ? 'Custom' : 'Default' }}</span></td>
-                        <td class="num" onclick="event.stopPropagation()">@if ($st->canRemind)<button type="button" class="btn sm" wire:click="remind({{ $a->id }})" wire:confirm="Send the reminder to {{ $a->displayName() }} now?"><x-au.icon name="send" />Remind</button>@endif</td>
+                        <td class="num" data-row-stop>@if ($st->canRemind)<button type="button" class="btn sm" wire:click="remind({{ $a->id }})" wire:confirm="Send the reminder to {{ $a->displayName() }} now?"><x-au.icon name="send" />Remind</button>@endif</td>
                     </tr>
                 @endforeach
                 </tbody>

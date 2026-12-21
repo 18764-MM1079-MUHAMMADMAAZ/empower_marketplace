@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ActivityLog;
+use App\Models\Order;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +19,12 @@ class UserRemoval
         }
 
         $label = "{$user->name} ({$user->email})";
+
+        // Deleting a user deletes their orders, intake and documents with them (the database
+        // cascades), so a user whose orders are compliance evidence is deactivated, never deleted.
+        if ($user->orders->contains(fn (Order $order) => $order->holdsComplianceRecords())) {
+            throw ValidationException::withMessages(['delete' => "{$label} ".Order::KEEP_MESSAGE]);
+        }
 
         if ($user->practice?->logo_path) {
             Storage::disk('local')->delete($user->practice->logo_path);

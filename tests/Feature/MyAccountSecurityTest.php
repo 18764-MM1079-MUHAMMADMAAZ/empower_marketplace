@@ -133,8 +133,8 @@ class MyAccountSecurityTest extends TestCase
             ->call('submit')
             ->assertSet('submitted', true);
 
-        Mail::assertSent(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($optedIn->email));
-        Mail::assertNotSent(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($optedOut->email));
+        Mail::assertQueued(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($optedIn->email));
+        Mail::assertNotQueued(NewLeadNotificationMail::class, fn ($mail) => $mail->hasTo($optedOut->email));
     }
 
     // --- Password rules ---
@@ -183,7 +183,8 @@ class MyAccountSecurityTest extends TestCase
         $token = $admin->fresh()->remember_token;
 
         Livewire::test('account.security')
-            ->call('signOutDevice', $other)
+            ->assertDontSeeHtml($other)
+            ->call('signOutDevice', hash('sha256', $other))
             ->assertDispatched('toast')
             ->assertDontSee('Safari on iPhone');
 
@@ -198,7 +199,7 @@ class MyAccountSecurityTest extends TestCase
         $this->actingAs($admin);
         $this->devices($admin);
 
-        Livewire::test('account.security')->call('signOutDevice', session()->getId());
+        Livewire::test('account.security')->call('signOutDevice', hash('sha256', session()->getId()));
 
         $this->assertDatabaseHas('sessions', ['id' => session()->getId()]);
     }
@@ -210,7 +211,7 @@ class MyAccountSecurityTest extends TestCase
         $this->devices($admin);
         DB::table('sessions')->insert(['id' => 'someone-else', 'user_id' => User::factory()->create()->id, 'ip_address' => null, 'user_agent' => null, 'payload' => '', 'last_activity' => now()->timestamp]);
 
-        Livewire::test('account.security')->call('signOutDevice', 'someone-else');
+        Livewire::test('account.security')->call('signOutDevice', hash('sha256', 'someone-else'));
 
         $this->assertDatabaseHas('sessions', ['id' => 'someone-else']);
     }

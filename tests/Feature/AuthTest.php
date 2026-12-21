@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -264,8 +265,10 @@ class AuthTest extends TestCase
             'dba_name' => 'Riverside Clinic',
             'practice_type' => 'Individual',
             'npi_number' => '1234567893',
-            'tax_id' => '223549493',
         ]);
+        // The tax id is encrypted in the database and reads back as entered.
+        $this->assertSame('223549493', $user->practice->tax_id);
+        $this->assertNotSame('223549493', DB::table('practices')->where('user_id', $user->id)->value('tax_id'));
 
         // Next sign-in: partner-owned details are refreshed, but a DBA the client typed in the
         // intake wizard is kept.
@@ -670,7 +673,8 @@ class AuthTest extends TestCase
     {
         $this->withoutVite()
             ->get(route('password.edit'))
-            ->assertRedirect(route('login'));
+            // Guests are sent to the home page, where the sign-in dialog is (bootstrap/app.php).
+            ->assertRedirect(route('home'));
     }
 
     public function test_change_password_page_renders(): void
@@ -1655,5 +1659,40 @@ class AuthTest extends TestCase
             ->assertRedirect(route('portal'));
 
         $this->assertSame('Login successful', session('toast'));
+    }
+
+    public function test_a_partner_sign_in_never_signs_in_an_admin_matched_by_email(): void
+    {
+        $admin = User::factory()->create(['email' => 'boss@empower.test', 'role' => UserRole::Admin]);
+
+        $this->fakeEmpowerSsoApi(['external_user_id' => '777001', 'email' => 'boss@empower.test', 'first_name' => 'Not', 'last_name' => 'Boss']);
+
+        Livewire::test('auth.login-form')
+            ->call('selectSsoProvider', 'talkehr')
+            ->set('ssoUsername', '1163testing')
+            ->set('ssoPassword', 't@lkTest@1234')
+            ->call('loginViaSso')
+            ->assertHasErrors('ssoPassword');
+
+        $this->assertGuest();
+        $this->assertNull($admin->fresh()->external_id);
+    }
+
+    public function test_a_partner_user_id_does_not_match_an_account_of_the_other_partner(): void
+    {
+        $carecloudUser = User::factory()->create(['email' => 'cc@practice.com', 'external_id' => '544109']);
+        Practice::factory()->create(['user_id' => $carecloudUser->id, 'source_system' => 'cch', 'external_practice_id' => '9']);
+
+        $this->fakeEmpowerSsoApi(['external_user_id' => '544109', 'email' => 'jane@practice.com', 'first_name' => 'Jane', 'last_name' => 'Provider']);
+
+        Livewire::test('auth.login-form')
+            ->call('selectSsoProvider', 'talkehr')
+            ->set('ssoUsername', '1163testing')
+            ->set('ssoPassword', 't@lkTest@1234')
+            ->call('loginViaSso')
+            ->assertHasNoErrors();
+
+        $this->assertAuthenticatedAs(User::where('email', 'jane@practice.com')->firstOrFail());
+        $this->assertSame('cc@practice.com', $carecloudUser->fresh()->email);
     }
 }

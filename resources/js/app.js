@@ -378,3 +378,90 @@ document.addEventListener('alpine:init', () => {
 import './admin-tour';
 
 import './confirm-dialog';
+
+// ── Page behaviour without inline event handlers ────────────────────────────────────────────
+// The content security policy does not allow onclick="..." attributes (a script injected into a
+// page could use them), so the few plain-HTML behaviours are declared with data attributes and
+// handled here, once, for every page.
+//   data-href="url"            the element (a table row) opens that address when clicked
+//   data-href-enter            ...and when Enter is pressed on it
+//   data-row-stop              a click inside this element does not open the row
+//   data-print                 prints the page
+//   data-start-tour            starts the admin page tour
+//   data-open-contact="topic"  opens the contact dialog on that topic
+//   data-img-fallback="hide"   hides an image that fails to load
+//   data-img-fallback="text"   replaces a failed image's parent content with data-fallback-text
+document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+
+    if (! target) {
+        return;
+    }
+
+    if (target.closest('[data-print]')) {
+        window.print();
+
+        return;
+    }
+
+    if (target.closest('[data-start-tour]')) {
+        window.startAdminTour?.();
+
+        return;
+    }
+
+    const contact = target.closest('[data-open-contact]');
+
+    if (contact) {
+        window.dispatchEvent(new CustomEvent('open-contact', { detail: { topic: contact.dataset.openContact } }));
+
+        return;
+    }
+
+    const row = target.closest('[data-href]');
+
+    if (row && ! target.closest('[data-row-stop]')) {
+        window.location.href = row.dataset.href;
+    }
+});
+
+document.addEventListener('keydown', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+
+    if (event.key === 'Enter' && target?.matches('[data-href][data-href-enter]')) {
+        window.location.href = target.dataset.href;
+    }
+});
+
+function applyImageFallback(img) {
+    if (img.dataset.imgFallback === 'hide') {
+        img.style.display = 'none';
+    } else if (img.dataset.imgFallback === 'text' && img.parentElement) {
+        const span = document.createElement('span');
+        span.className = img.dataset.fallbackClass || '';
+        span.textContent = img.dataset.fallbackText || '';
+        img.parentElement.replaceChildren(span);
+    }
+}
+
+// "error" does not bubble, so it is caught on the way down. An image that failed before this
+// script ran is found by the check below.
+document.addEventListener('error', (event) => {
+    if (event.target instanceof HTMLImageElement && event.target.dataset.imgFallback) {
+        applyImageFallback(event.target);
+    }
+}, true);
+
+function checkImagesThatAlreadyFailed() {
+    document.querySelectorAll('img[data-img-fallback]').forEach((img) => {
+        if (img.complete && img.naturalWidth === 0) {
+            applyImageFallback(img);
+        }
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', checkImagesThatAlreadyFailed);
+} else {
+    checkImagesThatAlreadyFailed();
+}

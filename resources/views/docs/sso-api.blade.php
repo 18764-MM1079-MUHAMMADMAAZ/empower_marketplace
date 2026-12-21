@@ -13,9 +13,9 @@
 <body>
     <div id="swagger-ui"></div>
 
-    <script src="{{ asset('vendor/swagger-ui/swagger-ui-bundle.js') }}"></script>
-    <script src="{{ asset('vendor/swagger-ui/swagger-ui-standalone-preset.js') }}"></script>
-    <script>
+    <script nonce="{{ Vite::cspNonce() }}" src="{{ asset('vendor/swagger-ui/swagger-ui-bundle.js') }}"></script>
+    <script nonce="{{ Vite::cspNonce() }}" src="{{ asset('vendor/swagger-ui/swagger-ui-standalone-preset.js') }}"></script>
+    <script nonce="{{ Vite::cspNonce() }}">
         window.onload = () => {
             window.ui = SwaggerUIBundle({
                 url: '{{ asset('openapi/sso.yaml') }}',

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\BillingCycle;
+use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Models\Account;
 use App\Models\ActivityLog;
@@ -164,9 +165,16 @@ class AccountPlanChange
         Order::query()->whereNotNull('next_bill_date')->where('next_bill_date', '<=', now())
             ->where(fn ($q) => $q->whereNotNull('scheduled_package_id')->orWhereNotNull('scheduled_billing_cycle')
                 ->orWhereHas('user.practice', fn ($p) => $p->whereNotNull('scheduled_billable_providers')))
-            ->each(function (Order $order) use ($billing, &$count) {
-                $billing->applyScheduledChanges($order);
-                $count++;
+            ->where('status', '!=', OrderStatus::Cancelled)
+            // By id: applying a change clears the very columns this query filters on, which would
+            // make ordinary paging skip rows. One order failing never stops the rest.
+            ->eachById(function (Order $order) use ($billing, &$count) {
+                try {
+                    $billing->applyScheduledChanges($order);
+                    $count++;
+                } catch (\Throwable $e) {
+                    report($e);
+                }
             });
 
         return $count;

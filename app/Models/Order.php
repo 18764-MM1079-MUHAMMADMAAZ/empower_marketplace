@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\EncryptedWhenStored;
 use App\Enums\BillingCycle;
 use App\Enums\CardBrand;
 use App\Enums\IntakeSubmissionStatus;
@@ -26,7 +27,7 @@ use Illuminate\Support\Facades\Storage;
     'trial_ends_at', 'trial_confirmed_at', 'trial_reminder_sent_at', 'clover_card_token', 'clover_customer_id',
     'card_expiry_month', 'card_expiry_year', 'card_last_four', 'card_brand', 'card_holder_name', 'mtbc_reference_number',
     'scheduled_billing_cycle', 'scheduled_package_id', 'cancels_at',
-    'next_bill_date', 'renewal_attempts', 'last_renewal_attempt_at', 'last_renewal_error',
+    'next_bill_date', 'renewal_attempts', 'last_renewal_attempt_at', 'last_renewal_error', 'renewal_hold_at',
     'finance_processed_at',
 ])]
 class Order extends Model
@@ -80,6 +81,7 @@ class Order extends Model
     {
         return [
             'status' => OrderStatus::class,
+            'clover_card_token' => EncryptedWhenStored::class,
             'payment_status' => PaymentStatus::class,
             'billing_cycle' => BillingCycle::class,
             'billing_address' => 'array',
@@ -104,6 +106,7 @@ class Order extends Model
             'next_bill_date' => 'date',
             'renewal_attempts' => 'integer',
             'last_renewal_attempt_at' => 'datetime',
+            'renewal_hold_at' => 'datetime',
         ];
     }
 
@@ -141,6 +144,21 @@ class Order extends Model
     public function activityLogs(): HasMany
     {
         return $this->hasMany(ActivityLog::class);
+    }
+
+    /** Why an admin can't delete this order, or null when they can. */
+    public const KEEP_MESSAGE = 'holds compliance records (a paid plan, a submitted intake or generated documents), so it can\'t be deleted. Deactivate the user instead.';
+
+    /**
+     * True once this order is evidence: it was paid for (or is partner-billed), its intake was
+     * submitted, or documents were generated for it. Such an order, and the user who owns it, is
+     * never deleted; an abandoned, unpaid checkout still can be.
+     */
+    public function holdsComplianceRecords(): bool
+    {
+        return $this->isPaid()
+            || ($this->intakeSubmission !== null && $this->intakeSubmission->status !== IntakeSubmissionStatus::Draft)
+            || $this->generatedDocuments()->exists();
     }
 
     public function isPaid(): bool
@@ -210,7 +228,11 @@ class Order extends Model
         }
 
         foreach ($this->intakeSubmission?->intakeUploads ?? [] as $upload) {
-            if ($upload->storage_path) {
+            // A file shared with another order's intake (batch checkout, package change) stays.
+            $shared = $upload->storage_path && IntakeUpload::where('storage_path', $upload->storage_path)
+                ->where('intake_submission_id', '!=', $upload->intake_submission_id)->exists();
+
+            if ($upload->storage_path && ! $shared) {
                 Storage::disk('local')->delete($upload->storage_path);
             }
         }

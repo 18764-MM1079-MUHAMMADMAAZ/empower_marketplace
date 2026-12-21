@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\Order;
 use App\Services\OrderFormPdfGenerator;
 use Illuminate\Bus\Queueable;
@@ -15,7 +16,7 @@ use Illuminate\Queue\SerializesModels;
 /** A new order's Order Form PDF, sent to Finance (and the copy addresses) as soon as it is placed. */
 class OrderFormMail extends Mailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
+    use Queueable, RetriesWhenQueued, SerializesModels;
 
     public function __construct(public Order $order) {}
 

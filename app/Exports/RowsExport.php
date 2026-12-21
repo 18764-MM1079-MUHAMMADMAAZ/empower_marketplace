@@ -17,7 +17,11 @@ class RowsExport implements FromCollection, WithHeadings
 
     public function collection(): Collection
     {
-        return $this->rows;
+        // Text a person typed is never run as a formula by the spreadsheet program: a value
+        // starting with = + - or @ gets a leading apostrophe, which Excel shows as plain text.
+        return $this->rows->map(fn ($row) => collect($row)->map(
+            fn ($cell) => is_string($cell) && preg_match('/^[=+\-@\t\r]/', $cell) === 1 && ! is_numeric($cell) ? "'".$cell : $cell
+        )->all());
     }
 
     public function headings(): array
