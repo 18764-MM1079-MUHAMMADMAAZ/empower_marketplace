@@ -595,6 +595,8 @@ class PortalTest extends TestCase
             ->assertSee('Your subscription is connected')
             ->assertSeeHtml('data-partner-terms-open')
             ->assertSeeHtml('data-partner-terms')
+            ->assertSeeHtml('data-order-form-link')
+            ->assertSee('I agree to this Order Form, the MSA, BAA and PST.')
             ->assertSee('Before you start your practice intake');
 
         $order = Order::where('user_id', $user->id)->sole();
@@ -609,7 +611,7 @@ class PortalTest extends TestCase
         // Ticked, but the Terms & Conditions were never opened.
         $page->call('acceptPartnerTerms', true)
             ->assertHasErrors(['termsAccepted'])
-            ->assertSee('Please open and review the Terms & Conditions before agreeing to them.')
+            ->assertSee('Please open and review the MSA, BAA and PST before agreeing to them.')
             ->assertSet('step', 1);
         $this->assertNull($order->fresh()->terms_accepted_at);
 

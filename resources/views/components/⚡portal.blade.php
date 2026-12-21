@@ -1490,10 +1490,10 @@ new class extends Component
         // The same two conditions as the card checkout: the box is ticked, and the Terms &
         // Conditions link was opened in this session (route('carecloud.msa') records that).
         Validator::make(compact('termsAccepted'), ['termsAccepted' => 'accepted'], [
-            'termsAccepted.accepted' => 'Please agree to the Terms & Conditions before continuing.',
+            'termsAccepted.accepted' => 'Please agree to the Order Form, the MSA, BAA and PST before continuing.',
         ])->after(function ($validator) {
             if ($validator->errors()->isEmpty() && ! session()->has(CareCloudMsaController::SESSION_KEY)) {
-                $validator->errors()->add('termsAccepted', 'Please open and review the Terms & Conditions before agreeing to them.');
+                $validator->errors()->add('termsAccepted', 'Please open and review the MSA, BAA and PST before agreeing to them.');
             }
         })->validate();
 
@@ -3912,20 +3912,26 @@ $progressPct = match (true) {
                 class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
                 <div class="w-full max-w-md bg-white rounded-[1.25rem] shadow-xl p-6" role="dialog" aria-modal="true"
                     aria-labelledby="partner-terms-title" x-on:click.outside="showTerms = false">
-                    <h3 id="partner-terms-title" class="text-base font-semibold text-navy mb-2">Review &amp; Accept Terms &amp; Conditions</h3>
-                    <p class="text-sm text-empower-muted mb-4">Before you start your practice intake, please confirm you agree to our Terms &amp; Conditions.</p>
+                    <h3 id="partner-terms-title" class="text-base font-semibold text-navy mb-2">Review &amp; Accept Order Form</h3>
+                    <p class="text-sm text-empower-muted mb-4">Before you start your practice intake, please review your Order Form and confirm you agree to it and the agreements it refers to.</p>
+                    @foreach($this->batchOrders->whereNull('terms_accepted_at') as $partnerOrder)
+                    <a href="{{ route('orders.order-form', $partnerOrder) }}" target="_blank" rel="noopener noreferrer" data-order-form-link
+                        class="flex items-center gap-1 text-sm font-semibold text-[#1a7aad] hover:underline mb-2">
+                        Read the Order Form{{ $this->batchOrders->whereNull('terms_accepted_at')->count() > 1 ? ' — '.($partnerOrder->package?->name ?? 'subscription') : '' }} &#8599;
+                    </a>
+                    @endforeach
                     <a href="{{ route('carecloud.msa') }}" target="_blank" rel="noopener noreferrer"
                         x-on:click="msaOpened = true" data-msa-link
                         class="inline-flex items-center gap-1 text-sm font-semibold text-[#1a7aad] hover:underline mb-2">
-                        Read the Terms &amp; Conditions &#8599;
+                        Read the MSA, BAA and PST &#8599;
                     </a>
                     <p x-show="!msaOpened" class="text-xs font-semibold text-[#9a6700] mb-3" data-msa-required>
-                        Please open and review the Terms &amp; Conditions before agreeing.</p>
-                    <p x-show="msaOpened" x-cloak class="text-xs font-semibold text-[#117a51] mb-3">&#10003; Terms &amp; Conditions opened</p>
+                        Please open and review the MSA, BAA and PST before agreeing.</p>
+                    <p x-show="msaOpened" x-cloak class="text-xs font-semibold text-[#117a51] mb-3">&#10003; MSA, BAA and PST opened</p>
                     <label class="flex items-start gap-2.5 mb-3" :class="msaOpened ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
                         <input type="checkbox" x-model="termsAccepted" :disabled="!msaOpened" data-partner-terms-checkbox
                             class="mt-0.5 h-4 w-4 rounded border-empower-border text-accent focus:ring-accent disabled:cursor-not-allowed">
-                        <span class="text-sm text-empower-text">I agree to the Terms &amp; Conditions.</span>
+                        <span class="text-sm text-empower-text">I agree to this Order Form, the MSA, BAA and PST.</span>
                     </label>
                     @error('termsAccepted') <p class="text-xs font-semibold text-red-600 mb-3" role="alert">{{ $message }}</p> @enderror
                     <div class="flex justify-end gap-3 mt-2">
