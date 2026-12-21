@@ -40,23 +40,22 @@
         <img src="{{ asset('images/logo.png') }}" alt="{{ config('app.name') }}" class="h-12 w-auto"
             data-img-fallback="hide">
 
-        <div class="mt-4 bg-[#1a9bd7] px-8 py-7 print:rounded-none">
+        <div class="mt-4 bg-[#1a9bd7] print:rounded-none" style="padding: 22px 28px;">
             @php $summary = $order->receiptSummary($practice); @endphp
-            <h1 class="text-3xl font-extrabold tracking-wide text-white uppercase">Receipt</h1>
-
-            <div class="mt-6 flex items-start justify-between">
+            <div class="flex items-start justify-between" style="gap: 20px;">
                 <div>
-                    <p class="text-sm font-bold text-white">{{ $practice?->name ?: $order->user->name }}</p>
-                    <p class="mt-1 text-sm text-white/90">{{ $order->user->email }}</p>
+                    <h1 class="font-extrabold text-white uppercase" style="margin: 0 0 22px; font-size: 24pt; line-height: 1.15;">Receipt</h1>
+                    <p class="text-sm font-bold text-white" style="line-height: 1.6;">{{ mb_strtoupper($practice?->name ?: $order->user->name) }}</p>
+                    <p class="text-sm text-white/90" style="line-height: 1.6;">{{ $order->user->email }}</p>
                 </div>
-                <div class="text-right text-sm text-white/90 leading-relaxed">
+                <div class="text-right text-sm text-white/90" style="line-height: 2;">
                     <p>Order #: {{ $order->id }}</p>
-                    <p class="mt-1" data-receipt-date>{{ $summary['date_label'] }}: {{ $summary['date']?->format('F j, Y') ?? '—' }}</p>
+                    <p data-receipt-date>{{ $summary['date_label'] }}: {{ $summary['date']?->format('F j, Y') ?? '—' }}</p>
                     @if($order->next_bill_date)
-                    <p class="mt-1">Next Renewal: {{ $order->next_bill_date->format('F j, Y') }}</p>
+                    <p>Next Renewal: {{ $order->next_bill_date->format('F j, Y') }}</p>
                     @endif
-                    <p class="mt-1">Receipt #: {{ str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) }}</p>
-                    <p class="mt-1">Created By: {{ $order->user->name }}</p>
+                    <p>Receipt #: {{ str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) }}</p>
+                    <p>Created By: {{ $order->user->name }}</p>
                 </div>
             </div>
         </div>
@@ -127,7 +126,7 @@
                 Client's
                 interface(s), Client will have the option to cover the cost of the Lab Interface or proceed without a
                 Lab
-                Interface. Any products, work or services beyond the scope of any Overview are not included in this order and will be quoted on a separate SOW or addendum.</p>
+                Interface. Any products, work or services beyond the scope of this order are not included in this order and will be quoted on a separate SOW or addendum.</p>
 
             <p class="mt-4 text-sm leading-relaxed">By placing this order, Client agrees to pay the fees as quoted
                 above for the period of the Initial Term
@@ -144,7 +143,7 @@
         </div>
 
         <div class="mt-6">
-            <p class="text-lg font-extrabold text-[#12304f]">Questions? Contact me</p>
+            <p class="text-lg font-extrabold text-[#12304f]">Questions? Contact us</p>
             <p class="mt-2 text-sm text-gray-700">
                 <a href="mailto:support@empowerhci.com" class="text-[#1a6fb0]">support@empowerhci.com</a>
             </p>

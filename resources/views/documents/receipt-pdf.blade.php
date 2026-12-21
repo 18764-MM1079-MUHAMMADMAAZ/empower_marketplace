@@ -7,25 +7,16 @@
 </table>
 
 @php $summary = $order->receiptSummary($practice); @endphp
-<table width="100%" cellpadding="10" cellspacing="0" style="margin-top: 16px;">
-    <tr>
-        <td colspan="2" style="background-color: #1a9bd7;">
-            <span style="color: #ffffff; font-size: 22px; font-weight: bold;">RECEIPT</span>
-        </td>
-    </tr>
+<table width="100%" cellpadding="11" cellspacing="0" style="margin-top: 14px;">
     <tr>
         <td width="50%" style="background-color: #1a9bd7; vertical-align: top;">
-            <p style="color: #ffffff; font-size: 11px; font-weight: bold; margin: 0;">{{ $practice?->name ?: $order->user->name }}</p>
-            <p style="color: #ffffff; font-size: 10px; margin: 4px 0 0;">{{ $order->user->email }}</p>
+            <span style="color: #ffffff; font-size: 24px; font-weight: bold;">RECEIPT</span><br />
+            <span style="color: #ffffff; font-size: 4px;">&nbsp;</span><br />
+            <span style="color: #ffffff; font-size: 11px; font-weight: bold; line-height: 1.5;">{{ mb_strtoupper($practice?->name ?: $order->user->name) }}</span><br />
+            <span style="color: #ffffff; font-size: 10px; line-height: 1.5;">{{ $order->user->email }}</span>
         </td>
         <td width="50%" style="background-color: #1a9bd7; text-align: right; vertical-align: top;">
-            <p style="color: #ffffff; font-size: 9px; margin: 0;">Order #: {{ $order->id }}</p>
-            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">{{ $summary['date_label'] }}: {{ $summary['date']?->format('F j, Y') ?? '—' }}</p>
-            @if($order->next_bill_date)
-            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Next Renewal: {{ $order->next_bill_date->format('F j, Y') }}</p>
-            @endif
-            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Receipt #: {{ str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) }}</p>
-            <p style="color: #ffffff; font-size: 9px; margin: 4px 0 0;">Created By: {{ $order->user->name }}</p>
+            <span style="color: #ffffff; font-size: 10px; line-height: 1.55;">Order #: {{ $order->id }}<br />{{ $summary['date_label'] }}: {{ $summary['date']?->format('F j, Y') ?? '—' }}<br />@if($order->next_bill_date)Next Renewal: {{ $order->next_bill_date->format('F j, Y') }}<br />@endif Receipt #: {{ str_pad((string) $order->id, 6, '0', STR_PAD_LEFT) }}<br />Created By: {{ $order->user->name }}</span>
         </td>
     </tr>
 </table>
@@ -82,7 +73,7 @@
     immediately and prior to CareCloud commencing any work. If applicable, Lab interface fees, if quoted at $0
     on this order are subject to approval by Client's lab(s). If Client's lab(s) do not approve Client's
     interface(s), Client will have the option to cover the cost of the Lab Interface or proceed without a Lab
-    Interface. Any products, work or services beyond the scope of any Overview are not included in this order and will be quoted on a separate SOW or addendum.</p>
+    Interface. Any products, work or services beyond the scope of this order are not included in this order and will be quoted on a separate SOW or addendum.</p>
 <p style="margin-top: 5px; margin-bottom: 0; font-size: 8px; color: #1a6fb0; line-height: 1.3;">By placing this order, Client agrees to pay the fees as quoted above for the period of the Initial Term
     and, as applicable, any Renewal Term. This order is governed by CareCloud Inc.'s Master Service
     Agreement ("MSA") and Business Associate Agreement ("BAA") found at
@@ -91,5 +82,5 @@
     are made a part hereof. This order may be superseded by a subsequent order executed by Client
     and CareCloud.</p>
 
-<p style="margin-top: 8px; margin-bottom: 0; font-size: 11px; font-weight: bold; color: #12304f;">Questions? Contact me</p>
+<p style="margin-top: 8px; margin-bottom: 0; font-size: 11px; font-weight: bold; color: #12304f;">Questions? Contact us</p>
 <p style="margin-top: 4px; margin-bottom: 0; font-size: 9px; color: #374151;">support@empowerhci.com</p>
