@@ -66,7 +66,7 @@ class MyAccountTest extends TestCase
     private function partnerClient(): array
     {
         return $this->client(
-            ['payment_status' => PaymentStatus::ExternallyBilled, 'card_last_four' => null, 'billing_cycle' => 'monthly'],
+            ['payment_status' => PaymentStatus::ExternallyBilled, 'card_last_four' => null, 'billing_cycle' => 'monthly', 'original_price' => 120],
             ['source_system' => 'talkehr', 'external_practice_id' => '1011163', 'phone' => '(646) 209-9461'],
         );
     }

@@ -281,4 +281,36 @@ class PlanChangeRequestTest extends TestCase
         $form = Livewire::actingAs($user)->test('account.plan')->call('startRequest')->assertDontSeeHtml('data-partner-locked');
         $this->assertDoesNotMatchRegularExpression('/data-requested-providers[^>]*readonly/s', $form->html());
     }
+
+    public function test_the_request_form_names_the_current_package_and_an_unpriced_order_shows_the_package_price(): void
+    {
+        [$user, $order] = $this->client(['original_price' => 0]);
+
+        Livewire::actingAs($user)->test('account.plan')
+            ->call('startRequest')
+            ->assertSee('Keep my current package (Professional Compliance)')
+            ->assertSee('$3,600 / year invoice')
+            ->assertDontSee('$0 /');
+
+        $order->update(['original_price' => 1200]);
+
+        Livewire::actingAs($user)->test('account.plan')->assertSee('$1,200 / year invoice');
+    }
+
+    public function test_a_discounted_plan_shows_the_price_after_the_code_and_the_list_price(): void
+    {
+        [$user, $order] = $this->client(['original_price' => 3600, 'discount_amount' => 1800, 'discount_code' => 'TALK50', 'discount_percentage' => 50]);
+
+        Livewire::actingAs($user)->test('account.plan')
+            ->assertSee('$1,800 / year invoice')
+            ->assertSee('data-invoice-list-price', false)
+            ->assertSee('$3,600')
+            ->assertSee('TALK50')
+            ->assertSee('50% off');
+
+        // No amount saved: the package price is worked out and the code's percentage applied.
+        $order->update(['original_price' => 0, 'discount_amount' => 0]);
+
+        Livewire::actingAs($user)->test('account.plan')->assertSee('$1,800 / year invoice')->assertSee('$3,600');
+    }
 }

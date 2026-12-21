@@ -286,8 +286,27 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
                 <span class="rounded-full bg-[#eef2f6] px-2.5 py-0.5 text-xs font-semibold text-[#334155]">{{ $providers }} billable {{ Str::plural('provider', $providers) }}</span>
                 @endif
                 @foreach($orders as $invoiceOrder)
-                @php $invoice = (float) ($invoiceOrder->original_price ?? 0); @endphp
-                <span class="rounded-full bg-[#eaf4fb] px-2.5 py-0.5 text-xs font-semibold text-[#0b5ea8]" data-invoice-amount>${{ number_format($invoice, $invoice == floor($invoice) ? 0 : 2) }} / {{ $invoiceOrder->billing_cycle === BillingCycle::Annual ? 'year' : 'month' }} invoice</span>
+                @php
+                // An order saved without an invoice amount shows the package's price for its billing period times the billable providers, never "$0".
+                $invoice = (float) ($invoiceOrder->original_price ?? 0);
+                $saved = $invoice > 0;
+                if ($invoice <= 0 && $invoiceOrder->package) {
+                    $invoice = (float) ($invoiceOrder->package->priceForCycle($invoiceOrder->billing_cycle ?? BillingCycle::Annual) ?? 0) * max(1, $providers);
+                }
+                // A client with a discount code sees the price after it, with the list price crossed out beside it.
+                $discount = $saved ? (float) ($invoiceOrder->discount_amount ?? 0) : round($invoice * (float) ($invoiceOrder->discount_percentage ?? 0) / 100, 2);
+                $discount = min(max($discount, 0), $invoice);
+                $payable = $discount > 0 && $discount < $invoice ? $invoice - $discount : $invoice;
+                $money = fn (float $v) => '$'.number_format($v, $v == floor($v) ? 0 : 2);
+                @endphp
+                @if($invoice > 0)
+                <span class="rounded-full bg-[#eaf4fb] px-2.5 py-0.5 text-xs font-semibold text-[#0b5ea8]" data-invoice-amount>{{ $money($payable) }} / {{ $invoiceOrder->billing_cycle === BillingCycle::Annual ? 'year' : 'month' }} invoice
+                    @if($payable < $invoice)
+                    <s class="font-normal opacity-70" data-invoice-list-price>{{ $money($invoice) }}</s> &middot; {{ $invoiceOrder->discount_code ?: 'Discount' }}
+                    @if($invoiceOrder->discount_percentage) {{ rtrim(rtrim(number_format((float) $invoiceOrder->discount_percentage, 2), '0'), '.') }}% off @endif
+                    @endif
+                </span>
+                @endif
                 @endforeach
             </div>
             @endif
@@ -311,7 +330,7 @@ $field = 'h-10 rounded-lg border border-[#cbd5e1] bg-white px-3 text-sm text-[#0
         <div class="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-2xl">
             <label class="sm:col-span-2 flex flex-col gap-1.5 text-[13px] font-medium text-[#173045]">Package
                 <select wire:model="requestedPackage" class="{{ $field }}" data-requested-package>
-                    <option value="">Keep my current package</option>
+                    <option value="">Keep my current package{{ $this->order?->package ? ' ('.$this->order->package->name.')' : '' }}</option>
                     @foreach($this->otherPackages as $pkg)<option value="{{ $pkg->id }}">{{ $pkg->name }}</option>@endforeach
                 </select>
             </label>
