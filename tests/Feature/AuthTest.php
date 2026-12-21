@@ -164,7 +164,7 @@ class AuthTest extends TestCase
             config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response([
                 'success' => true,
                 'message' => 'Login successful.',
-                'data' => $data,
+                'data' => $data + ['role' => 'Admin', 'is_admin' => true],
             ]),
         ]);
     }
@@ -220,7 +220,7 @@ class AuthTest extends TestCase
     public function test_sso_login_saves_the_partner_profile_details_and_my_account_shows_them(): void
     {
         $identity = [
-            'external_user_id' => '544109',
+            'external_user_id' => '544109', 'role' => 'Admin', 'is_admin' => true,
             'email' => 'jane@practice.com',
             'first_name' => 'Jane',
             'middle_name' => 'Marie',
@@ -296,7 +296,7 @@ class AuthTest extends TestCase
     public function test_a_later_sign_in_updates_changed_details_flags_the_manuals_and_logs_old_and_new(): void
     {
         $identity = [
-            'external_user_id' => '544109', 'email' => 'jane@practice.com', 'first_name' => 'Jane', 'last_name' => 'Provider',
+            'external_user_id' => '544109', 'role' => 'Admin', 'is_admin' => true, 'email' => 'jane@practice.com', 'first_name' => 'Jane', 'last_name' => 'Provider',
             'practices' => [['id' => '1011163', 'name' => 'Riverside Family Medicine', 'user_name' => 'JANE']],
             'selected_practice_id' => '1011163',
             'practice' => [
@@ -1073,6 +1073,7 @@ class AuthTest extends TestCase
     {
         return array_replace_recursive([
             'external_user_id' => '18759d01-226c-4355-89a9-b49b2892d502',
+            'role' => 'Admin',
             'first_name' => 'TALHA',
             'last_name' => 'AHMED',
             'email' => 'talha@practice.com',
@@ -1193,7 +1194,7 @@ class AuthTest extends TestCase
     {
         Http::fake([
             config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response(['success' => true, 'data' => [
-                'external_user_id' => '544109',
+                'external_user_id' => '544109', 'role' => 'Admin', 'is_admin' => true,
                 'email' => 'jane@practice.com',
                 'first_name' => 'Jane',
                 'last_name' => 'Provider',
@@ -1224,7 +1225,7 @@ class AuthTest extends TestCase
     public function test_a_talkehr_login_saves_the_provider_code_and_billing_address_on_the_practice(): void
     {
         $identity = [
-            'external_user_id' => '5653756',
+            'external_user_id' => '5653756', 'role' => 'Admin', 'is_admin' => true,
             'email' => 'brian@practice.com',
             'first_name' => 'BRIAN',
             'last_name' => 'PARK',

@@ -1,0 +1,122 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ActivityLog;
+use App\Models\Practice;
+use App\Models\User;
+use App\Services\SsoSignupRule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class SsoSignupRuleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public static function rules(): array
+    {
+        $cases = [];
+
+        foreach (['Admin', 'Administrator', 'Provider', 'N.P/P.A', 'Office Manager', 'Other Staff'] as $role) {
+            $cases["practice 100 {$role}, is_admin"] = ['talkehr', $role, true, '100', true];
+        }
+
+        return $cases + [
+            'practice 100 allowed role, not admin' => ['talkehr', 'Provider', false, '100', false],
+            'practice 100 unknown role' => ['talkehr', 'Biller', true, '100', false],
+            'other practice Provider, admin' => ['talkehr', 'Provider', true, '5110642', true],
+            'other practice Provider, not admin' => ['talkehr', 'Provider', false, '5110642', false],
+            'other practice Office Manager, admin' => ['talkehr', 'Office Manager', true, '5110642', true],
+            'other practice Other Staff, admin' => ['talkehr', 'Other Staff', true, '5110642', false],
+            'is_admin missing' => ['talkehr', 'Admin', null, '5110642', false],
+            'role matching ignores case' => ['talkehr', ' office manager ', true, '5110642', true],
+            'cch Admin' => ['cch', 'Admin', null, 'x', true],
+            'cch Office Manager' => ['cch', 'Office Manager', false, 'x', true],
+            'cch Provider' => ['cch', 'Provider', true, 'x', false],
+            'cch Other Staff' => ['cch', 'Other Staff', true, 'x', false],
+            'no role' => ['cch', null, true, 'x', false],
+        ];
+    }
+
+    #[DataProvider('rules')]
+    public function test_the_rule(string $source, ?string $role, ?bool $isAdmin, string $practiceId, bool $allowed): void
+    {
+        $this->assertSame($allowed, (new SsoSignupRule)->allows($source, $role, $isAdmin, $practiceId));
+    }
+
+    private function signIn(array $data): Testable
+    {
+        Http::fake([
+            config('services.empower_sso_api.providers.talkehr').'/api/Auth/Login' => Http::response(['success' => true, 'data' => $data + [
+                'external_user_id' => '900', 'email' => 'new.person@practice.com', 'first_name' => 'New', 'last_name' => 'Person',
+                'practices' => [['id' => '5110642', 'name' => 'Test Practice', 'user_name' => 'NEW']],
+                'selected_practice_id' => '5110642',
+                'practice' => ['id' => '5110642', 'name' => 'Test Practice', 'admins' => []],
+            ]]),
+        ]);
+
+        return Livewire::test('auth.login-form')
+            ->call('selectSsoProvider', 'talkehr')
+            ->set('ssoUsername', 'NEW')
+            ->set('ssoPassword', 'secret')
+            ->call('loginViaSso');
+    }
+
+    public function test_a_talkehr_user_without_is_admin_is_blocked_logged_and_not_created(): void
+    {
+        $this->signIn(['role' => 'Provider'])
+            ->assertSet('signupBlocked', true)
+            ->assertSee('Administrator rights needed')
+            ->assertSee('Only users with administrator rights for your practice can sign up')
+            ->assertDontSee('is_admin');
+
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['email' => 'new.person@practice.com']);
+
+        $log = ActivityLog::where('event_type', 'auth.signup_blocked')->sole();
+        $this->assertSame('Provider', $log->metadata['role']);
+        $this->assertNull($log->metadata['is_admin']);
+        $this->assertSame('5110642', $log->metadata['practice_id']);
+        $this->assertSame('talkehr', $log->metadata['source']);
+    }
+
+    public function test_an_admin_with_an_allowed_role_signs_up(): void
+    {
+        $this->signIn(['role' => 'Office Manager', 'is_admin' => true])->assertSet('signupBlocked', false);
+
+        $this->assertAuthenticated();
+    }
+
+    public function test_back_returns_from_the_blocked_screen(): void
+    {
+        $this->signIn(['role' => 'Other Staff', 'is_admin' => true])
+            ->assertSet('signupBlocked', true)
+            ->call('backFromSso')
+            ->assertSet('signupBlocked', false)
+            ->assertSet('ssoProvider', null);
+    }
+
+    public function test_a_blocked_user_is_pointed_to_the_administrator_who_already_signed_up(): void
+    {
+        $admin = User::factory()->create(['is_practice_admin' => true]);
+        Practice::factory()->create(['user_id' => $admin->id, 'source_system' => 'talkehr', 'external_practice_id' => '5110642']);
+
+        $this->signIn(['role' => 'Other Staff', 'is_admin' => false])
+            ->assertSet('practiceAlreadySignedUp', true)
+            ->assertSee('The administrator of your practice has already signed up')
+            ->assertDontSee('Only users with administrator rights');
+    }
+
+    public function test_someone_who_already_has_an_account_is_not_held_to_the_rule(): void
+    {
+        User::factory()->create(['email' => 'new.person@practice.com', 'external_id' => '900']);
+
+        $this->signIn(['role' => 'Other Staff', 'is_admin' => false])->assertSet('signupBlocked', false);
+
+        $this->assertAuthenticated();
+    }
+}

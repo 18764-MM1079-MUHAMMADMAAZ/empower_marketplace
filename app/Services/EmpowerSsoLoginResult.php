@@ -51,5 +51,9 @@ class EmpowerSsoLoginResult
         public readonly ?array $practiceBillingAddress = null,
         /** talkEHR only: the provider code from the sign-in response. */
         public readonly ?string $practiceProviderCode = null,
+        /** The user's role at the practice, exactly as the partner names it. */
+        public readonly ?string $role = null,
+        /** The partner's is_admin flag: null when it was not sent (or not a clear yes/no). */
+        public readonly ?bool $isAdmin = null,
     ) {}
 }

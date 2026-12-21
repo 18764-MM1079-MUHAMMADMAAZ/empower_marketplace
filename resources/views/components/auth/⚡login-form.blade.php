@@ -9,6 +9,7 @@ use App\Models\Practice;
 use App\Models\User;
 use App\Services\EmpowerSsoApiClient;
 use App\Services\EmpowerSsoLoginResult;
+use App\Services\SsoSignupRule;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -51,6 +52,12 @@ new class extends Component
     public string $pickedPracticeId = '';
 
     public bool $choosingPractice = false;
+
+    /** A partner user who may not sign up (see config/signup.php) sees the "Administrator rights needed" screen. */
+    public bool $signupBlocked = false;
+
+    /** The practice already has someone signed up: the blocked screen points them to that administrator. */
+    public bool $practiceAlreadySignedUp = false;
 
     /** Two-step verification: the password (or partner sign-in) checked out and the account has
      *  two-step turned on, so the code screen is showing. Who is signing in waits server-side in
@@ -432,6 +439,8 @@ new class extends Component
 
     public function backFromSso(): void
     {
+        $this->signupBlocked = false;
+        $this->practiceAlreadySignedUp = false;
         $this->forgetPending();
         $this->choosingPractice = false;
         $this->practiceSearch = '';
@@ -632,6 +641,29 @@ new class extends Component
         if ($user?->isAdmin()) {
             $this->logFailedSignIn($user, 'partner sign-in matched an admin account');
             $this->failWith('ssoPassword', 'This account can\'t sign in with '.$this->ssoProviderLabel().'. Please log in with your Empower email and password.');
+
+            return;
+        }
+
+        // Only a new sign-up is held to the rule: people who already have an account are not affected.
+        if (! $user && ! app(SsoSignupRule::class)->allows($sourceSystem, $result->role, $result->isAdmin, $chosenId)) {
+            ActivityLog::record(
+                'auth.signup_blocked',
+                'Partner sign-up blocked: '.($this->ssoProviderLabel()).' user '.$result->email.' (role: '.($result->role ?? 'none').', is_admin: '.($result->isAdmin === null ? 'not sent' : ($result->isAdmin ? 'true' : 'false')).')',
+                metadata: [
+                    'email' => $result->email,
+                    'practice_id' => $chosenId,
+                    'practice_name' => $chosenName,
+                    'source' => $sourceSystem,
+                    'role' => $result->role,
+                    'is_admin' => $result->isAdmin,
+                ],
+            );
+
+            $this->ssoPassword = '';
+            $this->resetErrorBag();
+            $this->practiceAlreadySignedUp = filled($chosenId) && Practice::where('source_system', $sourceSystem)->where('external_practice_id', $chosenId)->whereHas('user')->exists();
+            $this->signupBlocked = true;
 
             return;
         }
@@ -881,7 +913,17 @@ new class extends Component
             class="h-10 w-auto object-contain">
     </div>
 
-    @if($choosingPractice)
+    @if($signupBlocked)
+    <div data-signup-blocked role="alert">
+        <h3 class="text-base font-semibold text-[#0e3a61] mb-2">{{ $practiceAlreadySignedUp ? \App\Services\SsoSignupRule::ALREADY_SIGNED_UP_TITLE : \App\Services\SsoSignupRule::BLOCKED_TITLE }}</h3>
+        <p class="text-sm text-[#5c778d] mb-5">{{ $practiceAlreadySignedUp ? \App\Services\SsoSignupRule::ALREADY_SIGNED_UP_MESSAGE : \App\Services\SsoSignupRule::BLOCKED_MESSAGE }}</p>
+        <button type="button" wire:click="backFromSso" data-signup-blocked-back
+            class="inline-flex items-center gap-2 rounded bg-white px-4 py-2 text-sm font-semibold text-[#1c3457] hover:bg-[#f5f7fa] transition-colors">
+            <span aria-hidden="true" class="text-base font-black leading-none">&#8592;</span>
+            <span>Back</span>
+        </button>
+    </div>
+    @elseif($choosingPractice)
     <form wire:submit="choosePractice" novalidate>
         <div class="mb-3 text-left">
             <h3 class="text-base font-semibold text-[#0e3a61]">Which practice are you working in?</h3>

@@ -104,6 +104,9 @@ class EmpowerSsoApiClient
             // The plan's shape only (never its text), so a plan that does not arrive as plain text can be seen.
             'plan_description_type' => gettype($practice['plan_description'] ?? null),
             'data_keys' => array_keys($data),
+            // The role is a job title, not personal data; is_admin is logged as its type only.
+            'role' => $data['role'] ?? null,
+            'is_admin_type' => gettype($data['is_admin'] ?? null),
             'practices_count' => count($data['practices'] ?? []),
             'practices_item_keys' => array_keys($data['practices'][0] ?? []),
         ]);
@@ -141,6 +144,8 @@ class EmpowerSsoApiClient
             practiceGroupNpi: $this->npi($practice['group_npi'] ?? $data['group_npi'] ?? null),
             practiceTaxId: $this->text($practice['tax_id'] ?? $data['tax_id'] ?? null),
             practiceEmail: $provider === 'talkehr' ? $this->text($practice['email'] ?? null) : null,
+            role: $this->text($data['role'] ?? null),
+            isAdmin: isset($data['is_admin']) ? filter_var($data['is_admin'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null,
             practicePlanDescription: $provider === 'talkehr' ? $this->planName($practice, $data) : null,
             // talkEHR: practice.billable_provider_count. CareCloud: data.billable_providers.
             practiceBillableProviderCount: $provider === 'talkehr'
