@@ -683,6 +683,7 @@ new class extends Component
                 'is_active' => true,
                 'external_id' => $result->externalUserId,
                 'is_practice_admin' => $result->isPracticeAdmin,
+                'partner_role' => $result->role,
                 'middle_name' => $result->middleName,
                 'npi' => $result->npi,
                 'title' => $result->title,
@@ -747,6 +748,7 @@ new class extends Component
             $user->update(array_filter([
                 'external_id' => $result->externalUserId,
                 'is_practice_admin' => $result->isPracticeAdmin,
+                'partner_role' => $result->role,
                 'middle_name' => $result->middleName,
                 'npi' => $result->npi,
                 'title' => $result->title,

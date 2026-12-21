@@ -25,6 +25,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Concerns\FakesLms;
 use Tests\TestCase;
@@ -492,5 +493,52 @@ class LmsOnboardingTest extends TestCase
 
         $this->expectException(QueryException::class);
         LmsMembership::create(['user_id' => $client->id, 'lms_practice_id' => $membership->lms_practice_id, 'role' => LmsRole::Np]);
+    }
+
+    public static function partnerRoles(): array
+    {
+        return [
+            'Admin' => ['Admin', 'admin'],
+            'Administrator' => ['Administrator', 'admin'],
+            'Provider' => ['Provider', 'provider'],
+            'N.P/P.A' => ['N.P/P.A', 'np'],
+            'Office Manager' => ['Office Manager', 'office_manager'],
+            'Other Staff' => ['Other Staff', 'provider'],
+        ];
+    }
+
+    #[DataProvider('partnerRoles')]
+    public function test_the_lms_role_follows_the_partner_role_and_cannot_be_changed(string $partnerRole, string $expected): void
+    {
+        $this->fakeLms();
+        $client = $this->talkehrClient(user: ['partner_role' => $partnerRole, 'is_practice_admin' => true]);
+
+        $page = Livewire::actingAs($client)->test('lms.onboarding')
+            ->assertSet('role', $expected)
+            ->assertSeeHtml('data-lms-role-fixed')
+            ->assertSee('Your role comes from talkEHR');
+
+        foreach (['admin', 'provider', 'np', 'office_manager'] as $other) {
+            $other === $expected ? $page->assertSeeHtml('data-lms-role="'.$other.'"') : $page->assertDontSeeHtml('data-lms-role="'.$other.'"');
+        }
+
+        // Setting another role from the browser is overridden when continuing.
+        $page->set('role', $expected === 'provider' ? 'office_manager' : 'provider')->call('continue');
+
+        $this->assertSame($expected, $client->lmsMemberships()->sole()->role->value);
+    }
+
+    public function test_a_user_without_a_partner_role_still_picks_their_role(): void
+    {
+        $this->fakeLms();
+        $admin = $this->talkehrClient(user: ['is_practice_admin' => true]);
+        $onboarding = app(LmsOnboarding::class);
+        $onboarding->join($admin, $onboarding->practiceFor($admin), LmsRole::Admin);
+        $colleague = $this->talkehrClient('1011163', buy: false, user: ['name' => 'Jordan Reyes', 'partner_role' => null]);
+
+        Livewire::actingAs($colleague)->test('lms.onboarding')
+            ->assertDontSee('Your role comes from')
+            ->assertSeeHtml('data-lms-role="provider"')
+            ->assertSeeHtml('data-lms-role="np"');
     }
 }

@@ -94,6 +94,36 @@ class LmsOnboarding
         return ! $others || $this->isAdminOnRecord($user, $practice);
     }
 
+    /**
+     * The LMS role a partner user has no say in: it follows the role talkEHR / CareCloud sent
+     * (Admin and Administrator -> Admin, Provider -> Provider, N.P/P.A -> NP, Office Manager -> Office
+     * Manager, Other Staff -> Provider). Null for anyone without a partner role, who still picks.
+     * An Admin of a practice that already has an LMS admin gets the role their title suggests instead,
+     * since a second admin is not allowed.
+     */
+    public function fixedRole(User $user, ?LmsPractice $practice): ?LmsRole
+    {
+        $partnerRole = mb_strtolower(trim((string) $user->partner_role));
+
+        if ($partnerRole === '') {
+            return null;
+        }
+
+        $role = match ($partnerRole) {
+            'admin', 'administrator' => LmsRole::Admin,
+            'provider', 'other staff' => LmsRole::Provider,
+            'n.p/p.a' => LmsRole::Np,
+            'office manager' => LmsRole::OfficeManager,
+            default => null,
+        };
+
+        if ($role === LmsRole::Admin && ! $this->canPickAdmin($user, $practice)) {
+            return $this->roleFromTitle($user);
+        }
+
+        return $role;
+    }
+
     /** BR-03: the source role, pre-selected on the role screen: the practice's admin, else from their title. */
     public function suggestedRole(User $user, ?LmsPractice $practice): LmsRole
     {

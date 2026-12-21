@@ -42,9 +42,17 @@ new class extends Component
         $this->settingUp = $membership !== null;
         $this->role = ($membership?->role ?? $this->suggestedRole())->value;
 
-        if ($this->mustBeAdmin()) {
+        if ($fixed = $this->fixedRole()) {
+            $this->role = $fixed->value;
+        } elseif ($this->mustBeAdmin()) {
             $this->role = LmsRole::Admin->value;
         }
+    }
+
+    /** A talkEHR / CareCloud user's LMS role follows their partner role and can't be changed. */
+    public function fixedRole(): ?LmsRole
+    {
+        return app(LmsOnboarding::class)->fixedRole(auth()->user(), $this->practice);
     }
 
     /** The first person from a practice to open the LMS is its admin: no other role is offered. */
@@ -98,7 +106,9 @@ new class extends Component
             return;
         }
 
-        if ($this->mustBeAdmin()) {
+        if ($fixed = $this->fixedRole()) {
+            $this->role = $fixed->value;
+        } elseif ($this->mustBeAdmin()) {
             $this->role = LmsRole::Admin->value;
         }
 
@@ -242,14 +252,16 @@ $stateCourse = $practice?->state && isset($stateNames[$practice->state]) && arra
     {{-- Your role --}}
     <section class="mt-5 rounded-2xl border border-empower-border bg-white p-5 sm:p-6">
         <h2 class="text-lg font-bold text-navy">Your role at {{ $practice->name }}</h2>
-        @if($this->mustBeAdmin())
+        @if($this->fixedRole())
+        <p class="mt-1 text-sm text-empower-muted" data-lms-role-fixed>Your role comes from {{ $partner ?: 'your practice system' }} and can't be changed here.</p>
+        @elseif($this->mustBeAdmin())
         <p class="mt-1 text-sm text-empower-muted" data-lms-role-fixed>You're the first person from {{ $practice->name }} on the LMS, so you're the practice admin. This can't be changed.</p>
         @else
         <p class="mt-1 text-sm text-empower-muted">Pick the one that fits you best. Your training starts straight away, whichever you pick.</p>
         @endif
 
         <div class="mt-4 grid sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Your role">
-            @foreach(array_filter(LmsRole::cases(), fn (LmsRole $o) => $this->mustBeAdmin() ? $o === LmsRole::Admin : ($o !== LmsRole::Admin || $onboarding->canPickAdmin($user, $practice))) as $option)
+            @foreach(array_filter(LmsRole::cases(), fn (LmsRole $o) => $this->fixedRole() ? $o === $this->fixedRole() : ($this->mustBeAdmin() ? $o === LmsRole::Admin : ($o !== LmsRole::Admin || $onboarding->canPickAdmin($user, $practice)))) as $option)
             @php
                 $needsApproval = $onboarding->needsApproval($user, $practice, $option);
                 $badge = match (true) {
@@ -261,7 +273,7 @@ $stateCourse = $practice?->state && isset($stateNames[$practice->state]) && arra
             @endphp
             <label wire:key="role-{{ $option->value }}" data-lms-role="{{ $option->value }}"
                 class="flex cursor-pointer gap-3 rounded-xl border-2 px-4 py-3.5 transition-colors {{ $selected ? 'border-navy bg-[#f2f8fd]' : 'border-empower-border hover:border-[#9fc3df]' }}">
-                <input type="radio" wire:model.live="role" value="{{ $option->value }}" class="mt-1 h-4 w-4 accent-[#0e3a61]">
+                <input type="radio" wire:model.live="role" value="{{ $option->value }}" class="mt-1 h-4 w-4 accent-[#0e3a61]" @disabled($this->fixedRole() !== null) @checked($selected)>
                 <span>
                     <span class="flex flex-wrap items-center gap-2 font-bold text-navy">
                         {{ $option->label() }}
