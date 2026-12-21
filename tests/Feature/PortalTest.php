@@ -2855,7 +2855,12 @@ class PortalTest extends TestCase
     public function test_submitting_with_an_unfinished_questionnaire_names_the_open_sections_and_leaves_the_signature_alone(): void
     {
         $user = User::factory()->create(['name' => 'Jon Abbey']);
-        Practice::factory()->locked()->create(['user_id' => $user->id, 'name' => 'Sunrise Family Medicine']);
+        Practice::factory()->locked()->create([
+            'user_id' => $user->id, 'name' => 'Sunrise Family Medicine', 'legal_practice_name' => 'Sunrise Family Medicine LLC', 'main_phone' => '(732) 555-0148',
+            'compliance_governing_board_members' => [['name' => 'Dr. Jo Park', 'title' => 'Owner']],
+            // The security officer was never filled in, so that screen has no answer even though it was visited.
+            'compliance_officer_name' => null, 'it_mode' => null, 'uses_ehcp_hotline' => false, 'compliance_hotline_number' => null, 'compliance_hotline_email' => null,
+        ]);
         $package = Package::factory()->create(['slug' => 'professional', 'annual_price' => 1299, 'is_active' => true]);
         $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => PaymentStatus::SimulatedPaid, 'status' => OrderStatus::Paid]);
         IntakeSubmission::factory()->create([
@@ -2883,7 +2888,12 @@ class PortalTest extends TestCase
     public function test_step_3_answers_do_not_count_skipped_screens_as_done(): void
     {
         $user = User::factory()->create(['name' => 'Jon Abbey']);
-        Practice::factory()->locked()->create(['user_id' => $user->id, 'name' => 'Sunrise Family Medicine']);
+        Practice::factory()->locked()->create([
+            'user_id' => $user->id, 'name' => 'Sunrise Family Medicine', 'legal_practice_name' => 'Sunrise Family Medicine LLC', 'main_phone' => '(732) 555-0148',
+            'compliance_governing_board_members' => [['name' => 'Dr. Jo Park', 'title' => 'Owner']],
+            // The security officer was never filled in, so that screen has no answer even though it was visited.
+            'compliance_officer_name' => null, 'it_mode' => null, 'uses_ehcp_hotline' => false, 'compliance_hotline_number' => null, 'compliance_hotline_email' => null,
+        ]);
         $package = Package::factory()->create(['slug' => 'professional', 'annual_price' => 1299, 'is_active' => true]);
         $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => PaymentStatus::SimulatedPaid, 'status' => OrderStatus::Paid]);
         IntakeSubmission::factory()->create([
@@ -2897,11 +2907,14 @@ class PortalTest extends TestCase
         $this->assertSame(4, $rows['Practice basics']['done']);
         $this->assertSame(2, $rows['Your team']['done']);
         $this->assertSame(5, $rows['Your team']['total']);
+        $this->assertSame(3, $rows['Your team']['skipped']);
+        $this->assertSame(0, $rows['Practice basics']['skipped']);
 
         $details = collect($rows['Your team']['details'])->keyBy('screen');
         $this->assertTrue($details['t_practice']['done']);
         $this->assertFalse($details['t_officers']['done']);
         $this->assertFalse($details['t_it']['done']);
+        $this->assertSame('Skipped', $details['t_it']['badge']['label']);
     }
 
     /**

@@ -411,12 +411,56 @@ new class extends Component
         'wifi' => 'We have Wi-Fi at our office',
     ];
 
-    /** Intake screens the client finished: reached, and not moved past with "Skip for now". @return array<int, string> */
+    /** Intake screens the client finished: reached, not moved past with "Skip for now", and with an
+     *  answer actually saved (a screen visited or skipped before skips were recorded has none).
+     *  @return array<int, string> */
     private function completedScreens(): array
     {
         $submission = $this->primarySubmission;
+        $reached = array_diff($submission?->wizard_reached_screens ?? [], $submission?->wizard_skipped_screens ?? []);
 
-        return array_values(array_diff($submission?->wizard_reached_screens ?? [], $submission?->wizard_skipped_screens ?? []));
+        return array_values(array_filter($reached, fn (string $screen) => $this->screenHasAnswer($screen)));
+    }
+
+    /** The reached screens among $screens that were skipped, or that have no answer saved. */
+    private function skippedScreenCount(array $screens): int
+    {
+        $submission = $this->primarySubmission;
+        $reached = $submission?->wizard_reached_screens ?? [];
+        $skipped = $submission?->wizard_skipped_screens ?? [];
+
+        return count(array_filter($screens, fn (string $s) => in_array($s, $skipped, true) || (in_array($s, $reached, true) && ! $this->screenHasAnswer($s))));
+    }
+
+    /** Whether the saved practice details hold what the screen asks for. The logo is optional, so it always does. */
+    private function screenHasAnswer(string $screen): bool
+    {
+        $p = $this->practice;
+
+        return match ($screen) {
+            'b_profile' => filled($p?->name),
+            'b_providers' => (int) $p?->billable_providers_count > 0,
+            'b_address' => filled($p?->address),
+            't_practice' => filled($p?->legal_practice_name) && filled($p?->main_phone),
+            't_officers' => filled($p?->compliance_officer_name) && filled($p?->hipaa_privacy_officer_name)
+                && filled($p?->hipaa_security_officer_name) && filled($p?->release_of_info_officer_name),
+            't_it' => filled($p?->it_mode),
+            't_hotline' => $p?->uses_ehcp_hotline === true || filled($p?->compliance_hotline_number) || filled($p?->compliance_hotline_email),
+            't_leadership' => collect($p?->compliance_governing_board_members ?? [])->contains(fn ($m) => filled($m['name'] ?? null)),
+            default => true,
+        };
+    }
+
+    /** Marks the rows of screens that were skipped (or have no answer saved) with a "Skipped" badge instead of "Pending". */
+    private function withSkippedBadges(array $details): array
+    {
+        return array_map(function (array $detail) {
+            if (! ($detail['done'] ?? false) && isset($detail['screen']) && $this->skippedScreenCount([$detail['screen']]) > 0) {
+                $detail['badge'] = ['label' => 'Skipped', 'class' => 'bg-[#fdf1d6] text-[#8a5a00]'];
+            }
+
+            return $detail;
+        }, $details);
     }
 
     #[Computed]
@@ -694,7 +738,8 @@ new class extends Component
                 'label' => 'Practice basics',
                 'done' => $this->basicsCompletedCount,
                 'total' => count(self::BASICS_SUB_SCREENS),
-                'details' => $this->basicsDetailRows(),
+                'skipped' => $this->skippedScreenCount(self::BASICS_SUB_SCREENS),
+                'details' => $this->withSkippedBadges($this->basicsDetailRows()),
             ],
         ];
 
@@ -709,12 +754,14 @@ new class extends Component
             'label' => 'Your team',
             'done' => count(array_intersect(self::TEAM_SUB_SCREENS, $reached)),
             'total' => count(self::TEAM_SUB_SCREENS),
-            'details' => $this->teamDetailRows(),
+            'skipped' => $this->skippedScreenCount(self::TEAM_SUB_SCREENS),
+            'details' => $this->withSkippedBadges($this->teamDetailRows()),
         ];
         $rows[] = [
             'label' => 'Your services',
             'done' => in_array('services', $reached, true) ? 1 : 0,
             'total' => 1,
+            'skipped' => 0,
             'details' => [],
         ];
 
@@ -5015,6 +5062,9 @@ $progressPct = match (true) {
                             @if(isset($row['count']))
                             {{ $row['count'] }}
                             @else
+                            @if(! empty($row['skipped']))
+                            <span class="mr-1 rounded-full bg-[#fdf1d6] px-2 py-0.5 text-[10px] font-bold text-[#8a5a00]" data-answers-skipped>{{ $row['skipped'] }} skipped</span>
+                            @endif
                             {{ $row['done'] }}/{{ $row['total'] }} {{ $row['done'] === $row['total'] ? '✓' : '' }}
                             @endif
                         </span>
