@@ -11,6 +11,7 @@ use App\Models\Package;
 use App\Models\Practice;
 use App\Models\User;
 use App\Services\FinanceOrderForms;
+use App\Services\OrderFormDetails;
 use App\Services\OrderFormPdfGenerator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -174,15 +175,17 @@ class SendFinanceDailyReportTest extends TestCase
         $order = $this->newOrderYesterday();
         $order->update(['terms_accepted_at' => now(), 'terms_accepted_ip' => '203.0.113.9']);
 
-        $html = view('documents.order-form-pdf', ['order' => $order->fresh(['package', 'user.practice']), 'practice' => $order->user->practice])->render();
+        $html = $this->formHtml($order);
 
         $termsUrl = 'https://carecloud.app.box.com/v/ProactiveComplianceTerms';
 
-        foreach (['ORDER FORM', 'Your Practice At A Glance', 'Bill-to Account:', 'Reference: EM-'.str_pad((string) $order->id, 6, '0', STR_PAD_LEFT), 'Products &amp; Services', 'Quantity', 'UOM', 'Payment Term:', 'First Billing Cycle:', 'Initial Term:', '12 Months', 'Master Service Agreement', 'https://carecloud.app.box.com/v/carecloudmsa314', $termsUrl, 'Questions? Contact me', 'Sunrise Family Medicine', '1 Main St, Austin, TX 78701', '5125550100', 'Cardiology', 'CareCloud', 'ACCT-77',
-            'Jane Provider', 'jane@practice.com', 'Professional Compliance', '$1,299.00', 'as per your CCH plan',
-            '203.0.113.9'] as $expected) {
+        foreach (['ORDER FORM', 'Your Practice At A Glance', 'Bill-to Account:', 'Reference: EM-'.str_pad((string) $order->id, 6, '0', STR_PAD_LEFT), 'Products &amp; Services', 'Quantity', 'UOM', 'Payment Term:', 'First Billing Cycle:', 'Initial Term:', '12 Months', 'Master Service Agreement', 'https://carecloud.app.box.com/v/carecloudmsa314', $termsUrl, 'Questions? Contact us', 'Sunrise Family Medicine', '1 Main St, Austin, TX 78701', '5125550100', 'Cardiology', 'CareCloud', 'Term Start:', 'Renewal Date:', '12 Months (renews annually)',
+            'Jane Provider', 'jane@practice.com', 'Professional Compliance', '$1,299.00', 'As per your CCH plan'] as $expected) {
             $this->assertStringContainsString($expected, $html);
         }
+
+        // The IP address and the device are kept as evidence and are not printed.
+        $this->assertStringNotContainsString('203.0.113.9', $html);
 
         // MSA/BAA and Product Specific Terms each link to their own document.
         $this->assertSame(1, substr_count($html, 'href="https://carecloud.app.box.com/v/carecloudmsa314"'));
@@ -194,7 +197,7 @@ class SendFinanceDailyReportTest extends TestCase
         $order = $this->newOrderYesterday(['card_last_four' => '4242', 'card_expiry_month' => 7, 'card_expiry_year' => 2029]);
         $order->user->practice->update(['preferred_billing_option' => null, 'source_system' => null]);
 
-        $html = view('documents.order-form-pdf', ['order' => $order->fresh(['package', 'user.practice']), 'practice' => $order->user->practice->fresh()])->render();
+        $html = $this->formHtml($order);
 
         $this->assertStringContainsString('current form of payment: card ending 4242 (exp. 07/2029)', $html);
     }
@@ -260,21 +263,29 @@ class SendFinanceDailyReportTest extends TestCase
         $order->package->update(['annual_price' => 1699.00]);
         $order->user->practice->update(['billable_providers_count' => 3]);
 
-        $html = view('documents.order-form-pdf', ['order' => $order->fresh(['package', 'user.practice']), 'practice' => $order->user->practice->fresh()])->render();
+        $html = $this->formHtml($order);
 
         $this->assertStringContainsString('$1,699.00 / year', $html);
         $this->assertStringContainsString('$5,097.00 / year', $html);
         $this->assertMatchesRegularExpression('#text-align: center;">3</td>#', $html);
     }
 
-    public function test_the_order_form_banner_and_table_include_the_quote_expiry_and_non_billable_users_lines(): void
+    public function test_the_order_form_banner_has_the_quote_expiry_and_the_table_has_no_non_billable_users_or_account_id_line(): void
     {
         $order = $this->newOrderYesterday();
 
-        $html = view('documents.order-form-pdf', ['order' => $order->fresh(['package', 'user.practice']), 'practice' => $order->user->practice])->render();
+        $html = $this->formHtml($order);
 
         $this->assertStringContainsString('Quote expires: N/A (order placed online)', $html);
-        $this->assertStringContainsString('Non-Billable Users:', $html);
+        $this->assertStringContainsString('Total Billable Providers:', $html);
+        $this->assertStringNotContainsString('Non-Billable Users', $html);
+        $this->assertStringNotContainsString('Subscription / Account ID', $html);
+        $this->assertStringNotContainsString('Total Providers:', $html);
+    }
+
+    private function formHtml(Order $order): string
+    {
+        return view('documents.order-form-pdf', ['d' => OrderFormDetails::for($order->fresh(['package', 'user.practice']))])->render();
     }
 
     public function test_sending_a_new_order_form_with_no_finance_address_and_no_admins_does_nothing(): void

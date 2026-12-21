@@ -108,7 +108,13 @@ new class extends Component
             return;
         }
 
-        $forms->sendNewOrder($order);
+        if (! $forms->sendNewOrder($order)) {
+            $missing = implode(', ', \App\Services\OrderFormDetails::missingFor($order));
+
+            $this->dispatch('toast', message: $missing !== '' ? "Order form for order #{$order->id} was not generated: no value for {$missing}." : "Order form for order #{$order->id} could not be sent.", type: 'error');
+
+            return;
+        }
 
         $this->dispatch('toast', message: "Order form for order #{$order->id} sent to Finance.", type: 'success');
     }

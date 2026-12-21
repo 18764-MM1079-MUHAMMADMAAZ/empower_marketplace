@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Storage;
     'user_id', 'external_practice_id', 'external_practice_name', 'lms_provisioned_at', 'package_id', 'checkout_batch_id', 'status', 'payment_status', 'billing_cycle',
     'payment_reference', 'billing_address', 'amount_paid', 'paid_at', 'completed_at',
     'cancelled_at', 'notes', 'terms_accepted_at', 'terms_accepted_ip',
+    'terms_accepted_by_name', 'terms_accepted_by_title', 'terms_accepted_by_email', 'terms_accepted_user_agent',
     'discount_code_id', 'discount_code', 'discount_percentage', 'original_price', 'discount_amount',
     'trial_ends_at', 'trial_confirmed_at', 'trial_reminder_sent_at', 'clover_card_token', 'clover_customer_id',
     'card_expiry_month', 'card_expiry_year', 'card_last_four', 'card_brand', 'card_holder_name', 'mtbc_reference_number',

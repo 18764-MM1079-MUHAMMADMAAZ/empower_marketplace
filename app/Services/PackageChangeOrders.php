@@ -121,6 +121,10 @@ class PackageChangeOrders
                 'paid_at' => now(),
                 'terms_accepted_at' => $current->terms_accepted_at,
                 'terms_accepted_ip' => $current->terms_accepted_ip,
+                'terms_accepted_by_name' => $current->terms_accepted_by_name,
+                'terms_accepted_by_title' => $current->terms_accepted_by_title,
+                'terms_accepted_by_email' => $current->terms_accepted_by_email,
+                'terms_accepted_user_agent' => $current->terms_accepted_user_agent,
                 // The subscription carries on under the new order, so renewals charge the new package.
                 'trial_ends_at' => $current->trial_ends_at,
                 'trial_confirmed_at' => $current->trial_confirmed_at,

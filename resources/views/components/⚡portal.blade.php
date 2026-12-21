@@ -47,6 +47,7 @@ use App\Services\CloverPayApiClient;
 use App\Services\EmpowerPaymentApiClient;
 use App\Services\FinanceOrderForms;
 use App\Services\IntakeReviewStarter;
+use App\Services\OrderTermsAcceptance;
 use App\Services\PaymentAlerts;
 use App\Services\TrialBillingService;
 use App\Support\UsStates;
@@ -1450,7 +1451,7 @@ new class extends Component
         })->validate();
 
         foreach ($this->batchOrders->whereNull('terms_accepted_at') as $order) {
-            $order->update(['terms_accepted_at' => now(), 'terms_accepted_ip' => request()->ip()]);
+            $order->update(OrderTermsAcceptance::fields(auth()->user()));
 
             ActivityLog::record(
                 'order.terms_accepted',
@@ -1458,6 +1459,8 @@ new class extends Component
                 user: auth()->user(),
                 order: $order,
             );
+
+            app(FinanceOrderForms::class)->sendNewOrder($order->refresh());
         }
 
         unset($this->batchOrders, $this->partnerTermsPending);
@@ -2402,7 +2405,7 @@ new class extends Component
             $this->discountCodeInput = '';
         }
 
-        app(FinanceOrderForms::class)->sendNewOrder($order);
+        // Finance's copy of the order form is sent when the client accepts the Terms (acceptPartnerTerms()), so it shows the acceptance.
 
         // The order form counts as confirmed, the same as a card payment (Casey, 2026-11-23).
         $this->announceLms([$order->setRelation('package', $package)]);
@@ -2712,8 +2715,7 @@ new class extends Component
                     'discount_code' => $discountCode?->code,
                     'discount_percentage' => $discountCode?->percentage,
                     'paid_at' => now(),
-                    'terms_accepted_at' => now(),
-                    'terms_accepted_ip' => request()->ip(),
+                    ...OrderTermsAcceptance::fields(auth()->user()),
                     'next_bill_date' => $cycle === BillingCycle::Monthly ? now()->addMonth() : now()->addYear(),
                     ...$savedCardFields,
                 ]);
@@ -2986,8 +2988,7 @@ new class extends Component
             'discount_code_id' => $discountCode->id,
             'discount_code' => $discountCode->code,
             'paid_at' => now(),
-            'terms_accepted_at' => now(),
-            'terms_accepted_ip' => request()->ip(),
+            ...OrderTermsAcceptance::fields(auth()->user()),
             'trial_ends_at' => now()->addDays($discountCode->trial_days),
             ...$savedCardFields,
         ]);

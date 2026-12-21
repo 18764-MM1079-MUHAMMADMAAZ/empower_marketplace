@@ -10,6 +10,7 @@ use App\Models\Lead;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PaymentLog;
+use App\Models\Practice;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -126,8 +127,10 @@ class AdminExportsTest extends TestCase
     {
         Mail::fake();
         $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $client = User::factory()->create();
+        Practice::factory()->create(['user_id' => $client->id, 'address' => '1 Main St, Austin, TX 78701']);
         $order = Order::factory()->create([
-            'user_id' => User::factory()->create()->id,
+            'user_id' => $client->id,
             'package_id' => Package::factory()->create()->id,
         ]);
 

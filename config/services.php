@@ -89,6 +89,8 @@ return [
         'report_email' => env('FINANCE_REPORT_EMAIL'),
         // Comma-separated addresses copied (Cc) on every Finance report, which carries every order form.
         'order_form_copy_emails' => env('FINANCE_ORDER_FORM_COPY_EMAILS'),
+        // Orders created on or after this date must carry a recorded acceptance of the Terms & Conditions to get an order form; earlier ones print a line saying it was not recorded online.
+        'acceptance_required_from' => env('ORDER_FORM_ACCEPTANCE_FROM', '2026-12-22'),
     ],
 
     // Empower LMS (Moodle). Course ids are the shared training courses every LMS-enabled client gets;

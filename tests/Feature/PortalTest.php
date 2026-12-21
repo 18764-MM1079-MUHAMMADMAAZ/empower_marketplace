@@ -446,7 +446,7 @@ class PortalTest extends TestCase
         ]);
         $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
 
-        Livewire::actingAs($user)
+        $page = Livewire::actingAs($user)
             ->test('portal')
             ->set('selectedPackageId', $package->id)
             ->assertSee('CareCloud billing')
@@ -465,6 +465,9 @@ class PortalTest extends TestCase
 
         $order = Order::where('user_id', $user->id)->firstOrFail();
         $this->assertSame(PaymentStatus::ExternallyBilled, $order->payment_status);
+
+        // Finance's copy waits for the client to accept the Terms, so that it shows the acceptance.
+        Mail::assertNotQueued(OrderFormMail::class);
         $this->assertSame(OrderStatus::Paid, $order->status);
         $this->assertEquals(3996, (float) $order->original_price);
 
@@ -475,6 +478,10 @@ class PortalTest extends TestCase
             'user_id' => $user->id,
             'billable_providers_count' => 4,
         ]);
+
+        // The client reads the Terms (the link records it) and accepts them in the popup.
+        $this->actingAs($user)->get(route('carecloud.msa'));
+        $page->call('acceptPartnerTerms', true)->assertHasNoErrors();
 
         Mail::assertQueued(OrderFormMail::class, fn (OrderFormMail $mail) => $mail->order->is($order) && $mail->hasTo($finance->email));
         Http::assertNothingSent();

@@ -10,6 +10,7 @@ use App\Http\Controllers\DocumentDownloadController;
 use App\Http\Controllers\IntakeAnswersDownloadController;
 use App\Http\Controllers\LmsAdminInviteController;
 use App\Http\Controllers\OidcController;
+use App\Http\Controllers\OrderFormController;
 use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\SignupReminderUnsubscribeController;
@@ -24,7 +25,6 @@ use App\Models\Package;
 use App\Models\PaymentLog;
 use App\Models\Questionnaire;
 use App\Models\User;
-use App\Services\OrderFormPdfGenerator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -134,14 +134,7 @@ Route::middleware('auth')->group(function () {
         ->name('documents.download');
     Route::get('/orders/{order}/receipt', [ReceiptController::class, 'show'])
         ->name('orders.receipt');
-    Route::get('/orders/{order}/order-form', function (Order $order) {
-        abort_unless($order->user_id === auth()->id(), 403, 'You can only view your own order form.');
-
-        return response(app(OrderFormPdfGenerator::class)->generate($order), 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => "inline; filename=\"order-form-{$order->id}.pdf\"",
-        ]);
-    })->name('orders.order-form');
+    Route::get('/orders/{order}/order-form', [OrderFormController::class, 'client'])->name('orders.order-form');
     Route::get('/intake-submissions/{submission}/answers', [IntakeAnswersDownloadController::class, 'show'])
         ->name('intake-submissions.answers');
     Route::get('/account', fn () => view('account.index'))->name('account');
@@ -206,10 +199,7 @@ Route::middleware(['admin'])->prefix('admin')->name('admin.')->group(function ()
     Route::get('/orders', fn () => view('admin.orders'))->name('orders');
     Route::get('/orders/{order}/edit', fn (Order $order) => view('admin.orders-form', compact('order')))
         ->name('orders.edit');
-    Route::get('/orders/{order}/order-form', fn (Order $order) => response(app(OrderFormPdfGenerator::class)->generate($order), 200, [
-        'Content-Type' => 'application/pdf',
-        'Content-Disposition' => "inline; filename=\"order-form-{$order->id}.pdf\"",
-    ]))->name('orders.order-form');
+    Route::get('/orders/{order}/order-form', [OrderFormController::class, 'admin'])->name('orders.order-form');
     Route::get('/lms-requests', fn () => view('admin.lms-requests'))->name('lms-requests');
     Route::get('/activity-log', fn () => view('admin.activity-log'))->name('activity-log');
     Route::get('/payment-logs', fn () => view('admin.payment-logs'))->name('payment-logs');

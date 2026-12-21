@@ -2,9 +2,12 @@
 
 namespace App\Mail;
 
+use App\Exceptions\OrderFormIncomplete;
 use App\Exports\FinanceDailyExport;
 use App\Mail\Concerns\RetriesWhenQueued;
 use App\Models\Order;
+use App\Services\OrderFormAlerts;
+use App\Services\OrderFormDetails;
 use App\Services\OrderFormPdfGenerator;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -64,6 +67,15 @@ class FinanceDailyReportMail extends Mailable implements ShouldQueue
         ];
 
         foreach (Order::whereIn('id', $this->orderFormOrderIds)->orderBy('id')->get() as $order) {
+            $missing = OrderFormDetails::missingFor($order);
+
+            // The report goes out without the form it cannot make; the admins are alerted about it.
+            if ($missing !== []) {
+                OrderFormAlerts::incomplete(new OrderFormIncomplete($order, $missing));
+
+                continue;
+            }
+
             $attachments[] = Attachment::fromData(
                 fn () => app(OrderFormPdfGenerator::class)->generate($order),
                 "order-form-{$order->id}.pdf",
