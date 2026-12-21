@@ -335,4 +335,27 @@ class ClientActivityLogTest extends TestCase
             $this->assertArrayHasKey($type, ClientActivity::TYPES);
         }
     }
+
+    public function test_searching_for_the_compliance_team_finds_what_they_did(): void
+    {
+        [$user, $order] = $this->client();
+        $admin = User::factory()->create(['role' => UserRole::Admin, 'name' => 'Pat Reviewer']);
+        ActivityLog::record('auth.login', 'Signed in with email & password', user: $user);
+        ActivityLog::record('submission.approved', 'Compliance review approved', user: $admin, order: $order);
+        ActivityLog::record('document.downloaded', 'Document rejected by reviewer', user: $admin, order: $order);
+        $this->actingAs($user);
+
+        foreach (['Empower Compliance Team', 'empower compliance team', '  Empower   Compliance  ', 'compliance', 'Empower'] as $term) {
+            Livewire::test('account.activity-log')
+                ->set('search', $term)
+                ->assertSee('Compliance review approved')
+                ->assertSee('Document rejected by reviewer')
+                ->assertDontSee('Signed in with email & password');
+        }
+
+        Livewire::test('account.activity-log')
+            ->set('search', 'Wayne')
+            ->assertSee('Signed in with email & password')
+            ->assertDontSee('Compliance review approved');
+    }
 }

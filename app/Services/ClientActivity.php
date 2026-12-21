@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\UserRole;
 use App\Models\ActivityLog;
 use App\Models\Order;
 use App\Models\Practice;
@@ -149,8 +150,27 @@ class ClientActivity
             ->when(self::RANGES[$range] ?? null, fn (Builder $q, int $days) => $q->where('created_at', '>=', now()->subDays($days)))
             ->when(trim($search) !== '', function (Builder $q) use ($search) {
                 $term = '%'.trim($search).'%';
-                $q->where(fn (Builder $w) => $w->where('description', 'like', $term)
-                    ->orWhereHas('user', fn (Builder $u) => $u->where('name', 'like', $term)));
+                $needle = mb_strtolower(preg_replace('/\s+/', ' ', trim($search)));
+
+                $q->where(function (Builder $w) use ($term, $needle) {
+                    $w->where('description', 'like', $term)
+                        ->orWhereHas('user', fn (Builder $u) => $u->where('name', 'like', $term));
+
+                    // The "Performed by", "Device & location" and "Type" labels of staff and system
+                    // entries are worked out when a row is shown, so they are matched here by the
+                    // same rules rather than by a stored name.
+                    $matches = fn (string ...$labels) => collect($labels)->contains(fn (string $label) => str_contains(mb_strtolower($label), $needle));
+
+                    if ($matches('Empower compliance team', 'Compliance team', 'Empower')) {
+                        $w->orWhere(fn (Builder $s) => $s->whereNotIn('event_type', self::STAFF_EVENTS)
+                            ->where('user_id', '!=', $this->user->id)
+                            ->whereHas('user', fn (Builder $u) => $u->where('role', UserRole::Admin)));
+                    }
+
+                    if ($matches('Empower team', 'Admin panel', 'Empower')) {
+                        $w->orWhereIn('event_type', self::STAFF_EVENTS);
+                    }
+                });
             })
             ->latest('id');
     }
