@@ -144,7 +144,8 @@ class EmpowerSsoApiClient
             practiceGroupNpi: $this->npi($practice['group_npi'] ?? $data['group_npi'] ?? null),
             practiceTaxId: $this->text($practice['tax_id'] ?? $data['tax_id'] ?? null),
             practiceEmail: $provider === 'talkehr' ? $this->text($practice['email'] ?? null) : null,
-            role: $this->text($data['role'] ?? null),
+            // talkEHR sends "role"; CareCloud sends its roles as "provider_role" (a list, joined with commas here).
+            role: $provider === 'carecloud' ? $this->roleList($data['provider_role'] ?? null) : $this->text($data['role'] ?? null),
             isAdmin: isset($data['is_admin']) ? filter_var($data['is_admin'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null,
             practicePlanDescription: $provider === 'talkehr' ? $this->planName($practice, $data) : null,
             // talkEHR: practice.billable_provider_count. CareCloud: data.billable_providers.
@@ -254,6 +255,24 @@ class EmpowerSsoApiClient
         $value = is_scalar($value) ? trim((string) $value) : '';
 
         return $value !== '' ? $value : null;
+    }
+
+    /** CareCloud's provider_role: plain text, a list of names, or a list of objects carrying a name. */
+    private function roleList(mixed $value): ?string
+    {
+        $names = [];
+
+        foreach (is_array($value) ? $value : [$value] as $item) {
+            if (is_array($item)) {
+                $item = $item['name'] ?? $item['role'] ?? $item['title'] ?? $item['description'] ?? null;
+            }
+
+            if (($name = $this->text($item)) !== null) {
+                $names[] = $name;
+            }
+        }
+
+        return $names === [] ? null : implode(', ', $names);
     }
 
     private function providerCount(mixed $value): ?int

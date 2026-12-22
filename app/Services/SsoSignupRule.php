@@ -13,6 +13,12 @@ class SsoSignupRule
 
     public const ALREADY_SIGNED_UP_MESSAGE = 'The administrator of your practice has already signed up for Empower Compliance. Please contact the administrator of your practice: they can add you and assign your training. If you think you should have access, contact support@empowerhci.com.';
 
+    /** CareCloud: one sign-up per practice, and everyone turned away gets the "already signed up" notice. */
+    public function onlyOnePerPractice(string $source): bool
+    {
+        return (bool) config("signup.{$source}.one_per_practice", false);
+    }
+
     /** @param 'talkehr'|'cch' $source */
     public function allows(string $source, ?string $role, ?bool $isAdmin, ?string $practiceId): bool
     {
@@ -28,8 +34,19 @@ class SsoSignupRule
 
         $wide = in_array((string) $practiceId, array_map('strval', $rule['wide_practice_ids'] ?? []), true);
         $allowed = $wide ? ($rule['wide_roles'] ?? $rule['roles']) : $rule['roles'];
-        $role = mb_strtolower(trim((string) $role));
+        $allowed = array_map(fn ($r) => mb_strtolower(trim($r)), $allowed);
 
-        return $role !== '' && in_array($role, array_map(fn ($r) => mb_strtolower(trim($r)), $allowed), true);
+        // CareCloud can send several roles at once (joined with commas): any one of them may qualify.
+        $roles = $source === 'cch' ? explode(',', (string) $role) : [(string) $role];
+
+        foreach ($roles as $one) {
+            $one = mb_strtolower(trim($one));
+
+            if ($one !== '' && in_array($one, $allowed, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

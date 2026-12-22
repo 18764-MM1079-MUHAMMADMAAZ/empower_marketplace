@@ -1073,7 +1073,7 @@ class AuthTest extends TestCase
     {
         return array_replace_recursive([
             'external_user_id' => '18759d01-226c-4355-89a9-b49b2892d502',
-            'role' => 'Admin',
+            'provider_role' => ['Office Manager'],
             'first_name' => 'TALHA',
             'last_name' => 'AHMED',
             'email' => 'talha@practice.com',

@@ -646,7 +646,10 @@ new class extends Component
         }
 
         // Only a new sign-up is held to the rule: people who already have an account are not affected.
-        if (! $user && ! app(SsoSignupRule::class)->allows($sourceSystem, $result->role, $result->isAdmin, $chosenId)) {
+        $rule = app(SsoSignupRule::class);
+        $practiceTaken = filled($chosenId) && Practice::where('source_system', $sourceSystem)->where('external_practice_id', $chosenId)->whereHas('user')->exists();
+
+        if (! $user && (! $rule->allows($sourceSystem, $result->role, $result->isAdmin, $chosenId) || ($practiceTaken && $rule->onlyOnePerPractice($sourceSystem)))) {
             ActivityLog::record(
                 'auth.signup_blocked',
                 'Partner sign-up blocked: '.($this->ssoProviderLabel()).' user '.$result->email.' (role: '.($result->role ?? 'none').', is_admin: '.($result->isAdmin === null ? 'not sent' : ($result->isAdmin ? 'true' : 'false')).')',
@@ -662,7 +665,7 @@ new class extends Component
 
             $this->ssoPassword = '';
             $this->resetErrorBag();
-            $this->practiceAlreadySignedUp = filled($chosenId) && Practice::where('source_system', $sourceSystem)->where('external_practice_id', $chosenId)->whereHas('user')->exists();
+            $this->practiceAlreadySignedUp = $practiceTaken || $rule->onlyOnePerPractice($sourceSystem);
             $this->signupBlocked = true;
 
             return;

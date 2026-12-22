@@ -7,6 +7,7 @@ use App\Models\Practice;
 use App\Models\User;
 use App\Services\SsoSignupRule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -34,7 +35,8 @@ class SsoSignupRuleTest extends TestCase
             'other practice Other Staff, admin' => ['talkehr', 'Other Staff', true, '5110642', false],
             'is_admin missing' => ['talkehr', 'Admin', null, '5110642', false],
             'role matching ignores case' => ['talkehr', ' office manager ', true, '5110642', true],
-            'cch Admin' => ['cch', 'Admin', null, 'x', true],
+            'cch Admin' => ['cch', 'Admin', null, 'x', false],
+            'cch several roles' => ['cch', 'Provider, office manager', null, 'x', true],
             'cch Office Manager' => ['cch', 'Office Manager', false, 'x', true],
             'cch Provider' => ['cch', 'Provider', true, 'x', false],
             'cch Other Staff' => ['cch', 'Other Staff', true, 'x', false],
@@ -118,5 +120,52 @@ class SsoSignupRuleTest extends TestCase
         $this->signIn(['role' => 'Other Staff', 'is_admin' => false])->assertSet('signupBlocked', false);
 
         $this->assertAuthenticated();
+    }
+
+    private function cchSignIn(array $providerRole, string $email = 'cch.person@practice.com'): Testable
+    {
+        config([
+            'services.empower_sso_api.providers.carecloud' => 'https://cch.example.test/login',
+            'services.empower_sso_api.cch_aes_key' => '6810369413101191',
+        ]);
+        Http::swap(new Factory);
+        Http::fake([
+            'https://cch.example.test/login' => Http::response(['success' => true, 'data' => [
+                'external_user_id' => 'c-'.$email, 'email' => $email, 'first_name' => 'Cee', 'last_name' => 'Cee',
+                'provider_role' => $providerRole, 'is_practice_admin' => true,
+                'practices' => [['id' => 'P1', 'name' => 'CCH Practice']],
+                'selected_practice_id' => 'P1',
+                'practice' => ['id' => 'P1', 'name' => 'CCH Practice', 'admins' => []],
+            ]]),
+        ]);
+
+        return Livewire::test('auth.login-form')
+            ->call('selectSsoProvider', 'carecloud')
+            ->set('ssoUsername', $email)
+            ->set('ssoPassword', 'secret')
+            ->call('loginViaSso');
+    }
+
+    public function test_a_carecloud_office_manager_signs_up_first_and_the_next_user_of_the_practice_is_pointed_to_them(): void
+    {
+        $this->cchSignIn(['Office Manager'])->assertSet('signupBlocked', false);
+        $this->assertAuthenticated();
+        auth()->logout();
+
+        $this->cchSignIn(['Office Manager'], 'second@practice.com')
+            ->assertSet('signupBlocked', true)
+            ->assertSee('Your practice has already signed up');
+        $this->assertDatabaseMissing('users', ['email' => 'second@practice.com']);
+    }
+
+    public function test_other_carecloud_roles_get_the_same_notice_whether_or_not_the_practice_has_signed_up(): void
+    {
+        $this->cchSignIn(['Provider'])
+            ->assertSet('signupBlocked', true)
+            ->assertSee('Your practice has already signed up')
+            ->assertDontSee('Administrator rights needed');
+
+        $this->cchSignIn([], 'none@practice.com')->assertSet('signupBlocked', true);
+        $this->assertGuest();
     }
 }

@@ -17,7 +17,10 @@ return [
         'require_is_admin' => true,
     ],
     'cch' => [
-        'roles' => ['Admin', 'Office Manager'],
+        // CareCloud sends its roles in provider_role; Office Manager is its admin role. There is no is_admin.
+        'roles' => ['Office Manager'],
         'require_is_admin' => false,
+        // Only the first Office Manager of a practice signs up; everyone else is pointed to them.
+        'one_per_practice' => true,
     ],
 ];
