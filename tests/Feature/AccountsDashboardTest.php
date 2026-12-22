@@ -70,7 +70,7 @@ class AccountsDashboardTest extends TestCase
             ->assertSet('domain', 'all');
     }
 
-    public function test_the_submission_tiles_have_no_not_started_tile_and_incomplete_counts_those_practices(): void
+    public function test_the_submission_tiles_count_practices_with_no_intake_yet_as_incomplete(): void
     {
         // Three accounts with no intake yet: all of them are "Incomplete" on the tiles.
         $this->account('marketplace');
@@ -83,7 +83,7 @@ class AccountsDashboardTest extends TestCase
 
         $this->assertStringContainsString('aria-label="Incomplete: 3 accounts"', $tiles);
         $this->assertStringNotContainsString('Not started', $tiles);
-        $this->assertStringContainsString('status=draft%2Cns', $tiles);
+        $this->assertStringContainsString('status=draft"', $tiles);
     }
 
     public function test_the_dashboard_page_is_admin_only(): void

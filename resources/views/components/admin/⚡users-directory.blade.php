@@ -39,7 +39,7 @@ new class extends Component
     ];
 
     private const BY_KEY = [
-        'ns' => AccountIntakeStatus::NotStarted, 'draft' => AccountIntakeStatus::Incomplete,
+        'draft' => AccountIntakeStatus::Incomplete,
         'sub' => AccountIntakeStatus::ReviewPending, 'reo' => AccountIntakeStatus::SentBack,
         'lock' => AccountIntakeStatus::Approved, 'rej' => AccountIntakeStatus::Rejected,
     ];
@@ -115,7 +115,8 @@ new class extends Component
     /** @return list<string> */
     public function statusKeys(): array
     {
-        return array_values(array_filter(explode(',', $this->status), fn ($k) => isset(self::BY_KEY[$k]) || $k === 'overdue'));
+        // "ns" (not started) is now part of Incomplete: an old bookmarked link still works.
+        return array_values(array_unique(array_filter(array_map(fn ($k) => $k === 'ns' ? 'draft' : $k, explode(',', $this->status)), fn ($k) => isset(self::BY_KEY[$k]) || $k === 'overdue')));
     }
 
     public function toggleStatus(string $key): void
@@ -269,7 +270,6 @@ new class extends Component
     private function rank(array $a): int
     {
         return match ($a['intake']) {
-            AccountIntakeStatus::NotStarted => 0,
             AccountIntakeStatus::Incomplete => 1 + (int) $a['step'],
             AccountIntakeStatus::SentBack => 4,
             AccountIntakeStatus::ReviewPending => 5,
@@ -480,11 +480,11 @@ new class extends Component
 
         return '<th class="sortable '.$cls.'" wire:click="sort(\''.$key.'\')" aria-sort="'.($on ? ($this->sortDir > 0 ? 'ascending' : 'descending') : 'none').'">'.$label.'<span class="sa" aria-hidden="true">'.($on ? ($this->sortDir > 0 ? '↑' : '↓') : '').'</span></th>';
     };
-    $statusLabel = fn ($k) => $this::STATUSES[$k] ?? 'Not started';
+    $statusLabel = fn ($k) => $this::STATUSES[$k] ?? 'Incomplete';
     $menu = array_keys($this::STATUSES);
     $btnLabel = 'Practice Intake Status: '.(! $keys ? 'All' : (count($keys) === 1 ? $statusLabel($keys[0]) : count($keys).' selected'));
     $badge = fn (AccountIntakeStatus $i) => match ($i) {
-        AccountIntakeStatus::NotStarted => ['b-neu', 'Not started'], AccountIntakeStatus::Incomplete => ['b-warn', 'Incomplete'],
+        AccountIntakeStatus::Incomplete => ['b-warn', 'Incomplete'],
         AccountIntakeStatus::ReviewPending => ['b-pri', 'Review pending'], AccountIntakeStatus::SentBack => ['b-warn', 'Sent back'],
         AccountIntakeStatus::Rejected => ['b-bad', 'Rejected'], AccountIntakeStatus::Approved => ['b-ok', 'Approved'],
     };

@@ -834,7 +834,7 @@ new class extends Component
                                     &middot; Wizard screen: {{ $order->intakeSubmission->wizard_screen ?? 'documents' }}
                                 @endif
                             @else
-                                Not started
+                                Incomplete (not opened yet)
                             @endif
                         </p>
                     </div>

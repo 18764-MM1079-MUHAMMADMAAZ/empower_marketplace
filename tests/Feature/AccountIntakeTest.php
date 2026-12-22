@@ -43,9 +43,9 @@ class AccountIntakeTest extends TestCase
         return IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => $status, ...$submission]);
     }
 
-    public function test_an_account_with_no_order_is_not_started(): void
+    public function test_an_account_with_no_order_is_incomplete(): void
     {
-        $this->assertSame(AccountIntakeStatus::NotStarted, app(AccountIntake::class)->status($this->account()));
+        $this->assertSame(AccountIntakeStatus::Incomplete, app(AccountIntake::class)->status($this->account()));
     }
 
     #[DataProvider('mappings')]
@@ -60,7 +60,7 @@ class AccountIntakeTest extends TestCase
     public static function mappings(): array
     {
         return [
-            'pending (paid, not opened)' => [IntakeSubmissionStatus::Pending, AccountIntakeStatus::NotStarted],
+            'pending (paid, not opened) is incomplete' => [IntakeSubmissionStatus::Pending, AccountIntakeStatus::Incomplete],
             'draft' => [IntakeSubmissionStatus::Draft, AccountIntakeStatus::Incomplete],
             'submitted' => [IntakeSubmissionStatus::Submitted, AccountIntakeStatus::ReviewPending],
             'under review' => [IntakeSubmissionStatus::UnderReview, AccountIntakeStatus::ReviewPending],
@@ -88,7 +88,7 @@ class AccountIntakeTest extends TestCase
         $this->submissionFor($account, IntakeSubmissionStatus::Approved, ['status' => OrderStatus::Cancelled]);
         $this->submissionFor($account, IntakeSubmissionStatus::Approved, ['payment_status' => PaymentStatus::Pending]);
 
-        $this->assertSame(AccountIntakeStatus::NotStarted, app(AccountIntake::class)->status($account));
+        $this->assertSame(AccountIntakeStatus::Incomplete, app(AccountIntake::class)->status($account));
     }
 
     public function test_the_newest_live_order_stands_for_the_account(): void
@@ -104,7 +104,6 @@ class AccountIntakeTest extends TestCase
     {
         $this->assertSame('draft', AccountIntakeStatus::Incomplete->reminderCategory());
         $this->assertSame('reo', AccountIntakeStatus::SentBack->reminderCategory());
-        $this->assertNull(AccountIntakeStatus::NotStarted->reminderCategory());
         $this->assertNull(AccountIntakeStatus::ReviewPending->reminderCategory());
         $this->assertNull(AccountIntakeStatus::Approved->reminderCategory());
     }

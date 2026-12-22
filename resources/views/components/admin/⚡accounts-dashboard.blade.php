@@ -28,7 +28,6 @@ new class extends Component
 
     /** Intake status => [key, label, colour, text colour on the stacked bar]. */
     public const STATUS = [
-        'not_started' => ['ns', 'Not started', 'var(--c-ns)', '#0e3a61'],
         'incomplete' => ['draft', 'Incomplete', 'var(--c-dr)', '#fff'],
         'sent_back' => ['reo', 'Sent back', 'var(--c-od)', '#fff'],
         'review_pending' => ['sub', 'Review pending', 'var(--c-sb)', '#fff'],
@@ -142,7 +141,6 @@ new class extends Component
     $badge = function ($row) use ($steps) {
         $s = $row['intake'];
         return match ($s) {
-            AccountIntakeStatus::NotStarted => ['b-neu', 'Not started', null],
             AccountIntakeStatus::Incomplete => ['b-warn', 'Incomplete', $row['step'] !== null ? $steps[$row['step']].', '.($row['step'] + 1).'/4' : null],
             AccountIntakeStatus::ReviewPending => ['b-pri', 'Review pending', null],
             AccountIntakeStatus::SentBack => ['b-warn', 'Sent back', 'for resubmission'],
@@ -200,10 +198,10 @@ new class extends Component
             <div class="kl">Practice Intake Submissions</div>
             <div class="kint">
                 @foreach ($tiles as [$st, $label, $colour])
-                    {{-- Incomplete covers every practice that has not finished its intake: not started and started. --}}
+                    {{-- Incomplete covers every practice that has not finished its intake, opened or not. --}}
                     @php
-                        $n = $count($A, AccountIntakeStatus::from($st)) + ($st === 'incomplete' ? $count($A, AccountIntakeStatus::NotStarted) : 0);
-                        $tileFilter = $st === 'incomplete' ? $statusMap['incomplete'][0].','.$statusMap['not_started'][0] : $statusMap[$st][0];
+                        $n = $count($A, AccountIntakeStatus::from($st));
+                        $tileFilter = $statusMap[$st][0];
                     @endphp
                     <a class="kit" href="{{ $accountsUrl(['status' => $tileFilter]) }}" aria-label="{{ $label }}: {{ $plural($n, 'account') }}" title="{{ $label }}"><span><i style="background:{{ $colour }}"></i>{{ $label }}</span><b>{{ $n }}</b></a>
                 @endforeach
@@ -329,11 +327,11 @@ new class extends Component
 
         <section data-tour="waiting" class="card c12">
             <div class="ch">
-                <div><h2>Submissions waiting on the practice</h2><p>{{ $plural($pending->count(), 'account') }} not started, incomplete or sent back for resubmission. Reminders go to each practice's admins and office manager, on the schedule and email draft set for its category on Intake Reminders. Not started submissions get the invitation only.</p></div>
+                <div><h2>Submissions waiting on the practice</h2><p>{{ $plural($pending->count(), 'account') }} incomplete or sent back for resubmission. Reminders go to each practice's admins and office manager, on the schedule and email draft set for its category on Intake Reminders.</p></div>
                 <div class="ca">
                     <a class="btn sm" href="{{ route('admin.intake-reminders') }}">Intake Reminders</a>
                     <button type="button" class="btn sm pri" wire:click="sendDue" wire:confirm="Send {{ $plural($dueCount, 'reminder') }} now?" @disabled(! $dueCount)><x-au.icon name="send" />Send {{ $dueCount }} due {{ $dueCount === 1 ? 'reminder' : 'reminders' }}</button>
-                    <a class="lnk" href="{{ $accountsUrl(['status' => 'ns,draft,reo']) }}">View all</a>
+                    <a class="lnk" href="{{ $accountsUrl(['status' => 'draft,reo']) }}">View all</a>
                 </div>
             </div>
             @if ($waiting->isEmpty())
@@ -357,7 +355,7 @@ new class extends Component
                             <td class="num">@if ($st->daysSinceLastEmail === null)—@else<span class="bdg {{ $st->due ? 'b-bad' : 'b-neu' }}">{{ $st->daysSinceLastEmail }}d</span>@endif</td>
                             <td class="nw hm">
                                 @if ($st->category === null)
-                                    <span class="m" title="Not started submissions get no reminders, only the invitation">No reminders</span>
+                                    <span class="m" title="This intake is finished, so it gets no reminders">No reminders</span>
                                 @elseif ($st->nextInDays === null)
                                     <span class="m">{{ ! $st->canRemind ? 'Paused' : 'Schedule ended' }}</span>
                                 @elseif ($st->nextInDays === 0)

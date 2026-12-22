@@ -33,7 +33,7 @@ new class extends Component
     ];
 
     private const BY_KEY = [
-        'ns' => AccountIntakeStatus::NotStarted, 'draft' => AccountIntakeStatus::Incomplete,
+        'draft' => AccountIntakeStatus::Incomplete,
         'sub' => AccountIntakeStatus::ReviewPending, 'reo' => AccountIntakeStatus::SentBack,
         'lock' => AccountIntakeStatus::Approved, 'rej' => AccountIntakeStatus::Rejected,
     ];
@@ -47,7 +47,7 @@ new class extends Component
     #[Url(as: 'plan')]
     public string $plan = 'all';
 
-    /** Comma separated status keys (draft, sub, reo, lock, rej, overdue, ns). */
+    /** Comma separated status keys (draft, sub, reo, lock, rej, overdue). */
     #[Url(as: 'status')]
     public string $status = '';
 
@@ -79,7 +79,8 @@ new class extends Component
     /** @return list<string> */
     public function statusKeys(): array
     {
-        return array_values(array_filter(explode(',', $this->status), fn ($k) => isset(self::BY_KEY[$k]) || $k === 'overdue'));
+        // "ns" (not started) is now part of Incomplete: an old bookmarked link still works.
+        return array_values(array_unique(array_filter(array_map(fn ($k) => $k === 'ns' ? 'draft' : $k, explode(',', $this->status)), fn ($k) => isset(self::BY_KEY[$k]) || $k === 'overdue')));
     }
 
     public function toggleStatus(string $key): void
@@ -164,7 +165,6 @@ new class extends Component
     private function rank(array $r): int
     {
         return match ($r['intake']) {
-            AccountIntakeStatus::NotStarted => 0,
             AccountIntakeStatus::Incomplete => 1 + (int) $r['step'],
             AccountIntakeStatus::SentBack => 4,
             AccountIntakeStatus::ReviewPending => 5,
@@ -225,7 +225,7 @@ new class extends Component
 
         return '<th class="sortable '.$cls.'" wire:click="sort(\''.$key.'\')" aria-sort="'.($on ? ($this->sortDir > 0 ? 'ascending' : 'descending') : 'none').'">'.$label.'<span class="sa" aria-hidden="true">'.($on ? ($this->sortDir > 0 ? '↑' : '↓') : '').'</span></th>';
     };
-    $statusLabel = fn ($k) => $this::STATUSES[$k] ?? AccountIntakeStatus::from(['ns' => 'not_started'][$k] ?? 'not_started')->label();
+    $statusLabel = fn ($k) => $this::STATUSES[$k] ?? 'Incomplete';
     $menu = array_keys($this::STATUSES) + [];
     foreach ($keys as $k) { if (! isset($this::STATUSES[$k])) { $menu[] = $k; } }
     $btnLabel = 'Practice Intake Status: '.(! $keys ? 'All' : (count($keys) === 1 ? $statusLabel($keys[0]) : count($keys).' selected'));
@@ -233,7 +233,7 @@ new class extends Component
     $row = function (array $r) use ($showDom, $steps, $plans, $plural, $accountUrl) {
         $a = $r['account']; $e = $r['lastEmail'];
         [$bc, $bl] = match ($r['intake']) {
-            AccountIntakeStatus::NotStarted => ['b-neu', 'Not started'], AccountIntakeStatus::Incomplete => ['b-warn', 'Incomplete'],
+            AccountIntakeStatus::Incomplete => ['b-warn', 'Incomplete'],
             AccountIntakeStatus::ReviewPending => ['b-pri', 'Review pending'], AccountIntakeStatus::SentBack => ['b-warn', 'Sent back'],
             AccountIntakeStatus::Rejected => ['b-bad', 'Rejected'], AccountIntakeStatus::Approved => ['b-ok', 'Approved'],
         };

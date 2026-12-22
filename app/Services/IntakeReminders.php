@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
 
 /**
  * The reminder rules of the Accounts & Users admin (guide section 4.3). Only Incomplete and Sent back
- * intakes are chased; Not started gets the invitation only and finished intakes get nothing.
+ * intakes are chased (an intake nobody has opened yet is Incomplete) and finished intakes get nothing.
  *
  *   start   = when it was sent back (Sent back), else the first invitation, else when the account was made
  *   every   = the first period's interval while the intake is younger than the window, else the later one

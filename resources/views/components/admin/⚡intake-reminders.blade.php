@@ -259,7 +259,7 @@ new class extends Component
         <div>
             <nav class="crumbs" aria-label="Breadcrumb"><span>Accounts &amp; Users</span><span aria-hidden="true">/</span><span>Intake Reminders</span></nav>
             <h1>Intake Reminders</h1>
-            <p class="psub">Emails to practices whose intake is still with them, sent to each practice's admins and office manager. Set the schedule and the email for each category. Not started submissions get the invitation only, no reminders.</p>
+            <p class="psub">Emails to practices whose intake is still with them, sent to each practice's admins and office manager. Set the schedule and the email for each category.</p>
         </div>
     </div>
     <div class="pgact" style="justify-content:flex-start;margin-bottom:10px">

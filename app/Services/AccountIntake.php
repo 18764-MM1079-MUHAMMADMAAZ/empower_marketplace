@@ -13,8 +13,7 @@ use App\Models\Order;
  * An account's practice intake as the Accounts & Users admin shows it. The status is worked out from
  * the account's current intake submission rather than stored, so it can't drift from the real one.
  *
- *   no paid order, or the intake not opened yet ... Not started
- *   draft ........................................... Incomplete (and the screen it stopped at)
+ *   draft, or no intake opened yet .................. Incomplete (and the screen it stopped at)
  *   submitted / under review ........................ Review pending
  *   rejected (the admin sent it back for changes) ... Sent back
  *   approved ........................................ Approved
@@ -51,7 +50,7 @@ class AccountIntake
             IntakeSubmissionStatus::Submitted, IntakeSubmissionStatus::UnderReview => AccountIntakeStatus::ReviewPending,
             IntakeSubmissionStatus::Rejected => AccountIntakeStatus::SentBack,
             IntakeSubmissionStatus::Approved => AccountIntakeStatus::Approved,
-            default => AccountIntakeStatus::NotStarted,
+            default => AccountIntakeStatus::Incomplete,
         };
     }
 

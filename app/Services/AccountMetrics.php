@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AccountIntakeStatus;
+use App\Enums\IntakeSubmissionStatus;
 use App\Enums\OrderStatus;
 use App\Models\Account;
 use App\Models\IntakeEmail;
@@ -67,7 +68,7 @@ class AccountMetrics
                 'users' => (int) ($people[$account->id]->users ?? 0),
                 'admins' => (int) ($people[$account->id]->admins ?? 0),
                 'intake' => $status,
-                'step' => $submission && $status === AccountIntakeStatus::Incomplete ? $this->intake->step($submission) : null,
+                'step' => $submission?->status === IntakeSubmissionStatus::Draft ? $this->intake->step($submission) : null,
                 'state' => $state,
                 'admin' => $contacts->first(),
                 'lastEmail' => $emails->first(),

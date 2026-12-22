@@ -165,9 +165,18 @@ class IntakeRemindersTest extends TestCase
         $this->assertTrue($state->due);
     }
 
-    public function test_done_and_not_started_intakes_get_no_reminders(): void
+    public function test_an_intake_nobody_has_opened_is_chased_as_incomplete(): void
     {
-        foreach ([IntakeSubmissionStatus::Submitted, IntakeSubmissionStatus::Approved, IntakeSubmissionStatus::Pending] as $status) {
+        $state = app(IntakeReminders::class)->state($this->account(IntakeSubmissionStatus::Pending));
+
+        $this->assertSame('draft', $state->category);
+        $this->assertTrue($state->canRemind);
+        $this->assertTrue($state->due);
+    }
+
+    public function test_done_intakes_get_no_reminders(): void
+    {
+        foreach ([IntakeSubmissionStatus::Submitted, IntakeSubmissionStatus::Approved] as $status) {
             $state = app(IntakeReminders::class)->state($this->account($status));
 
             $this->assertNull($state->category);

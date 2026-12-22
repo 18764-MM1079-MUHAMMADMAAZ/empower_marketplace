@@ -64,7 +64,7 @@ class DemoAccountsSeeder extends Seeder
     /** Plan per account: Essential 10, Professional 8, Advanced 11, Complete 5. */
     private const PLANS = ['essential' => 10, 'professional' => 8, 'advanced' => 11, 'complete' => 5];
 
-    /** Intake per account: approved 8, review 3, rejected 3, sent back 3, incomplete 12, not started 5. */
+    /** Intake per account: approved 8, review 3, rejected 3, sent back 3, incomplete 12, not opened yet 5 (these show as Incomplete too). */
     private const INTAKE = ['approved' => 8, 'review' => 3, 'rejected' => 3, 'sent_back' => 3, 'incomplete' => 12, 'not_started' => 5];
 
     private string $password = '';

@@ -8,7 +8,6 @@ namespace App\Enums;
  */
 enum AccountIntakeStatus: string
 {
-    case NotStarted = 'not_started';
     case Incomplete = 'incomplete';
     case ReviewPending = 'review_pending';
     case SentBack = 'sent_back';
@@ -19,7 +18,6 @@ enum AccountIntakeStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::NotStarted => 'Not started',
             self::Incomplete => 'Incomplete',
             self::ReviewPending => 'Review pending',
             self::SentBack => 'Sent back',

@@ -715,21 +715,21 @@ new class extends Component
     $billVia = $a->isPartner() ? "Billed with your {$a->domainLabel()} plan" : 'Card on file, billed by the Marketplace';
     $nextBill = $order?->next_bill_date;
     $statusTone = ['active' => 'b-ok', 'suspended' => 'b-bad', 'inactive' => 'b-neu'][$a->status->value];
-    $intakeTone = ['not_started' => 'neu', 'incomplete' => 'warn', 'review_pending' => 'pri', 'sent_back' => 'warn', 'approved' => 'ok', 'rejected' => 'bad'][$status->value];
-    $intakeBadge = ['not_started' => 'b-neu', 'incomplete' => 'b-warn', 'review_pending' => 'b-pri', 'sent_back' => 'b-warn', 'approved' => 'b-ok', 'rejected' => 'b-bad'][$status->value];
-    $step = $sub && $status === AccountIntakeStatus::Incomplete ? $intakeSvc->step($sub) : 0;
+    $intakeTone = ['incomplete' => 'warn', 'review_pending' => 'pri', 'sent_back' => 'warn', 'approved' => 'ok', 'rejected' => 'bad'][$status->value];
+    $intakeBadge = ['incomplete' => 'b-warn', 'review_pending' => 'b-pri', 'sent_back' => 'b-warn', 'approved' => 'b-ok', 'rejected' => 'b-bad'][$status->value];
+    $opened = $sub?->status === \App\Enums\IntakeSubmissionStatus::Draft;
+    $step = $opened ? $intakeSvc->step($sub) : 0;
     $reviewedAt = $sub?->reviewed_at;
     $approvedOn = $status === AccountIntakeStatus::Approved ? $reviewedAt : null;
     $policyReview = $approvedOn?->copy()->addYear();
-    $rank = match ($status) { AccountIntakeStatus::NotStarted => 0, AccountIntakeStatus::Incomplete => 1 + $step, AccountIntakeStatus::SentBack => 4, AccountIntakeStatus::ReviewPending => 5, default => 6 };
+    $rank = match ($status) { AccountIntakeStatus::Incomplete => $opened ? 1 + $step : 0, AccountIntakeStatus::SentBack => 4, AccountIntakeStatus::ReviewPending => 5, default => 6 };
     $idx = $rank === 0 ? 1 : $rank;
     $firstInvite = $mails->where('kind', IntakeEmail::INVITATION)->last();
     $stepRows = [['Invited', $fmt($firstInvite?->sent_at)], ['Practice', ''], ['Team', ''], ['Documents', ''], ['Review', ''], ['Submitted for review', $fmt($sub?->submitted_at)],
         $status === AccountIntakeStatus::Rejected ? ['Rejected', $fmt($a->intake_closed_at)] : ['Approved', $fmt($approvedOn)]];
-    $curNote = ['not_started' => 'Not started', 'sent_back' => 'Sent back'][$status->value] ?? 'Incomplete';
+    $curNote = $status === AccountIntakeStatus::SentBack ? 'Sent back' : 'Incomplete';
     $say = match ($status) {
-        AccountIntakeStatus::NotStarted => 'Invited, but nobody has opened the practice intake yet.',
-        AccountIntakeStatus::Incomplete => 'Started but incomplete, on the '.$steps[$step].' screen.',
+        AccountIntakeStatus::Incomplete => $opened ? 'Started but incomplete, on the '.$steps[$step].' screen.' : 'Invited, but nobody has opened the practice intake yet.',
         AccountIntakeStatus::ReviewPending => 'Submitted and waiting for review. Approve it to lock the intake, or send it back to the practice for resubmission.',
         AccountIntakeStatus::Approved => 'Approved and locked. The practice can no longer edit its intake.',
         AccountIntakeStatus::SentBack => 'Sent back for resubmission'.($reviewedAt ? ' on '.$fmt($reviewedAt) : '').'. Waiting for the practice to update the form and submit it again.',
@@ -740,14 +740,13 @@ new class extends Component
         AccountIntakeStatus::ReviewPending => 'Submitted'.($sub?->submitted_at ? ' on '.$fmt($sub->submitted_at) : '').', waiting for review',
         AccountIntakeStatus::SentBack => 'Sent back'.($reviewedAt ? ' on '.$fmt($reviewedAt) : '').' for corrections',
         AccountIntakeStatus::Rejected => 'Rejected, details not genuine',
-        AccountIntakeStatus::Incomplete => 'Practice intake started, on the '.$steps[$step].' screen',
-        AccountIntakeStatus::NotStarted => 'Invited, practice intake not started',
+        AccountIntakeStatus::Incomplete => $opened ? 'Practice intake started, on the '.$steps[$step].' screen' : 'Invited, practice intake not opened yet',
     };
     $statusLabel = $status === AccountIntakeStatus::SentBack ? 'Sent back' : $status->label();
     $banner = $a->status !== AccountStatus::Active;
     $reminderText = match (true) {
         $status->isDone() => 'Not needed, the intake is '.($status === AccountIntakeStatus::ReviewPending ? 'with Empower for review' : ($status === AccountIntakeStatus::Rejected ? 'rejected' : 'approved')),
-        $state->category === null => 'None, not started submissions get no reminders',
+        $state->category === null => 'None, this intake gets no reminders',
         $a->status !== AccountStatus::Active => 'Paused, the account is '.$a->status->value,
         $targets->isEmpty() => 'Paused, no active admin or office manager to email',
         ! $state->scheduled => 'Off or ended, see Intake Reminders',

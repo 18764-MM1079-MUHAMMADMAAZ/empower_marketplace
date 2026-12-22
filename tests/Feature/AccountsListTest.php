@@ -48,6 +48,7 @@ class AccountsListTest extends TestCase
 
         Livewire::actingAs($this->admin())->test('admin.accounts-list')
             ->set('status', 'lock')->assertSee('No accounts match')
+            ->set('status', 'draft')->assertSee('Zeta Clinic')
             ->set('status', 'ns')->assertSee('Zeta Clinic')
             ->set('status', '')
             ->call('sort', 'prov')->assertSeeInOrder(['Alpha Clinic', 'Zeta Clinic'])

@@ -469,7 +469,7 @@ class AdminUsersOrdersTest extends TestCase
             ->assertSee(route('admin.submissions.show', $submission), false);
     }
 
-    public function test_users_page_shows_not_started_for_an_order_with_no_submission_yet(): void
+    public function test_users_page_shows_incomplete_for_an_order_with_no_submission_yet(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $client = User::factory()->create();
@@ -479,7 +479,7 @@ class AdminUsersOrdersTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test('admin.user-form', ['user' => $client])
-            ->assertSee('Not started');
+            ->assertSee('Incomplete (not opened yet)');
     }
 
     public function test_editing_a_practice_preserves_a_specialty_outside_the_preset_list(): void
