@@ -11,11 +11,19 @@ use Illuminate\Http\Response;
 /** An order's Order Form as a PDF: for its client, and for an admin. */
 class OrderFormController extends Controller
 {
+    /** Session key prefix (plus the order id) set when a client has opened their Order Form. */
+    public const VIEWED_KEY = 'order_form_viewed_at.';
+
     public function client(Order $order): Response
     {
         abort_unless($order->user_id === auth()->id(), 403, 'You can only view your own order form.');
 
-        return $this->pdf($order);
+        $response = $this->pdf($order);
+
+        // Remembered once the form has really been shown: the certification step asks for it.
+        session()->put(self::VIEWED_KEY.$order->id, now()->toIso8601String());
+
+        return $response;
     }
 
     public function admin(Order $order): Response

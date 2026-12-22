@@ -60,6 +60,7 @@ class AutoUnderReviewTest extends TestCase
 
     private function submit(User $user): void
     {
+        $this->viewOrderForms();
         Livewire::actingAs($user)
             ->test('portal')
             ->set('certifiedByName', 'Jane Provider')
@@ -77,6 +78,7 @@ class AutoUnderReviewTest extends TestCase
         [$user, $order] = $this->clientSubmitting('essential');
         $order->intakeSubmission->intakeUploads()->delete();
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)->test('portal')
             ->assertSet('step', 3)
             ->assertSee('Needs documents')

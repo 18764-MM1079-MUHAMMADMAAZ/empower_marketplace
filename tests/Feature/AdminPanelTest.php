@@ -1215,6 +1215,7 @@ class AdminPanelTest extends TestCase
 
         IntakeUpload::factory()->create(['intake_submission_id' => $submission->id, 'upload_type' => IntakeUploadType::ClientDocumentForReview]);
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)
             ->test('portal')
             ->set('orderIds', [$order->id])

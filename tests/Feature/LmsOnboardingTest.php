@@ -302,6 +302,7 @@ class LmsOnboardingTest extends TestCase
         $user = $this->talkehrClient();
         IntakeSubmission::factory()->create(['order_id' => $user->orders()->value('id'), 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'done']);
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)->test('portal')
             ->set('certifiedByName', 'Wayne Best')
             ->set('certifiedByTitle', 'Owner')

@@ -12,6 +12,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
 use App\Http\Controllers\CareCloudMsaController;
+use App\Http\Controllers\OrderFormController;
 use App\Jobs\GenerateComplianceDocument;
 use App\Jobs\ProcessIntakeUpload;
 use App\Mail\AdminIntakeSubmittedMail;
@@ -34,6 +35,7 @@ use App\Models\Package;
 use App\Models\Practice;
 use App\Models\User;
 use App\Services\MtbcCardCipher;
+use App\Services\OrderFormPdfGenerator;
 use Database\Seeders\QuestionnaireSeeder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -554,6 +556,9 @@ class PortalTest extends TestCase
         Livewire::actingAs($user)->test('portal')
             ->set('selectedPackageId', $package->id)
             ->assertSee('data-partner-locked="billable_providers_count"', false)
+            ->assertSeeHtml('type="text" value="28" readonly')
+            ->assertDontSee('From your CareCloud account. To change it, update it there.')
+            ->assertDontSeeHtml('aria-label="More providers"')
             ->call('incrementProviders')
             ->assertSet('billableProviders', 28)
             ->set('billableProviders', 3)
@@ -588,22 +593,17 @@ class PortalTest extends TestCase
         Practice::factory()->create(['user_id' => $user->id, 'source_system' => 'talkehr', 'billable_providers_count' => 0]);
         $package = Package::factory()->create(['slug' => 'essential', 'name' => 'Essential Compliance', 'annual_price' => 100, 'is_active' => true]);
 
+        // The popup comes with Continue on the plan screen, before anything is linked.
         $page = Livewire::actingAs($user)->test('portal')
             ->set('selectedPackageId', $package->id)
             ->set('billableProviders', 2)
-            ->call('continuePartnerCheckout')
-            ->assertSee('Your subscription is connected')
             ->assertSeeHtml('data-partner-terms-open')
             ->assertSeeHtml('data-partner-terms')
-            ->assertSeeHtml('data-order-form-link')
-            ->assertSee('I agree to this Order Form, the MSA, BAA and PST.')
+            ->assertDontSeeHtml('data-order-form-link')
+            ->assertDontSee('Order Form')
+            ->assertSee('I agree to the MSA, BAA and PST.')
             ->assertSee('Before you start your practice intake');
-
-        $order = Order::where('user_id', $user->id)->sole();
-        $this->assertNull($order->terms_accepted_at);
-
-        // The step bar, or a direct call, does not get past Step 1: the page is told to open the popup.
-        $page->call('goToStep', 2)->assertSet('step', 1)->assertDispatched('partner-terms-required');
+        $this->assertSame(0, Order::where('user_id', $user->id)->count());
 
         // Box not ticked.
         $page->call('acceptPartnerTerms', false)->assertHasErrors(['termsAccepted'])->assertSet('step', 1);
@@ -613,13 +613,13 @@ class PortalTest extends TestCase
             ->assertHasErrors(['termsAccepted'])
             ->assertSee('Please open and review the MSA, BAA and PST before agreeing to them.')
             ->assertSet('step', 1);
-        $this->assertNull($order->fresh()->terms_accepted_at);
+        $this->assertSame(0, Order::where('user_id', $user->id)->count());
 
         // Opened (the link goes through this route), then agreed.
         $this->actingAs($user)->get(route('carecloud.msa'));
         $page->call('acceptPartnerTerms', true)->assertHasNoErrors()->assertSet('step', 2);
 
-        $order->refresh();
+        $order = Order::where('user_id', $user->id)->sole();
         $this->assertNotNull($order->terms_accepted_at);
         $this->assertNotNull($order->terms_accepted_ip);
         $this->assertDatabaseHas('activity_logs', ['event_type' => 'order.terms_accepted', 'order_id' => $order->id, 'user_id' => $user->id]);
@@ -686,7 +686,7 @@ class PortalTest extends TestCase
             ->set('reviewingPartnerPlan', true)
             ->assertSee('Confirm your Empower plan')
             ->assertSeeHtml('data-plan-review')
-            ->assertSeeHtml('data-forward-to-connected')
+            ->assertSeeHtml('data-partner-terms-open')
             ->assertDontSee('Change package')
             ->set('reviewingPartnerPlan', false)
             ->assertSee('Your subscription is connected');
@@ -2473,6 +2473,7 @@ class PortalTest extends TestCase
         Order::factory()->trialCancelled()->create(['user_id' => $user->id]);
         Bus::fake();
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)
             ->test('portal')
             ->call('finalizeIntake')
@@ -2840,6 +2841,7 @@ class PortalTest extends TestCase
             'original_filename' => 'employee-handbook.pdf',
         ]);
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)
             ->test('portal')
             ->assertSet('step', 3)
@@ -2870,6 +2872,7 @@ class PortalTest extends TestCase
             'wizard_reached_screens' => ['documents', 'b_profile', 'b_providers', 'b_address', 'b_logo', 't_practice', 't_officers', 't_it', 't_hotline', 't_leadership'],
         ]);
 
+        $this->viewOrderForms();
         $page = Livewire::actingAs($user)->test('portal')
             ->dispatch('intake-wizard-review-requested')
             ->set('certifiedByName', 'Jon Abbey')->set('certifiedByTitle', 'Owner')
@@ -2961,6 +2964,35 @@ class PortalTest extends TestCase
             ->assertSet('certifiedByTitle', 'Practice Manager');
     }
 
+    public function test_certifying_needs_the_order_form_to_have_been_viewed(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Practice::factory()->locked()->create(['user_id' => $user->id]);
+        $package = Package::factory()->create(['slug' => 'essential', 'annual_price' => 999, 'is_active' => true]);
+        $order = Order::factory()->create(['user_id' => $user->id, 'package_id' => $package->id, 'payment_status' => PaymentStatus::SimulatedPaid, 'status' => OrderStatus::Paid]);
+        $submission = IntakeSubmission::factory()->create(['order_id' => $order->id, 'status' => IntakeSubmissionStatus::Draft, 'wizard_screen' => 'done']);
+        IntakeUpload::factory()->create(['intake_submission_id' => $submission->id, 'upload_type' => IntakeUploadType::ClientDocumentForReview]);
+
+        $page = Livewire::actingAs($user)->test('portal')
+            ->assertSeeHtml('data-view-order-form')
+            ->assertSee('Please view your Order Form before you certify.')
+            ->set('certifiedByName', 'Jane Provider')
+            ->set('certifiedByTitle', 'Owner')
+            ->set('certifiedSignature', 'Jane Provider')
+            ->set('certifyChecked', true)
+            ->call('finalizeIntake')
+            ->assertHasErrors(['certifyChecked']);
+        $this->assertSame(IntakeSubmissionStatus::Draft, $submission->fresh()->status);
+
+        // Opening the Order Form (a real PDF) is what unlocks it.
+        $this->mock(OrderFormPdfGenerator::class, fn ($mock) => $mock->shouldReceive('generate')->andReturn('%PDF-1.4 test'));
+        $this->actingAs($user)->get(route('orders.order-form', $order))->assertOk();
+        $this->assertTrue(session()->has(OrderFormController::VIEWED_KEY.$order->id));
+        $page->call('finalizeIntake')->assertHasNoErrors();
+    }
+
     public function test_finalize_intake_certifies_submits_and_notifies_admins(): void
     {
         Mail::fake();
@@ -2983,6 +3015,7 @@ class PortalTest extends TestCase
         // Essential can't be submitted without at least one document of its own.
         IntakeUpload::factory()->create(['intake_submission_id' => $submission->id, 'upload_type' => IntakeUploadType::ClientDocumentForReview]);
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)
             ->test('portal')
             ->set('certifiedByName', 'Jane Provider')
@@ -3050,6 +3083,7 @@ class PortalTest extends TestCase
             'original_filename' => 'handbook.pdf',
         ]);
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)
             ->test('portal')
             ->set('certifiedByName', 'Jane Provider')
@@ -3098,6 +3132,7 @@ class PortalTest extends TestCase
             'upload_type' => IntakeUploadType::ClientDocumentForReview,
         ]);
 
+        $this->viewOrderForms();
         Livewire::actingAs($user)
             ->test('portal')
             ->set('certifiedByName', 'Jane Provider')

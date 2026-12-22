@@ -11,6 +11,7 @@ use App\Enums\IntakeSubmissionStatus;
 use App\Enums\IntakeUploadType;
 use App\Enums\OrderStatus;
 use App\Http\Controllers\CareCloudMsaController;
+use App\Http\Controllers\OrderFormController;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
 use App\Exceptions\EmpowerPaymentApiException;
@@ -1490,12 +1491,22 @@ new class extends Component
         // The same two conditions as the card checkout: the box is ticked, and the Terms &
         // Conditions link was opened in this session (route('carecloud.msa') records that).
         Validator::make(compact('termsAccepted'), ['termsAccepted' => 'accepted'], [
-            'termsAccepted.accepted' => 'Please agree to the Order Form, the MSA, BAA and PST before continuing.',
+            'termsAccepted.accepted' => 'Please agree to the MSA, BAA and PST before continuing.',
         ])->after(function ($validator) {
             if ($validator->errors()->isEmpty() && ! session()->has(CareCloudMsaController::SESSION_KEY)) {
                 $validator->errors()->add('termsAccepted', 'Please open and review the MSA, BAA and PST before agreeing to them.');
             }
         })->validate();
+
+        // Accepted from the plan screen, before the subscription is linked: link it now.
+        if ($this->batchOrders->isEmpty()) {
+            $this->continuePartnerCheckout();
+            unset($this->batchOrders, $this->partnerTermsPending);
+
+            if ($this->batchOrders->isEmpty()) {
+                return;
+            }
+        }
 
         foreach ($this->batchOrders->whereNull('terms_accepted_at') as $order) {
             $order->update(OrderTermsAcceptance::fields(auth()->user()));
@@ -3331,6 +3342,13 @@ new class extends Component
             return;
         }
 
+        // The client has to have opened their Order Form before certifying (the checkbox is held back until they do).
+        if ($orders->contains(fn ($o) => ! session()->has(OrderFormController::VIEWED_KEY.$o->id))) {
+            $this->addError('certifyChecked', 'Please view your Order Form before you certify.');
+
+            return;
+        }
+
         $primaryOrder = $orders->firstWhere('id', min($this->orderIds)) ?? $orders->first();
         $primarySubmission = $primaryOrder->intakeSubmission;
 
@@ -3901,62 +3919,6 @@ $progressPct = match (true) {
             </aside>
         </div>
 
-        @if($this->partnerTermsPending)
-        {{-- The checkout's Terms & Conditions popup, for a partner client. Opening the link is required
-        before the box can be ticked: it goes through route('carecloud.msa'), which records it in the
-        session, and acceptPartnerTerms() checks that too. Also opened by the server when the client
-        tries to leave Step 1 another way (the step bar). --}}
-        <div x-data="{ showTerms: false, termsAccepted: false, msaOpened: @js(session()->has(CareCloudMsaController::SESSION_KEY)) }"
-            x-on:partner-terms-required.window="showTerms = true" data-partner-terms>
-            <div x-show="showTerms" x-cloak x-on:keydown.escape.window="showTerms = false"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-                <div class="w-full max-w-md bg-white rounded-[1.25rem] shadow-xl p-6" role="dialog" aria-modal="true"
-                    aria-labelledby="partner-terms-title" x-on:click.outside="showTerms = false">
-                    <h3 id="partner-terms-title" class="text-base font-semibold text-navy mb-2">Review &amp; Accept Order Form and Agreements</h3>
-                    <p class="text-sm text-empower-muted mb-4">Before you start your practice intake, please review your Order Form and confirm you agree to it and the agreements it refers to.</p>
-                    @foreach($this->batchOrders->whereNull('terms_accepted_at') as $partnerOrder)
-                    <a href="{{ route('orders.order-form', $partnerOrder) }}" target="_blank" rel="noopener noreferrer" data-order-form-link
-                        class="flex items-center gap-1 text-sm font-semibold text-[#1a7aad] hover:underline mb-2">
-                        Read the Order Form{{ $this->batchOrders->whereNull('terms_accepted_at')->count() > 1 ? ' — '.($partnerOrder->package?->name ?? 'subscription') : '' }} &#8599;
-                    </a>
-                    @endforeach
-                    <a href="{{ route('carecloud.msa') }}" target="_blank" rel="noopener noreferrer"
-                        x-on:click="msaOpened = true" data-msa-link
-                        class="inline-flex items-center gap-1 text-sm font-semibold text-[#1a7aad] hover:underline mb-2">
-                        Read the MSA, BAA and PST &#8599;
-                    </a>
-                    <p x-show="!msaOpened" class="text-xs font-semibold text-[#9a6700] mb-3" data-msa-required>
-                        Please open and review the MSA, BAA and PST before agreeing.</p>
-                    <p x-show="msaOpened" x-cloak class="text-xs font-semibold text-[#117a51] mb-3">&#10003; MSA, BAA and PST opened</p>
-                    <label class="flex items-start gap-2.5 mb-3" :class="msaOpened ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
-                        <input type="checkbox" x-model="termsAccepted" :disabled="!msaOpened" data-partner-terms-checkbox
-                            class="mt-0.5 h-4 w-4 rounded border-empower-border text-accent focus:ring-accent disabled:cursor-not-allowed">
-                        <span class="text-sm text-empower-text">I agree to this Order Form, the MSA, BAA and PST.</span>
-                    </label>
-                    @error('termsAccepted') <p class="text-xs font-semibold text-red-600 mb-3" role="alert">{{ $message }}</p> @enderror
-                    <div class="flex justify-end gap-3 mt-2">
-                        <button type="button" x-on:click="showTerms = false"
-                            class="rounded-lg border border-empower-border px-4 py-2 text-sm font-semibold text-empower-muted hover:bg-page transition-colors">
-                            Cancel
-                        </button>
-                        <button type="button" data-partner-terms-agree x-on:click="
-                                    if (!navigator.onLine) { $dispatch('toast', { message: 'You\'re offline. Reconnect to the internet, then try again.', type: 'error' }); return; }
-                                    $wire.acceptPartnerTerms(termsAccepted)
-                                " :disabled="!termsAccepted"
-                            :class="!termsAccepted ? 'opacity-50 cursor-not-allowed' : 'hover:bg-accent-dark'"
-                            class="inline-flex items-center gap-1 rounded bg-accent px-5 py-2 text-sm font-bold text-navy-dark transition-colors"
-                            wire:loading.attr="disabled" wire:loading.class="opacity-70 cursor-not-allowed"
-                            wire:target="acceptPartnerTerms">
-                            <span wire:loading.remove wire:target="acceptPartnerTerms">I Agree — Continue &rarr;</span>
-                            <span wire:loading.inline-flex wire:target="acceptPartnerTerms" class="inline-flex items-center gap-1.5">
-                                <x-spinner class="h-3.5 w-3.5" /> Loading…
-                            </span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-        @endif
         @elseif(! $this->selectedPackage)
         <div
             class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-6 text-center">
@@ -4041,17 +4003,21 @@ $progressPct = match (true) {
                         @error('billableProviders') <p class="mb-2 text-xs text-red-600">{{ $message }}</p> @enderror
                         @php $providersLocked = (bool) $this->practice?->isPartnerLocked('billable_providers_count'); @endphp
                         @if($providersLocked)
-                        <p class="mb-2 text-xs text-[#5d6e7f]" data-partner-locked="billable_providers_count">From your {{ $partnerName }} account. To change it, update it there.</p>
-                        @endif
+                        {{-- The partner's count: shown as plain read-only text, with no plus / minus. --}}
+                        <input id="partner-billable-providers" type="text" value="{{ $this->billableProviders }}" readonly
+                            aria-label="Billable providers" data-partner-locked="billable_providers_count"
+                            class="w-24 rounded-lg border border-empower-border bg-[#f0f4f8] cursor-not-allowed px-2 py-2 text-center text-sm font-semibold text-[#173045]">
+                        @else
                         <div class="flex items-center gap-2">
-                            <button type="button" wire:click="decrementProviders" aria-label="Fewer providers" @disabled($providersLocked)
-                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page disabled:opacity-40 disabled:cursor-not-allowed">&minus;</button>
+                            <button type="button" wire:click="decrementProviders" aria-label="Fewer providers"
+                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page">&minus;</button>
                             <input id="partner-billable-providers" wire:model.live="billableProviders" type="number"
-                                min="1" max="9999" step="1" aria-label="Billable providers" @readonly($providersLocked)
-                                class="w-24 rounded-lg border border-empower-border {{ $providersLocked ? 'bg-[#f0f4f8] cursor-not-allowed' : 'bg-white' }} px-2 py-2 text-center text-sm font-semibold text-[#173045]">
-                            <button type="button" wire:click="incrementProviders" aria-label="More providers" @disabled($providersLocked)
-                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page disabled:opacity-40 disabled:cursor-not-allowed">&plus;</button>
+                                min="1" max="9999" step="1" aria-label="Billable providers"
+                                class="w-24 rounded-lg border border-empower-border bg-white px-2 py-2 text-center text-sm font-semibold text-[#173045]">
+                            <button type="button" wire:click="incrementProviders" aria-label="More providers"
+                                class="h-10 w-10 rounded-lg border border-empower-border text-navy font-bold hover:bg-page">&plus;</button>
                         </div>
+                        @endif
                     </div>
                     @if($this->billableProviders <= 0) <span
                         class="inline-flex items-center justify-center rounded-full border border-[#f2d9a7] bg-[#fff6e6] px-3 py-1.5 text-sm font-semibold text-[#8a5a00] whitespace-nowrap">
@@ -4121,9 +4087,17 @@ $progressPct = match (true) {
                     <p class="mt-2 text-xs text-empower-muted">We’ll send the order form to our billing team; the rest
                         of your intake workflow is unchanged.</p>
                 </div>
-                @if($reviewingPlan)
+                @php $termsNeeded = $this->partnerTermsPending || $this->batchOrders->isEmpty(); @endphp
+                @if($reviewingPlan && $termsNeeded)
+                <button type="button" x-data x-on:click="$dispatch('partner-terms-required')" data-partner-terms-open
+                    class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors">Continue &rarr;</button>
+                @elseif($reviewingPlan)
                 <button type="button" wire:click="$set('reviewingPartnerPlan', false)" data-forward-to-connected
                     class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors">Continue &rarr;</button>
+                @elseif($termsNeeded)
+                {{-- The Terms popup comes first; "I Agree" links the subscription and starts the intake. --}}
+                <button type="button" x-data x-on:click="$dispatch('partner-terms-required')" data-partner-terms-open @disabled($this->billableProviders < 1)
+                    class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#12304f] px-5 py-3 text-sm font-bold text-white hover:bg-[#0c233b] transition-colors disabled:cursor-not-allowed disabled:opacity-50">Continue &rarr;</button>
                 @else
                 <button wire:click="continuePartnerCheckout" wire:target="continuePartnerCheckout"
                     wire:loading.attr="disabled" @disabled($this->billableProviders < 1)
@@ -4137,6 +4111,56 @@ $progressPct = match (true) {
                 </button>
                 @endif
             </aside>
+        </div>
+        @endif
+        @if($this->partnerTermsPending || $this->batchOrders->isEmpty())
+        {{-- The checkout's Terms & Conditions popup, for a partner client. Opening the link is required
+        before the box can be ticked: it goes through route('carecloud.msa'), which records it in the
+        session, and acceptPartnerTerms() checks that too. Also opened by the server when the client
+        tries to leave Step 1 another way (the step bar), and by Continue on the plan screen, before any order exists. --}}
+        <div x-data="{ showTerms: false, termsAccepted: false, msaOpened: @js(session()->has(CareCloudMsaController::SESSION_KEY)) }"
+            x-on:partner-terms-required.window="showTerms = true" data-partner-terms>
+            <div x-show="showTerms" x-cloak x-on:keydown.escape.window="showTerms = false"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+                <div class="w-full max-w-md bg-white rounded-[1.25rem] shadow-xl p-6" role="dialog" aria-modal="true"
+                    aria-labelledby="partner-terms-title" x-on:click.outside="showTerms = false">
+                    <h3 id="partner-terms-title" class="text-base font-semibold text-navy mb-2">Review &amp; Accept the MSA, BAA and PST</h3>
+                    <p class="text-sm text-empower-muted mb-4">Before you start your practice intake, please review the MSA, BAA and PST and confirm you agree to them.</p>
+                    <a href="{{ route('carecloud.msa') }}" target="_blank" rel="noopener noreferrer"
+                        x-on:click="msaOpened = true" data-msa-link
+                        class="inline-flex items-center gap-1 text-sm font-semibold text-[#1a7aad] hover:underline mb-2">
+                        Read the MSA, BAA and PST &#8599;
+                    </a>
+                    <p x-show="!msaOpened" class="text-xs font-semibold text-[#9a6700] mb-3" data-msa-required>
+                        Please open and review the MSA, BAA and PST before agreeing.</p>
+                    <p x-show="msaOpened" x-cloak class="text-xs font-semibold text-[#117a51] mb-3">&#10003; MSA, BAA and PST opened</p>
+                    <label class="flex items-start gap-2.5 mb-3" :class="msaOpened ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
+                        <input type="checkbox" x-model="termsAccepted" :disabled="!msaOpened" data-partner-terms-checkbox
+                            class="mt-0.5 h-4 w-4 rounded border-empower-border text-accent focus:ring-accent disabled:cursor-not-allowed">
+                        <span class="text-sm text-empower-text">I agree to the MSA, BAA and PST.</span>
+                    </label>
+                    @error('termsAccepted') <p class="text-xs font-semibold text-red-600 mb-3" role="alert">{{ $message }}</p> @enderror
+                    <div class="flex justify-end gap-3 mt-2">
+                        <button type="button" x-on:click="showTerms = false"
+                            class="rounded-lg border border-empower-border px-4 py-2 text-sm font-semibold text-empower-muted hover:bg-page transition-colors">
+                            Cancel
+                        </button>
+                        <button type="button" data-partner-terms-agree x-on:click="
+                                    if (!navigator.onLine) { $dispatch('toast', { message: 'You\'re offline. Reconnect to the internet, then try again.', type: 'error' }); return; }
+                                    $wire.acceptPartnerTerms(termsAccepted)
+                                " :disabled="!termsAccepted"
+                            :class="!termsAccepted ? 'opacity-50 cursor-not-allowed' : 'hover:bg-accent-dark'"
+                            class="inline-flex items-center gap-1 rounded bg-accent px-5 py-2 text-sm font-bold text-navy-dark transition-colors"
+                            wire:loading.attr="disabled" wire:loading.class="opacity-70 cursor-not-allowed"
+                            wire:target="acceptPartnerTerms">
+                            <span wire:loading.remove wire:target="acceptPartnerTerms">I Agree — Continue &rarr;</span>
+                            <span wire:loading.inline-flex wire:target="acceptPartnerTerms" class="inline-flex items-center gap-1.5">
+                                <x-spinner class="h-3.5 w-3.5" /> Loading…
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
         @endif
         @else
@@ -5194,12 +5218,31 @@ $progressPct = match (true) {
                 </div>
             </div>
 
-            <label class="flex items-start gap-2.5 mb-2 {{ $isSubmitted ? '' : 'cursor-pointer' }}">
-                <input type="checkbox" wire:model="certifyChecked" {{ $isSubmitted ? 'disabled' : '' }}
-                    class="mt-0.5 rounded text-[#0b9ed0] focus:ring-[#0b9ed0]">
-                <span class="text-sm text-[#173045]">I certify these responses are accurate for {{ $practiceLabel
-                    }}.</span>
-            </label>
+            @php $certOrders = $this->batchOrders; @endphp
+            <div x-data="{ need: @js($certOrders->pluck('id')->values()), viewed: @js($certOrders->filter(fn ($o) => session()->has(OrderFormController::VIEWED_KEY.$o->id))->pluck('id')->values()),
+                    get ready() { return this.need.every(id => this.viewed.includes(id)) } }" data-certification-order-form>
+                @if(! $isSubmitted && $certOrders->isNotEmpty())
+                <div class="mb-3 rounded-xl border border-[#d4e5f1] bg-[#f2f8fd] px-3.5 py-3">
+                    <p class="text-sm font-semibold text-[#12304f]">Your Order Form</p>
+                    <p class="text-xs text-[#5d6e7f] mb-1.5">Please view your Order Form before you certify.</p>
+                    @foreach($certOrders as $certOrder)
+                    <a href="{{ route('orders.order-form', $certOrder) }}" target="_blank" rel="noopener noreferrer" data-view-order-form
+                        x-on:click="if (!viewed.includes({{ $certOrder->id }})) viewed.push({{ $certOrder->id }})"
+                        class="flex items-center gap-1 text-sm font-semibold text-[#1a7aad] hover:underline">
+                        View Order Form{{ $certOrders->count() > 1 ? ' � '.($certOrder->package?->name ?? 'subscription') : '' }} &#8599;
+                    </a>
+                    @endforeach
+                    <p x-show="!ready" class="mt-1.5 text-xs font-semibold text-[#9a6700]" data-order-form-required>Open it once to unlock the box below.</p>
+                    <p x-show="ready" x-cloak class="mt-1.5 text-xs font-semibold text-[#117a51]">&#10003; Order Form viewed</p>
+                </div>
+                @endif
+                <label class="flex items-start gap-2.5 mb-2 {{ $isSubmitted ? '' : 'cursor-pointer' }}" :class="ready ? '' : 'opacity-60 cursor-not-allowed'">
+                    <input type="checkbox" wire:model="certifyChecked" {{ $isSubmitted ? 'disabled' : '' }} @if(! $isSubmitted) x-bind:disabled="!ready" @endif
+                        class="mt-0.5 rounded text-[#0b9ed0] focus:ring-[#0b9ed0] disabled:cursor-not-allowed">
+                    <span class="text-sm text-[#173045]">I certify these responses are accurate for {{ $practiceLabel
+                        }}.</span>
+                </label>
+            </div>
             @error('certifyChecked') <p class="mb-3 text-xs text-red-600">{{ $message }}</p> @enderror
             @error('payment') <p class="mb-3 text-xs text-red-600">{{ $message }}</p> @enderror
             @if(! $isSubmitted && $this->missingRequiredDocuments)
