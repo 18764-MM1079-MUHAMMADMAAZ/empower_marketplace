@@ -707,7 +707,9 @@ new class extends Component
     $domainLabel = $a->isPartner() ? $a->domainLabel().' SSO' : 'Marketplace';
     $admins = $users->where('is_practice_admin', true)->count();
     $cycle = $order?->billing_cycle;
-    $cycleLabel = $cycle === BillingCycle::Annual ? 'Annually' : ($cycle ? 'Monthly' : null);
+    $cycleLabel = $cycle === BillingCycle::Annual ? 'Yearly' : ($cycle ? 'Monthly' : null);
+    // A plan is always a one-year term; only how it is paid (the payment type) can be monthly or yearly.
+    $termLabel = $cycle ? 'Yearly' : null;
     $providers = (int) ($p?->billable_providers_count ?? 0);
     $monthPrice = $order?->package ? ($order->package->monthly_price !== null ? (float) $order->package->monthly_price : ((float) $order->package->annual_price / 12)) : 0;
     $perMonth = $providers * $monthPrice;
@@ -799,8 +801,8 @@ new class extends Component
         <div class="ocards">
             <div class="oc oc-st"><div class="oh"><span class="oi"><x-au.icon name="users" /></span>Account status</div><span class="opill {{ $intakeTone }}"><i></i>{{ $statusLabel }}</span><p>{{ $ovNote }}</p></div>
             <div class="oc oc-bl"><div class="oh"><span class="oi"><x-au.icon name="clock" /></span>Next billed date</div><b class="ov">{{ $nextBill ? $fmtY($nextBill) : '—' }}</b><p>{{ $billVia }}{{ $nextBill ? ', estimated' : '' }}</p></div>
-            <div class="oc oc-pl"><div class="oh"><span class="oi"><x-au.icon name="card" /></span>Plan</div><b class="ov">{{ $planShort ?? 'No plan yet' }}</b><p>Plan subscription type: <b style="color:var(--navy)">{{ $cycleLabel ?? '—' }}</b></p></div>
-            <div class="oc oc-py"><div class="oh"><span class="oi"><x-au.icon name="layers" /></span>Payment type</div><span class="opill navy">{{ $cycleLabel ?? '—' }}</span><p class="olg"><span><i style="background:var(--navy)"></i>Monthly</span><span><i style="background:#8a63d2"></i>Annually</span></p></div>
+            <div class="oc oc-pl"><div class="oh"><span class="oi"><x-au.icon name="card" /></span>Plan</div><b class="ov">{{ $planShort ?? 'No plan yet' }}</b><p>Plan subscription type: <b style="color:var(--navy)">{{ $termLabel ?? '—' }}</b></p></div>
+            <div class="oc oc-py"><div class="oh"><span class="oi"><x-au.icon name="layers" /></span>Payment type</div><span class="opill navy">{{ $cycleLabel ?? '—' }}</span><p class="olg"><span><i style="background:var(--navy)"></i>Monthly</span><span><i style="background:#8a63d2"></i>Yearly</span></p></div>
         </div>
         <div class="ofoot"><x-au.icon name="clock" /><span>Next annual policy review: <b>{{ $policyReview ? $fmtY($policyReview) : 'set once the intake is approved' }}</b></span></div>
     </section>
@@ -937,7 +939,7 @@ new class extends Component
                 <div class="pcharge"><div><span class="m">Charged per month</span><b>{{ $planName ? $money($perMonth) : '—' }}</b></div><div class="pcr"><span class="m">{{ $cycle === BillingCycle::Annual ? 'Billed yearly' : 'Next charge' }}</span><b>{{ $planName ? $money($perCycle) : '—' }}</b>@if ($nextBill)<small>on {{ $fmtY($nextBill) }}</small>@endif</div></div>
                 <dl class="dl">
                     <dt>Plan</dt><dd>@if ($planName)<span class="bdg b-pri" title="{{ $planName }}"><i class="pdot" style="background:{{ $plans[$planName] ?? 'var(--pri)' }};width:8px;height:8px"></i>{{ $planName }}</span>@else<span class="m">No plan yet</span>@endif</dd>
-                    <dt>Plan subscription type</dt><dd>{{ $cycleLabel ?? '—' }}</dd>
+                    <dt>Plan subscription type</dt><dd>{{ $termLabel ?? '—' }}</dd>
                     <dt>Payment type</dt><dd>{{ $cycleLabel ?? '—' }}</dd>
                     <dt>Billable providers</dt><dd>{{ $providers }} × {{ $money($monthPrice) }} a month</dd>
                     <dt>Billed via</dt><dd>{{ $billVia }}</dd>

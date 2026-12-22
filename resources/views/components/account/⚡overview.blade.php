@@ -91,19 +91,19 @@ $iconBox = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg';
                 <span class="{{ $iconBox }} bg-white text-[#3b4fa8]" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></svg></span>
                 <span class="{{ $label }}">Plan Subscription Type</span>
             </div>
-            <p class="text-xl font-bold leading-tight text-[#0f2a44]">{{ $annual ? 'Annual' : 'Monthly' }}</p>
+            <p class="text-xl font-bold leading-tight text-[#0f2a44]">Yearly</p>
             <p class="text-xs text-[#5d6e7f]">Plan: {{ $planName ?? '—' }}</p>
         </li>
 
-        <li class="flex flex-col gap-2 rounded-xl border p-4 {{ $annual ? 'border-[#d9cdf3] bg-[#f4f0fc]' : 'border-[#bdd6ee] bg-[#eef5fc]' }}" data-payment-type="{{ $annual ? 'Annually' : 'Monthly' }}">
+        <li class="flex flex-col gap-2 rounded-xl border p-4 {{ $annual ? 'border-[#d9cdf3] bg-[#f4f0fc]' : 'border-[#bdd6ee] bg-[#eef5fc]' }}" data-payment-type="{{ $annual ? 'Yearly' : 'Monthly' }}">
             <div class="flex items-center gap-2.5">
                 <span class="{{ $iconBox }} bg-white {{ $annual ? 'text-[#6d4bc3]' : 'text-[#1a6fb5]' }}" aria-hidden="true"><svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 014-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 01-4 4H3" /></svg></span>
                 <span class="{{ $label }}">Payment type</span>
             </div>
-            <div><span class="inline-flex rounded-full px-3 py-1 text-[15px] font-bold text-white {{ $annual ? 'bg-[#6d4bc3]' : 'bg-[#1a6fb5]' }}">{{ $annual ? 'Annually' : 'Monthly' }}</span></div>
+            <div><span class="inline-flex rounded-full px-3 py-1 text-[15px] font-bold text-white {{ $annual ? 'bg-[#6d4bc3]' : 'bg-[#1a6fb5]' }}">{{ $annual ? 'Yearly' : 'Monthly' }}</span></div>
             <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#334155]">
                 <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-[#1a6fb5]" aria-hidden="true"></span>Monthly</span>
-                <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-[#6d4bc3]" aria-hidden="true"></span>Annually</span>
+                <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-[#6d4bc3]" aria-hidden="true"></span>Yearly</span>
             </div>
         </li>
     </ul>

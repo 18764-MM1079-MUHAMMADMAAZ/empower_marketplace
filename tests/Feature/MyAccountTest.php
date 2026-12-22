@@ -430,8 +430,18 @@ class MyAccountTest extends TestCase
             ->assertSee('Billed to card ending 4242')
             ->assertSee('Plan Subscription Type')
             ->assertSee('Plan: Advanced')
-            ->assertSeeHtml('data-payment-type="Annually"')
+            ->assertSeeHtml('data-payment-type="Yearly"')
             ->assertDontSee('Next annual policy review');
+    }
+
+    public function test_the_plan_is_always_a_yearly_subscription_and_only_the_payment_type_can_be_monthly(): void
+    {
+        [$user] = $this->client(['billing_cycle' => 'monthly']);
+        $this->actingAs($user);
+
+        Livewire::test('account.overview')
+            ->assertSeeInOrder(['Plan Subscription Type', 'Yearly', 'Payment type', 'Monthly'])
+            ->assertSeeHtml('data-payment-type="Monthly"');
     }
 
     public function test_account_status_follows_the_review(): void

@@ -191,8 +191,8 @@ new class extends Component
 
             return [
                 $a->pid, $p?->legal_practice_name ?: $a->displayName(), $p?->dba_name, $p?->practice_type, $p?->specialty,
-                $a->domainLabel(), $r['plan'], $order?->billing_cycle?->value,
-                $order?->billing_cycle ? ($order->billing_cycle === BillingCycle::Annual ? 'Annually' : 'Monthly') : null,
+                $a->domainLabel(), $r['plan'], $order?->billing_cycle ? 'Yearly' : null,
+                $order?->billing_cycle ? ($order->billing_cycle === BillingCycle::Annual ? 'Yearly' : 'Monthly') : null,
                 $order?->next_bill_date?->format('Y-m-d'),
                 $a->isPartner() ? 'Billed with the '.$a->domainLabel().' plan' : 'Card on file, billed by the Marketplace',
                 $r['providers'], $r['users'], $r['admins'], $r['users'] - $r['admins'], $adm?->name, $adm?->email,
