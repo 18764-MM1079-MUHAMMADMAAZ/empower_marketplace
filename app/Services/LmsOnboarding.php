@@ -97,25 +97,33 @@ class LmsOnboarding
     /**
      * The LMS role a partner user has no say in: it follows the role talkEHR / CareCloud sent
      * (Admin and Administrator -> Admin, Provider -> Provider, N.P/P.A -> NP, Office Manager -> Office
-     * Manager, Other Staff -> Provider). Null for anyone without a partner role, who still picks.
+     * Manager, Other Staff -> Provider; but a CareCloud Office Manager is its practice admin -> Admin). Null for anyone without a partner role, who still picks.
      * An Admin of a practice that already has an LMS admin gets the role their title suggests instead,
      * since a second admin is not allowed.
      */
     public function fixedRole(User $user, ?LmsPractice $practice): ?LmsRole
     {
-        $partnerRole = mb_strtolower(trim((string) $user->partner_role));
+        // CareCloud can send several roles at once ("OFFICE MANAGER, CASE MANAGER"): the first one we know decides.
+        $role = null;
 
-        if ($partnerRole === '') {
-            return null;
+        foreach (explode(',', (string) $user->partner_role) as $one) {
+            $role = match (mb_strtolower(trim($one))) {
+                'admin', 'administrator' => LmsRole::Admin,
+                'provider', 'other staff' => LmsRole::Provider,
+                'n.p/p.a' => LmsRole::Np,
+                // CareCloud's Office Manager is its practice admin role; talkEHR's is a plain Office Manager.
+                'office manager' => $user->practice?->source_system === 'cch' ? LmsRole::Admin : LmsRole::OfficeManager,
+                default => null,
+            };
+
+            if ($role !== null) {
+                break;
+            }
         }
 
-        $role = match ($partnerRole) {
-            'admin', 'administrator' => LmsRole::Admin,
-            'provider', 'other staff' => LmsRole::Provider,
-            'n.p/p.a' => LmsRole::Np,
-            'office manager' => LmsRole::OfficeManager,
-            default => null,
-        };
+        if ($role === null) {
+            return null;
+        }
 
         if ($role === LmsRole::Admin && ! $this->canPickAdmin($user, $practice)) {
             return $this->roleFromTitle($user);

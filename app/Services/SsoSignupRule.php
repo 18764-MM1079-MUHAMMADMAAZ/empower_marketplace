@@ -13,6 +13,31 @@ class SsoSignupRule
 
     public const ALREADY_SIGNED_UP_MESSAGE = 'The administrator of your practice has already signed up for Empower Compliance. Please contact the administrator of your practice: they can add you and assign your training. If you think you should have access, contact support@empowerhci.com.';
 
+    /**
+     * The one role that qualified a user, spelled as in config/signup.php (CareCloud may send several,
+     * e.g. "OFFICE MANAGER, CASE MANAGER"; only the qualifying one is kept). Null when none qualifies.
+     */
+    public function matchedRole(string $source, ?string $role): ?string
+    {
+        $rule = config("signup.{$source}");
+
+        if (! is_array($rule)) {
+            return null;
+        }
+
+        $configured = array_merge($rule['roles'] ?? [], $rule['wide_roles'] ?? []);
+
+        foreach ($source === 'cch' ? explode(',', (string) $role) : [(string) $role] as $one) {
+            foreach ($configured as $name) {
+                if ($one !== '' && mb_strtolower(trim($one)) === mb_strtolower(trim($name))) {
+                    return $name;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /** CareCloud: one sign-up per practice, and everyone turned away gets the "already signed up" notice. */
     public function onlyOnePerPractice(string $source): bool
     {

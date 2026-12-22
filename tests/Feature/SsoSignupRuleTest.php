@@ -148,8 +148,10 @@ class SsoSignupRuleTest extends TestCase
 
     public function test_a_carecloud_office_manager_signs_up_first_and_the_next_user_of_the_practice_is_pointed_to_them(): void
     {
-        $this->cchSignIn(['Office Manager'])->assertSet('signupBlocked', false);
+        $this->cchSignIn(['CASE MANAGER', 'OFFICE MANAGER'])->assertSet('signupBlocked', false);
         $this->assertAuthenticated();
+        // Only the qualifying role is kept.
+        $this->assertSame('Office Manager', User::where('email', 'cch.person@practice.com')->value('partner_role'));
         auth()->logout();
 
         $this->cchSignIn(['Office Manager'], 'second@practice.com')

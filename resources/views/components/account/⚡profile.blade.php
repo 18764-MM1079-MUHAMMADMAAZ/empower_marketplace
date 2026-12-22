@@ -26,13 +26,15 @@ $last = count($parts) > 1 ? end($parts) : '';
 $middle = $user->middle_name ?: (count($parts) > 2 ? implode(' ', array_slice($parts, 1, -1)) : '');
 $initials = Str::upper(Str::substr($first, 0, 1).Str::substr($last, 0, 1));
 $role = $user->is_practice_admin ? 'Practice administrator' : null;
+// The role the partner sent (CareCloud can send several, in capitals): shown as typed by them, tidied.
+$partnerRole = filled($user->partner_role) ? mb_convert_case(mb_strtolower($user->partner_role), MB_CASE_TITLE) : null;
 $lastSynced = $partner
     ? ActivityLog::where('user_id', $user->id)->whereIn('event_type', ['sso.empower_sso_api_login', 'sso.login_completed'])->latest('id')->value('created_at')
     : null;
 $dummy = ($user->user_type ?? 'actual') === 'dummy';
 $fields = [
     'Personal details' => [['First name', $first], ['Middle name', $middle], ['Last name', $last], ['Title', $user->title]],
-    'Professional details' => [[$partner ? "Role ({$partner})" : 'Role', $role], ['NPI', $user->npi]],
+    'Professional details' => [[$partner ? "Role ({$partner})" : 'Role', $partnerRole ?? $role], ['NPI', $user->npi]],
     // talkEHR has no personal phone for the user: its Phone is the practice's (their mapping).
     'Contact' => [['Email', $user->email], ['Phone', DisplayFormat::phone($practice?->phone)]],
 ];

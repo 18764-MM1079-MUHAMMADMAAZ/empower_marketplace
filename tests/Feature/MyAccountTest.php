@@ -511,6 +511,15 @@ class MyAccountTest extends TestCase
             ->assertSee('Last synced from talkEHR');
     }
 
+    public function test_my_profile_shows_the_roles_the_partner_sent(): void
+    {
+        [$user] = $this->partnerClient();
+        $user->update(['partner_role' => 'OFFICE MANAGER, CASE MANAGER', 'is_practice_admin' => false]);
+        $this->actingAs($user);
+
+        Livewire::test('account.profile')->assertSee('Office Manager, Case Manager');
+    }
+
     public function test_an_email_sign_up_has_no_partner_sync(): void
     {
         [$user] = $this->client();
