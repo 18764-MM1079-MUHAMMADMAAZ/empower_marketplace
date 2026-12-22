@@ -132,6 +132,8 @@ class AdminExportsTest extends TestCase
         $order = Order::factory()->create([
             'user_id' => $client->id,
             'package_id' => Package::factory()->create()->id,
+            // Orders placed after the acceptance cutoff need a recorded acceptance before a form is made.
+            'terms_accepted_at' => now(),
         ]);
 
         Livewire::actingAs($admin)

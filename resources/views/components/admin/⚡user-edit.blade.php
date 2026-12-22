@@ -229,7 +229,9 @@ new class extends Component
         try {
             $label = $removal->delete($this->user, auth()->user());
         } catch (ValidationException $e) {
-            $this->dispatch('toast', message: $e->errors()['delete'][0], type: 'error');
+            isset($e->errors()['protected'])
+                ? $this->dispatch('notice-popup', title: "This user can't be deleted", message: $e->errors()['delete'][0])
+                : $this->dispatch('toast', message: $e->errors()['delete'][0], type: 'error');
 
             return;
         }

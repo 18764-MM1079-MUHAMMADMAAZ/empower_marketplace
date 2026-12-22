@@ -484,7 +484,9 @@ new class extends Component
             $name = app(\App\Services\UserRemoval::class)->delete(User::findOrFail($this->userId), auth()->user());
         } catch (\Illuminate\Validation\ValidationException $e) {
             $this->addError('delete', $e->errors()['delete'][0]);
-            $this->dispatch('toast', message: $e->errors()['delete'][0], type: 'error');
+            isset($e->errors()['protected'])
+                ? $this->dispatch('notice-popup', title: "This user can't be deleted", message: $e->errors()['delete'][0])
+                : $this->dispatch('toast', message: $e->errors()['delete'][0], type: 'error');
 
             return;
         }

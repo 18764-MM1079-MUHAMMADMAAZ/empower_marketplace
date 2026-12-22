@@ -6,20 +6,26 @@ use App\Enums\IntakeSubmissionStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
+use App\Models\Account;
+use App\Models\ActivityLog;
 use App\Models\GeneratedDocument;
 use App\Models\IntakeSubmission;
 use App\Models\IntakeUpload;
+use App\Models\Lead;
 use App\Models\Order;
 use App\Models\OshaLocation;
 use App\Models\Package;
+use App\Models\PaymentLog;
 use App\Models\Practice;
 use App\Models\User;
 use App\Services\MtbcCardCipher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -681,5 +687,48 @@ class AdminUsersOrdersTest extends TestCase
         $paid = Order::factory()->create(['user_id' => User::factory()->create()->id, 'package_id' => $package->id]);
         Livewire::actingAs($admin)->test('admin.order-form', ['order' => $paid])->call('delete');
         $this->assertDatabaseMissing('orders', ['id' => $paid->id]);
+    }
+
+    /** PROTECT_COMPLIANCE_RECORDS off: nothing of the user is left, not even the log entries that only blank the link. */
+    public function test_deleting_a_user_also_removes_their_payment_logs_notifications_leads_and_account(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $client = User::factory()->create(['email' => 'gone@practice.com']);
+        $order = Order::factory()->create(['user_id' => $client->id]);
+        $account = Account::factory()->create();
+        Practice::factory()->create(['user_id' => $client->id, 'account_id' => $account->id]);
+        ActivityLog::record('order.created', 'Ordered', user: $client, order: $order);
+        ActivityLog::record('system.note', 'About the order', order: $order);
+        PaymentLog::factory()->create(['user_id' => $client->id, 'order_id' => $order->id, 'package_id' => $order->package_id]);
+        Lead::factory()->create(['email' => 'gone@practice.com']);
+        DB::table('notifications')->insert(['id' => (string) Str::uuid(), 'type' => 'x', 'notifiable_type' => User::class, 'notifiable_id' => $client->id, 'data' => '{}', 'created_at' => now(), 'updated_at' => now()]);
+        $keep = ActivityLog::record('order.created', 'Someone else', user: User::factory()->create());
+
+        Livewire::actingAs($admin)->test('admin.users-directory')->call('deleteUser', $client->id);
+
+        $this->assertNull($client->fresh());
+        // The Activity Log is append-only (a database rule), so its entries stay; they no longer point at the user.
+        $this->assertDatabaseHas('activity_logs', ['description' => 'Ordered', 'user_id' => null]);
+        $this->assertDatabaseHas('activity_logs', ['id' => $keep->id]);
+        $this->assertDatabaseHas('activity_logs', ['event_type' => 'user.deleted']);
+        $this->assertDatabaseCount('payment_logs', 0);
+        $this->assertDatabaseCount('leads', 0);
+        $this->assertDatabaseCount('notifications', 0);
+        $this->assertDatabaseMissing('accounts', ['id' => $account->id]);
+    }
+
+    public function test_the_warning_for_a_protected_user_says_why(): void
+    {
+        config(['intake.protect_compliance_records' => true]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $client = User::factory()->create();
+        Order::factory()->create(['user_id' => $client->id]);
+
+        Livewire::actingAs($admin)->test('admin.users-directory')
+            ->call('deleteUser', $client->id)
+            ->assertDispatched('notice-popup', title: "This user can't be deleted", message: "{$client->name} ({$client->email}) has orders and compliance records (a paid plan, a submitted intake or generated documents), so they can't be deleted. Deactivate the user instead.")
+            ->assertNotDispatched('toast');
+
+        $this->assertNotNull($client->fresh());
     }
 }

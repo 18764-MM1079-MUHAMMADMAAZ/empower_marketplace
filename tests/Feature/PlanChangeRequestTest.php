@@ -378,7 +378,7 @@ class PlanChangeRequestTest extends TestCase
     {
         [$user, $order, $essential] = $this->packageClient();
         Carbon::setTestNow('2026-12-21 10:00:00 UTC');
-        $order->update(['created_at' => '2026-12-18 12:00:00']);
+        $order->forceFill(['created_at' => '2026-12-18 12:00:00'])->saveQuietly();
 
         request()->server->set('REMOTE_ADDR', '203.0.113.9');
         request()->headers->set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0) Chrome/120');
@@ -424,7 +424,7 @@ class PlanChangeRequestTest extends TestCase
     {
         [$user, $order, , $advanced] = $this->packageClient();
         Carbon::setTestNow('2026-12-21 10:00:00 UTC');
-        $order->update(['created_at' => '2026-12-18 12:00:00']);
+        $order->forceFill(['created_at' => '2026-12-18 12:00:00'])->saveQuietly();
 
         Livewire::actingAs($user)->test('account.plan')->call('startRequest')
             ->set('requestedPackage', (string) $advanced->id)
@@ -445,7 +445,7 @@ class PlanChangeRequestTest extends TestCase
     {
         [$user, $order, $essential, $advanced] = $this->packageClient();
         Carbon::setTestNow('2026-12-21 10:00:00 UTC');
-        $order->update(['created_at' => '2026-12-18 12:00:00']);
+        $order->forceFill(['created_at' => '2026-12-18 12:00:00'])->saveQuietly();
 
         Livewire::actingAs($user)->test('account.plan')->call('startRequest')
             ->set('requestedPackage', (string) $essential->id)->call('sendRequest')->set('agreed', true)->call('confirmRequest');
