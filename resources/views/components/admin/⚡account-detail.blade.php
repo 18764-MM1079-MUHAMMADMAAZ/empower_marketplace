@@ -525,11 +525,20 @@ new class extends Component
         $this->modal = 'package';
     }
 
+    private const PLAN_LOCKED = 'A package change request is open for this account. Finish or cancel it before changing the plan.';
+
     /** Change the plan now (or on the next billed date): package, billing period and billable providers. */
     public function openPlan(bool $fromRequest = false): void
     {
         $order = $this->order;
         abort_unless($order, 404);
+
+        // An open request is answered from its own buttons, so the two can't change the plan separately.
+        if (! $fromRequest && $this->packageRequest) {
+            $this->dispatch('toast', message: self::PLAN_LOCKED, type: 'error');
+
+            return;
+        }
 
         $this->reset(['reason', 'notes']);
         $this->resetErrorBag();
@@ -557,6 +566,13 @@ new class extends Component
 
         if (! $order || ! $package) {
             $this->addError('pkg', 'Pick a package.');
+
+            return;
+        }
+
+        // A request can arrive while the form is open.
+        if (! $this->answersRequest && $this->packageRequest) {
+            $this->addError('pkg', self::PLAN_LOCKED);
 
             return;
         }
@@ -960,7 +976,7 @@ new class extends Component
                         <button type="button" class="btn sm" wire:click="cancelScheduledPlan" wire:confirm="Cancel the scheduled plan change?">Cancel scheduled change</button></div>
                 @endif
                 <div class="dr-act">
-                    @if ($order)<button type="button" class="btn sm pri" wire:click="openPlan">Change plan</button>@endif
+                    @if ($order)<button type="button" class="btn sm pri" wire:click="openPlan" @disabled($req ?? false) title="{{ ($req ?? false) ? 'Finish or cancel the open package change request first' : 'Change the package, billing or providers' }}">Change plan</button>@endif
                     <button type="button" class="btn sm" wire:click="openPackage" @disabled($req ?? false) title="{{ ($req ?? false) ? 'A request is already waiting' : 'Ask for a different package' }}">Request package change</button>
                     <button type="button" class="btn sm" wire:click="openPayments">Payment history</button>
                     <button type="button" class="btn sm" wire:click="openOrders">Orders<span class="m" style="font-weight:600">{{ $a->orders()->count() }}</span></button>

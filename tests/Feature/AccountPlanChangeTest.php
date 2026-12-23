@@ -19,6 +19,7 @@ use App\Services\PlanChangeRequests;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class AccountPlanChangeTest extends TestCase
@@ -193,6 +194,30 @@ class AccountPlanChangeTest extends TestCase
 
         $this->assertSame($pro->id, $order->fresh()->package_id);
         $this->assertSame(PlanChangeRequest::DONE, PlanChangeRequest::firstOrFail()->status);
+    }
+
+    #[TestWith(['talkehr'])]
+    #[TestWith(['cch'])]
+    #[TestWith([null])]
+    public function test_change_plan_is_locked_while_a_package_request_is_open(?string $source): void
+    {
+        Notification::fake();
+        $locked = 'title="Finish or cancel the open package change request first"';
+        [$page, $account, $order, $essential, $pro, $practice] = $this->setUpPage();
+        $practice->update(['source_system' => $source]);
+
+        $page->call('$refresh')->assertDontSeeHtml($locked);
+
+        // The form was already open when the request came in: saving is refused too.
+        $page->call('openPlan')->assertSet('modal', 'plan')->set('pkgTo', (string) $pro->id)->set('reason', 'Cost');
+        app(PlanChangeRequests::class)->request($account, $essential, $pro->id, 'annual', 'now', 'Practice request', null, User::factory()->create(['role' => UserRole::Admin]));
+        $page->call('savePlan')->assertHasErrors('pkg');
+        $this->assertSame($essential->id, $order->fresh()->package_id);
+
+        $page->call('closeModal')->assertSeeHtml($locked)->call('openPlan')->assertSet('modal', '')->assertDispatched('toast');
+
+        // Cancelling the request unlocks it.
+        $page->call('resolveRequest', 'cancelled')->assertDontSeeHtml($locked)->call('openPlan')->assertSet('modal', 'plan');
     }
 
     public function test_it_is_admin_only(): void
