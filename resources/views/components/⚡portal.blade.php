@@ -144,6 +144,9 @@ new class extends Component
     // every time the client revisits an already-submitted Step 4.
     public bool $justSubmitted = false;
 
+    /** The Submitted / pending review popup: shown once, right after submitting (never again on a reload). */
+    public bool $showSubmittedPopup = false;
+
     /** "Congratulations! Your profile has been approved. Thank you for choosing the … Plan." —
      *  the plan name(s), set the first time the client sees the Dashboard after approval. */
     public ?string $approvalWelcomePlan = null;
@@ -3500,6 +3503,7 @@ new class extends Component
         // (gated on $justSubmitted) is purely cosmetic and clears itself once its own timer
         // finishes, the same pattern as the wizard's "saving" screen.
         $this->justSubmitted = true;
+        $this->showSubmittedPopup = true;
         $this->step = 4;
 
         unset($this->intakeSubmission, $this->currentOrder, $this->completedMilestone, $this->batchOrders, $this->rejectedSubmission, $this->primarySubmission);
@@ -5431,7 +5435,9 @@ $progressPct = match (true) {
                                 </button>
                             </div>
                             @else
-                            {{-- "celebrate" popup --}}
+                            {{-- "celebrate" popup: the approval one every time; the "pending review" one only once,
+                                 right after submitting, and never over a question waiting for the client. --}}
+                            @if($isApproved || ($showSubmittedPopup && ! $pendingQuestion))
                             <div x-data="{ open: true }" x-show="open" x-init="setTimeout(() => open = false, 5000)"
                                 x-transition:enter="transition ease-out duration-200"
                                 x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100"
@@ -5482,6 +5488,7 @@ $progressPct = match (true) {
                                     </p>
                                 </div>
                             </div>
+                            @endif
 
                             @if(! $isApproved)
                             <div

@@ -90,9 +90,12 @@ $readyUrls = $readyDocuments->map(fn ($d) => route('documents.download', $d))->v
 // share and sign off on documents they don't have yet.
 $tasksAvailable = $readyDocuments->isNotEmpty();
 $intakeStatus = $order?->intakeSubmission?->status;
+// A question from the reviewer that is still waiting on the client (never on an approved intake).
+$openQuestions = $intakeStatus === \App\Enums\IntakeSubmissionStatus::Approved ? 0 : ($order?->intakeSubmission?->reviewerQuestions->filter->isOpen()->count() ?? 0);
 [$waitTitle, $waitText, $waitAction] = match (true) {
     $intakeStatus === \App\Enums\IntakeSubmissionStatus::Rejected => ['Changes requested on your intake', 'Your reviewer sent your intake back with notes. Open My Portal to see them and resubmit.', 'Open My Portal'],
     $intakeStatus === \App\Enums\IntakeSubmissionStatus::Approved => ['Your documents are being prepared', 'Your intake is approved. Our compliance team is finishing your documents – nothing to do until they are approved.', null],
+    $openQuestions > 0 => [$openQuestions === 1 ? 'Your reviewer has a question for you' : "Your reviewer has {$openQuestions} questions for you", 'Your review is paused until you answer. Open My Portal to read and reply.', 'Answer questions'],
     in_array($intakeStatus, [\App\Enums\IntakeSubmissionStatus::Submitted, \App\Enums\IntakeSubmissionStatus::Pending, \App\Enums\IntakeSubmissionStatus::UnderReview], true) => ['Your intake is with our compliance team', 'We will email you as soon as your documents are approved. Nothing to do for now.', null],
     default => ['Complete and submit your practice intake', 'Your compliance documents are prepared once your intake is submitted and reviewed. Finish your intake in My Portal to get started.', 'Continue practice intake'],
 };

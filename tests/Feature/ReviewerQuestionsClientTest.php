@@ -131,4 +131,19 @@ class ReviewerQuestionsClientTest extends TestCase
         // A direct reply to the closed question is refused.
         Livewire::actingAs($user)->test('portal')->set('reviewerReplyText.'.$question->id, 'Yes')->call('replyToReviewerQuestion', $question->id)->assertNotFound();
     }
+
+    public function test_the_pending_review_popup_shows_only_once_and_never_over_an_open_question(): void
+    {
+        [$user, $submission] = $this->underReviewSubmission();
+
+        // A reload (a fresh page) does not show it again.
+        Livewire::actingAs($user)->test('portal')->set('step', 4)->assertDontSee('Your intake is now pending review');
+
+        // It is shown right after submitting, but not when a question is already waiting.
+        Livewire::actingAs($user)->test('portal')->set('showSubmittedPopup', true)->set('step', 4)->assertSee('Your intake is now pending review');
+        ReviewerQuestion::factory()->create(['intake_submission_id' => $submission->id, 'question' => 'Why?']);
+        Livewire::actingAs($user)->test('portal')->set('showSubmittedPopup', true)->set('step', 4)
+            ->assertDontSee('Your intake is now pending review')
+            ->assertSee('Why?')->assertSee('Type your reply');
+    }
 }

@@ -427,6 +427,17 @@ class MyAccountTest extends TestCase
             ->assertDontSee('Answer questions');
     }
 
+    public function test_whats_next_tells_the_client_to_answer_an_open_question(): void
+    {
+        [$user, $order] = $this->client();
+        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::UnderReview]);
+        ReviewerQuestion::factory()->create(['intake_submission_id' => $order->intakeSubmission->id]);
+
+        $this->actingAs($user)->withoutVite()->get(route('account'))
+            ->assertSee('Your reviewer has a question for you')
+            ->assertDontSee('Nothing to do for now');
+    }
+
     // --- Overview ---
 
     public function test_the_overview_shows_the_four_tiles_and_the_next_policy_review(): void
