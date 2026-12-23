@@ -99,4 +99,21 @@ class AccountsListTest extends TestCase
                 && $row['Primary address'] === '12 Main St, Springfield, IL 62701';
         });
     }
+
+    public function test_a_carecloud_account_shows_and_searches_by_its_be_id_as_the_practice_id(): void
+    {
+        $owner = User::factory()->create(['is_practice_admin' => true]);
+        $practice = Practice::factory()->create(['user_id' => $owner->id, 'name' => 'Breeze Clinic', 'source_system' => 'cch', 'external_practice_id' => 'ac6e00ee-5a80-49bf-8c67-f3f2218e6437', 'be_id' => 4080]);
+        $account = $practice->account;
+
+        $this->assertSame('4080', $account->displayPid());
+        // Without a BE ID, or for another domain, the account's own practice ID is shown.
+        $practice->forceFill(['be_id' => null])->save();
+        $this->assertSame((string) $account->fresh()->pid, $account->fresh()->displayPid());
+        $practice->forceFill(['be_id' => 4080])->save();
+
+        Livewire::actingAs(User::factory()->create(['role' => UserRole::Admin]))->test('admin.accounts-list')
+            ->assertSee('4080')
+            ->set('search', '4080')->assertSee('Breeze Clinic');
+    }
 }

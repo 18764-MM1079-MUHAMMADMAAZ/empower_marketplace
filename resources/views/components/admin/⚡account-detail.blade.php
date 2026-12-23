@@ -405,7 +405,7 @@ new class extends Component
     {
         $a = $this->account;
         $rows = $this->activity->map(fn ($x) => [
-            $x['date']->format('Y-m-d'), $x['type'], $x['what'], $x['details'], $x['reason'], $x['by'], $a->pid, $a->displayName(), $a->domainLabel(),
+            $x['date']->format('Y-m-d'), $x['type'], $x['what'], $x['details'], $x['reason'], $x['by'], $a->displayPid(), $a->displayName(), $a->domainLabel(),
         ]);
 
         return Excel::download(new RowsExport(['Date', 'Type', 'Activity', 'Details', 'Reason', 'By', 'Practice ID', 'Account', 'Domain'], $rows), "activity-log-{$a->pid}-".now()->format('Y-m-d').'.xlsx');
@@ -830,13 +830,13 @@ new class extends Component
                                 $lms = $this->lmsRoles->get($u->id);
                                 $lmsOn = $lms && ! $lms->suspended_at && ! $u->lms_suspended_at;
                             @endphp
-                            <tr class="row" tabindex="0" wire:key="u-{{ $u->id }}">
+                            <tr class="row" data-href="{{ route('admin.users.edit', $u) }}" data-href-enter tabindex="0" wire:key="u-{{ $u->id }}">
                                 <td class="w180"><div class="cell2"><b>{{ $u->name }}@if ($u->user_type === 'dummy') <span class="bdg b-neu">Dummy</span>@endif</b><small>{{ $u->email }}</small></div></td>
-                                <td><select class="sel sm" aria-label="Role for {{ $u->name }}" wire:change="setRole({{ $u->id }}, $event.target.value)"><option value="admin" @selected($u->is_practice_admin)>Admin</option><option value="client" @selected(! $u->is_practice_admin)>Client</option></select></td>
+                                <td data-row-stop><select class="sel sm" aria-label="Role for {{ $u->name }}" wire:change="setRole({{ $u->id }}, $event.target.value)"><option value="admin" @selected($u->is_practice_admin)>Admin</option><option value="client" @selected(! $u->is_practice_admin)>Client</option></select></td>
                                 <td class="hs nw">{!! $lmsOn ? e($lms->role->label()) : '<span class="m">Disabled</span>' !!}</td>
                                 <td class="hs">@if ($m)<div class="cell2"><b style="font-weight:500">{{ $rel($m->sent_at) }}</b><small>{{ $m->kind }}</small></div>@else<span class="m">Never</span>@endif</td>
                                 <td class="nw hm">@if ($u->last_login_at)<span title="{{ $u->last_login_at->format('M j, Y g:i A') }}">{{ $rel($u->last_login_at) }}</span>@else<span class="m">Never</span>@endif</td>
-                                <td><button type="button" role="switch" class="sw" aria-checked="{{ $u->is_active ? 'true' : 'false' }}" aria-label="Login for {{ $u->name }}" wire:click="toggleActive({{ $u->id }})"><i></i></button></td>
+                                <td data-row-stop><button type="button" role="switch" class="sw" aria-checked="{{ $u->is_active ? 'true' : 'false' }}" aria-label="Login for {{ $u->name }}" wire:click="toggleActive({{ $u->id }})"><i></i></button></td>
                             </tr>
                         @endforeach
                         </tbody>
@@ -926,7 +926,7 @@ new class extends Component
             <div class="ch"><div><h2>Practice Information</h2><p>{{ $ext ? "Synced from {$ext} and shown in the practice's compliance manuals." : "Entered at Marketplace sign-up and shown in the practice's compliance manuals." }}</p></div><div class="ca">@if ($ext)<span class="bdg b-pri">Synced from {{ $ext }}</span>@endif<button type="button" class="btn sm" x-on:click="$dispatch('edit-account-form', { accountId: {{ $a->id }} })"><x-au.icon name="edit" />Edit</button></div></div>
             <div class="cb">
                 <h3>Practice details</h3><dl class="pig c2">{!! $item('Legal name', $p?->legal_practice_name ?: $p?->name ?: $a->name) !!}{!! $item('DBA', $p?->dba_name) !!}{!! $item('Practice type', $p?->practice_type) !!}{!! $item('Number of providers', $plural($providers, 'billable provider')) !!}</dl>
-                <h3>Identifiers</h3><dl class="pig c3">{!! $item('Group NPI', $p?->npi_number) !!}{!! $item('Tax ID (EIN)', $p?->tax_id) !!}{!! $item(($ext ?? 'Marketplace').' practice ID', $a->pid) !!}@if (filled($p?->provider_code)){!! $item('Provider code', $p->provider_code) !!}@endif @if ($p?->be_id !== null){!! $item('Practice code (BE ID)',(string) $p->be_id) !!}{!! $item('Parent entity ID', $p->be_parent_id !== null ? (string) $p->be_parent_id : null) !!}{!! $item('Entity type', $p->be_is_child === null && $p->be_has_child === null ? null : ($p->be_is_child ? 'Child' : 'Parent').($p->be_has_child ? ' (has child entities)' : '')) !!}@endif</dl>
+                <h3>Identifiers</h3><dl class="pig c3">{!! $item('Group NPI', $p?->npi_number) !!}{!! $item('Tax ID (EIN)', $p?->tax_id) !!}{!! $item(($ext ?? 'Marketplace').' practice ID', $a->displayPid()) !!}@if (filled($p?->provider_code)){!! $item('Provider code', $p->provider_code) !!}@endif @if ($p?->be_id !== null){!! $item('Parent entity ID', $p->be_parent_id !== null ? (string) $p->be_parent_id : null) !!}{!! $item('Entity type', $p->be_is_child === null && $p->be_has_child === null ? null : ($p->be_is_child ? 'Child' : 'Parent').($p->be_has_child ? ' (has child entities)' : '')) !!}@endif</dl>
                 <h3>Contact</h3><dl class="pig c2">{!! $item('Main phone', $p?->main_phone ?: $p?->phone) !!}{!! $item('Main email', $p?->main_email) !!}</dl>
                 <h3>Locations</h3><dl class="pig c2">{!! $item('Primary address', $p?->address) !!}@if (filled($p?->billing_address)){!! $item('Billing address', collect([$p->billing_address['address1'] ?? null, $p->billing_address['city'] ?? null, $p->billing_address['state'] ?? null, $p->billing_address['zip'] ?? null])->filter()->implode(', ')) !!}@endif{!! $item('Other locations', implode('; ', $p?->locationsList() ?? [])) !!}</dl>
                 <h3>Account</h3><dl class="pig c2">{!! $item('Admin name', $users->firstWhere('is_practice_admin', true)?->name) !!}{!! $item('Plan', $p?->partnerPlanLabel()) !!}</dl>

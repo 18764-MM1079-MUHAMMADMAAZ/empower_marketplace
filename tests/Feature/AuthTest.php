@@ -1164,7 +1164,7 @@ class AuthTest extends TestCase
     public function test_a_carecloud_login_saves_the_business_entity_details_and_refreshes_them_later(): void
     {
         $this->enableCarecloud();
-        $entity = ['practice_billing_address' => ['street' => '1 Main St', 'city' => 'MIAMI', 'state' => 'FL', 'zip' => '33139'], 'billable_providers' => 28, 'doing_business_as' => 'My Breeze Clinic', 'be_id' => 4080, 'parent_id' => 7, 'is_child' => false, 'has_child' => true];
+        $entity = ['practice_billing_address' => ['street' => '1 Main St', 'city' => 'MIAMI', 'state' => 'FL', 'zip' => '33139'], 'billable_providers' => 28, 'doing_business_as' => 'My Breeze Clinic', 'practice_type' => 'Batch', 'be_id' => 4080, 'parent_id' => 7, 'is_child' => false, 'has_child' => true];
         Http::fake(['cch.example.test/*' => Http::sequence()
             ->push(['success' => true, 'message' => 'ok', 'data' => $this->carecloudPayload($entity)])
             ->push(['success' => true, 'message' => 'ok', 'data' => $this->carecloudPayload(['be_id' => 4081, 'is_child' => true, 'has_child' => false] + $entity)]),
@@ -1175,6 +1175,9 @@ class AuthTest extends TestCase
         $practice = User::where('email', 'talha@practice.com')->first()->practice;
         $this->assertSame([4080, 7, false, true], [$practice->be_id, $practice->be_parent_id, $practice->be_is_child, $practice->be_has_child]);
         $this->assertSame('My Breeze Clinic', $practice->dba_name);
+        // CareCloud's practice_type (Batch) is its plan; Practice type stays blank for now.
+        $this->assertSame('Batch', $practice->partner_plan);
+        $this->assertNull($practice->practice_type);
         $this->assertSame(28, $practice->billable_providers_count);
         // What CCH supplied is recorded so the client sees it read-only.
         foreach (['name', 'dba_name', 'billable_providers_count'] as $field) {

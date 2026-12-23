@@ -142,6 +142,9 @@ class SendFinanceDailyReportTest extends TestCase
             'billing_address' => ['name' => 'Jane Provider', 'address1' => '1 Main St', 'city' => 'Austin', 'state' => 'TX', 'zip' => '78701'],
             'created_at' => now()->subDay(),
             'paid_at' => now()->subDay(),
+            // Orders from the acceptance start date on need the client's acceptance on record.
+            'terms_accepted_at' => now()->subDay(),
+            'terms_accepted_ip' => '203.0.113.9',
         ]);
     }
 

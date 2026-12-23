@@ -256,7 +256,7 @@ new class extends Component
         $get = match ($this->sortKey) {
             'dom' => fn ($r) => data_get($r, 'account.account')?->domainLabel() ?? '',
             'acct' => fn ($r) => mb_strtolower(data_get($r, 'account.account')?->displayName() ?? ''),
-            'code' => fn ($r) => data_get($r, 'account.account')?->pid ?? '',
+            'code' => fn ($r) => data_get($r, 'account.account')?->displayPid() ?? '',
             'role' => fn ($r) => $r['role'],
             'stage' => fn ($r) => $r['account'] ? $this->rank($r['account']) : -1,
             'last' => fn ($r) => $r['lastEmail'] ? now()->diffInDays($r['lastEmail']) : 9999,
@@ -452,7 +452,7 @@ new class extends Component
             return [
                 $u->name, $u->email, ['staff' => 'Staff admin', 'admin' => 'Admin', 'client' => 'Client'][$r['role']],
                 $r['lmsOn'] ? 'Yes' : 'No', $r['lmsRole']?->label(),
-                data_get($a, 'account')?->pid, data_get($a, 'account')?->displayName(), $a['plan'] ?? null, $a['providers'] ?? null, data_get($a, 'account')?->domainLabel(),
+                data_get($a, 'account')?->displayPid(), data_get($a, 'account')?->displayName(), $a['plan'] ?? null, $a['providers'] ?? null, data_get($a, 'account')?->domainLabel(),
                 ($a['intake'] ?? null)?->label(), $u->is_active ? 'Active' : 'Inactive',
             ];
         });
@@ -606,7 +606,7 @@ new class extends Component
                             <td class="ck"><input type="checkbox" value="{{ $u->id }}" wire:model.live="sel" aria-label="Select {{ $u->name }}"></td>
                             <td class="w220"><div class="cell2"><b>{{ $u->name }}@if ($u->user_type === 'dummy') <span class="bdg b-neu">Dummy</span>@endif @if ($u->id === auth()->id())<span class="m" style="font-weight:400">(you)</span>@endif</b><small>{{ $u->email }}</small></div></td>
                             @if ($showDom)<td class="hm">@if ($acct)<span class="bdg b-neu">{{ $acct->domainLabel() }}</span>@else<span class="m">—</span>@endif</td>@endif
-                            <td class="nw">@if ($acct){{ $acct->pid }}@else<span class="m">—</span>@endif</td>
+                            <td class="nw">@if ($acct){{ $acct->displayPid() }}@else<span class="m">—</span>@endif</td>
                             @if ($showPractice)<td class="w180">@if ($acct)<div class="cell2"><a class="lk" href="{{ route('admin.accounts.show', $acct) }}" style="font-weight:500">{{ $acct->displayName() }}</a></div>{!! $planChip($a['plan']) !!}@else<span class="m">—</span>@endif</td>@endif
                             <td class="nw"><div class="cell2"><b style="font-weight:500">{{ ['staff' => 'Staff admin', 'admin' => 'Admin', 'client' => 'Client'][$r['role']] }}</b><small>LMS: {{ $r['lmsText'] }}</small></div></td>
                             <td>@if ($a)@php [$bc, $bl] = $badge($a['intake']); @endphp<span class="bdg {{ $bc }}">{{ $bl }}</span>@else<span class="m">—</span>@endif</td>

@@ -205,7 +205,7 @@ new class extends Component
     {
         $roles = app(AccountRecipients::class);
         $rows = $this->log->reverse()->flatMap(fn ($x) => $x['to']->map(fn ($u) => [
-            $x['date']->format('Y-m-d'), $this->cat()->label(), $x['account']->pid, $x['account']->displayName(), $x['account']->status->label(),
+            $x['date']->format('Y-m-d'), $this->cat()->label(), $x['account']->displayPid(), $x['account']->displayName(), $x['account']->status->label(),
             $x['account']->domainLabel(), $u->name, $roles->roleLabel($x['account'], $u), $u->email, $x['subject'],
         ]))->values();
 
@@ -368,7 +368,7 @@ new class extends Component
                         $custom = $a->reminder_window_days !== null || $a->reminder_every_days !== null || $a->reminder_after_every_days !== null;
                     @endphp
                     <tr class="row" data-href="{{ route('admin.accounts.show', $a->id) }}" data-href-enter tabindex="0" wire:key="rc-{{ $a->id }}">
-                        <td class="pid">{{ $a->pid }}</td>
+                        <td class="pid">{{ $a->displayPid() }}</td>
                         <td class="w180"><div class="cell2"><b>{{ $a->displayName() }}</b><small>{{ $k === 'draft' && $r['step'] !== null ? 'Stopped at '.$steps[$r['step']].', '.($r['step'] + 1).'/4' : $a->domainLabel() }}</small></div></td>
                         <td>{!! $stBadge($a) !!}</td>
                         <td>{!! $recips($recip->targets($a), $a) !!}</td>
@@ -400,7 +400,7 @@ new class extends Component
                 @foreach ($log as $x)
                     <tr>
                         <td class="nw">{{ $x['date']->format('M j') }}</td>
-                        <td class="pid">{{ $x['account']->pid }}</td>
+                        <td class="pid">{{ $x['account']->displayPid() }}</td>
                         <td><a class="lk" href="{{ route('admin.accounts.show', $x['account']->id) }}">{{ $x['account']->displayName() }}</a></td>
                         <td>{!! $stBadge($x['account']) !!}</td>
                         <td>{!! $recips($x['to'], $x['account']) !!}</td>

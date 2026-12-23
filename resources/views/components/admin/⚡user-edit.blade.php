@@ -218,7 +218,7 @@ new class extends Component
         $user = $this->user;
         $rows = $this->signins->map(fn ($s) => [
             $s->occurred_at->format('Y-m-d'), $s->occurred_at->format('g:i A'), $s->source, $s->device, $s->successful ? 'Signed in' : 'Blocked, access disabled',
-            $user->name, $user->email, $user->lmsMemberships->first()?->role->label(), $this->account?->displayName(), $this->account?->pid,
+            $user->name, $user->email, $user->lmsMemberships->first()?->role->label(), $this->account?->displayName(), $this->account?->displayPid(),
         ]);
 
         return Excel::download(new RowsExport(['Date', 'Time', 'Opened from', 'Device', 'Result', 'User', 'Email', 'LMS role', 'Practice', 'Practice ID'], $rows), 'lms-sign-ins-'.str($user->name)->slug().'-'.now()->format('Y-m-d').'.xlsx');

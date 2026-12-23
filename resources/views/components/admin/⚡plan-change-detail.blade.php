@@ -178,7 +178,7 @@ new class extends Component
                     @foreach([
                         ['Practice', $a->displayName()],
                         ['Domain', $a->domainLabel()],
-                        ['Practice ID', $a->external_practice_id ?: $a->pid],
+                        ['Practice ID', $a->source === \App\Models\LmsPractice::SOURCE_CARECLOUD ? $a->displayPid() : ($a->external_practice_id ?: $a->pid)],
                         ['Billable providers', $this->providers],
                         ['Requested by', ($r->requestedBy?->name ?? '—').($r->requestedBy?->is_practice_admin ? ' · Practice administrator' : '')],
                         ['Requested on', $est($r->created_at)],

@@ -126,7 +126,7 @@ new class extends Component
             }
             if ($q !== '') {
                 $p = $r['account']->practices->first();
-                $hay = mb_strtolower($r['account']->pid.' '.$r['account']->displayName().' '.($p?->address).' '.($p?->specialty));
+                $hay = mb_strtolower($r['account']->pid.' '.$r['account']->displayPid().' '.$r['account']->displayName().' '.($p?->address).' '.($p?->specialty));
                 if (! str_contains($hay, $q)) {
                     return false;
                 }
@@ -144,7 +144,7 @@ new class extends Component
     private function sorted(Collection $rows): Collection
     {
         $get = match ($this->sortKey) {
-            'pid' => fn ($r) => $r['account']->pid,
+            'pid' => fn ($r) => $r['account']->displayPid(),
             'dom' => fn ($r) => $r['account']->domainLabel(),
             'pkg' => fn ($r) => array_search($r['plan'], array_keys(self::PLANS), true) === false ? 9 : array_search($r['plan'], array_keys(self::PLANS), true),
             'users' => fn ($r) => $r['users'],
@@ -190,7 +190,7 @@ new class extends Component
             $every = fn ($n) => $n === 7 ? 'week' : ($n === 30 ? 'month' : ($n === 1 ? 'day' : $n.' days'));
 
             return [
-                $a->pid, $p?->legal_practice_name ?: $a->displayName(), $p?->dba_name, $p?->practice_type, $p?->specialty,
+                $a->displayPid(), $p?->legal_practice_name ?: $a->displayName(), $p?->dba_name, $p?->practice_type, $p?->specialty,
                 $a->domainLabel(), $r['plan'], $order?->billing_cycle ? 'Yearly' : null,
                 $order?->billing_cycle ? ($order->billing_cycle === BillingCycle::Annual ? 'Yearly' : 'Monthly') : null,
                 $order?->next_bill_date?->format('Y-m-d'),
@@ -319,7 +319,7 @@ new class extends Component
                     @foreach ($g['rows'] as $r)
                         @php extract($row($r)); $adm = $r['admins']; $cl = $r['users'] - $adm; @endphp
                         <tr class="row" data-href="{{ $accountUrl($r) }}" data-href-enter tabindex="0" wire:key="acct-{{ $a->id }}">
-                            <td class="pid">{{ $a->pid }}</td>
+                            <td class="pid">{{ $a->displayPid() }}</td>
                             <td class="w260"><div class="cell2"><b>{{ $a->displayName() }}</b></div></td>
                             @if ($showDom)<td><span class="bdg b-neu">{{ $a->domainLabel() }}</span></td>@endif
                             <td>@if ($r['plan'])<span class="bdg b-pri" title="{{ $r['plan'] }}"><i class="pdot" style="background:{{ $plans[$r['plan']] ?? 'var(--pri)' }};width:8px;height:8px"></i>{{ str_replace(' Compliance', '', $r['plan']) }}</span>@else<span class="m">No plan yet</span>@endif @if ($r['pkgRequest'])<span class="bdg b-warn" title="{{ $r['pkgRequest']->from?->name ?? 'No plan' }} → {{ $r['pkgRequest']->to->name }}, requested {{ $r['pkgRequest']->created_at->format('M j') }}">Change requested</span>@endif</td>

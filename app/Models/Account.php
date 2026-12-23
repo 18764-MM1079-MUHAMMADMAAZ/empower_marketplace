@@ -97,6 +97,23 @@ class Account extends Model
         return self::DOMAINS[$this->source] ?? $this->source;
     }
 
+    /**
+     * The practice ID the admin screens show: for a CareCloud practice it is the business entity
+     * code (BE ID, e.g. 4080) once CareCloud has sent one, otherwise the account's own pid.
+     */
+    public function displayPid(): string
+    {
+        if ($this->source === LmsPractice::SOURCE_CARECLOUD) {
+            $beId = $this->practices->whereNotNull('be_id')->first()?->be_id;
+
+            if ($beId !== null) {
+                return (string) $beId;
+            }
+        }
+
+        return (string) $this->pid;
+    }
+
     /** The practice's name, or its practice ID until the practice has named itself. */
     public function displayName(): string
     {

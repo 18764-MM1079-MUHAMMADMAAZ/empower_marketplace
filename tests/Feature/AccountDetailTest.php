@@ -41,6 +41,33 @@ class AccountDetailTest extends TestCase
             ->set('actf', 'email')->assertSee('Invitation')->assertDontSee('Payment failed');
     }
 
+    public function test_a_carecloud_account_shows_its_practice_code_as_the_practice_id_and_batch_as_the_plan(): void
+    {
+        $owner = User::factory()->create(['is_practice_admin' => true]);
+        $practice = Practice::factory()->create([
+            'user_id' => $owner->id, 'source_system' => 'cch', 'external_practice_id' => 'ac6e00ee-5a80-49bf-8c67-f3f2218e6437',
+            'practice_type' => null, 'partner_plan' => 'Batch', 'be_id' => 4080, 'be_parent_id' => 7, 'be_is_child' => false, 'be_has_child' => true,
+        ]);
+
+        Livewire::actingAs($this->admin())->test('admin.account-detail', ['account' => $practice->account])
+            ->assertSee('CareCloud practice ID')
+            ->assertSee('4080')
+            ->assertDontSee('Practice code (BE ID)')
+            ->assertSee('Parent entity ID')
+            ->assertSee('Batch (CCH plan)');
+    }
+
+    public function test_each_user_row_opens_that_users_settings_and_its_controls_do_not(): void
+    {
+        $owner = User::factory()->create(['name' => 'Adrian Hart', 'is_practice_admin' => true]);
+        $practice = Practice::factory()->create(['user_id' => $owner->id]);
+
+        Livewire::actingAs($this->admin())->test('admin.account-detail', ['account' => $practice->account])
+            ->assertSeeHtml('data-href="'.route('admin.users.edit', $owner).'"')
+            ->assertSeeHtml('<td data-row-stop><select')
+            ->assertSeeHtml('<td data-row-stop><button type="button" role="switch"');
+    }
+
     public function test_a_practice_with_other_locations_saved_as_a_list_shows_them_without_error(): void
     {
         $practice = Practice::factory()->create(['practice_locations' => ['12 Main St, Austin TX', '9 Elm Rd, Dallas TX']]);

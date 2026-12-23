@@ -76,7 +76,7 @@ new class extends Component
             ->when($this->type !== 'all', fn ($q) => $q->where('change_type', $this->type))
             ->when($this->domain !== 'all', fn ($q) => $q->whereHas('account', fn ($a) => $a->where('source', $this->domain)))
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w
-                ->whereHas('account', fn ($a) => $a->where('name', 'like', "%{$term}%")->orWhere('pid', 'like', "%{$term}%"))
+                ->whereHas('account', fn ($a) => $a->where('name', 'like', "%{$term}%")->orWhere('pid', 'like', "%{$term}%")->orWhereHas('practices', fn ($p) => $p->where('be_id', 'like', "%{$term}%")))
                 ->orWhereHas('requestedBy', fn ($u) => $u->where('name', 'like', "%{$term}%")->orWhere('email', 'like', "%{$term}%"))))
             ->latest('id')->get();
     }
