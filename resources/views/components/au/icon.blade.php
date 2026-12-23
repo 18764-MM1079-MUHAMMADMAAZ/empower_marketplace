@@ -17,6 +17,7 @@ $paths = [
     'shield' => '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
     'check' => '<path d="m5 12 5 5 9-10"/>',
     'edit' => '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+    'eye' => '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
     'trash' => '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
     'dash' => '<path d="M7 12h10"/>',
 ];

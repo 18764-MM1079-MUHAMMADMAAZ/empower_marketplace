@@ -42,6 +42,18 @@ class UsersDirectoryTest extends TestCase
             ->set('search', $a->account->displayPid())->assertSee('Sophia Garcia')->assertDontSee('Henry Hughes');
     }
 
+    public function test_the_eye_icon_opens_a_read_only_client_view_of_the_user(): void
+    {
+        $user = User::factory()->create(['name' => 'Sophia Garcia', 'phone' => '555-0100', 'is_practice_admin' => true]);
+        $p = Practice::factory()->create(['name' => 'Riverbend Family Medicine', 'user_id' => $user->id]);
+
+        Livewire::actingAs($this->admin())->test('admin.users-directory')
+            ->assertSee('Client view')->assertDontSee('as the client sees My Account')
+            ->call('viewClient', $user->id)
+            ->assertSee('as the client sees My Account')->assertSee('Personal details')->assertSee('Practice details')->assertDontSee('To update them')->assertSee('Riverbend Family Medicine')->assertSee($p->account->displayPid())
+            ->call('closeClientView')->assertDontSee('as the client sees My Account');
+    }
+
     public function test_bulk_role_login_and_delete(): void
     {
         $one = User::factory()->create(['is_practice_admin' => false]);

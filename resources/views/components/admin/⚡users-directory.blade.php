@@ -80,6 +80,9 @@ new class extends Component
     /** The user whose side drawer is open. */
     public ?int $openId = null;
 
+    /** The user whose client-side "My Account" summary is open in the popup. */
+    public ?int $viewId = null;
+
     /** The New user dialog (the prototype's modal): who, which account, role and user type. */
     public bool $newOpen = false;
 
@@ -280,6 +283,16 @@ new class extends Component
     public function open(int $id): void
     {
         $this->openId = $id;
+    }
+
+    public function viewClient(int $id): void
+    {
+        $this->viewId = $id;
+    }
+
+    public function closeClientView(): void
+    {
+        $this->viewId = null;
     }
 
     public function closeDrawer(): void
@@ -616,6 +629,7 @@ new class extends Component
                             </td>
                             <td><span class="bdg up {{ $u->is_active ? 'b-ok' : 'b-bad' }}">{{ $u->is_active ? 'Active' : 'Inactive' }}</span></td>
                             <td class="num nw"><span class="racts">
+                                <button type="button" class="ia" wire:click="viewClient({{ $u->id }})" aria-label="View {{ $u->name }} as the client sees it" title="Client view"><x-au.icon name="eye" /></button>
                                 <a class="ia" href="{{ route('admin.users.edit', $u) }}" wire:navigate aria-label="Edit {{ $u->name }}" title="Edit user"><x-au.icon name="edit" /></a>
                                 @if ($u->id !== auth()->id())<button type="button" class="ia del" aria-label="Delete {{ $u->name }}" title="Delete user" x-on:click="del = { id: {{ $u->id }}, label: @js($u->name.' ('.$u->email.')') }"><x-au.icon name="trash" /></button>@endif
                             </span></td>
@@ -676,6 +690,29 @@ new class extends Component
             @if ($du->id !== auth()->id())<button type="button" class="btn sm redt" x-on:click="del = { id: {{ $du->id }}, label: @js($du->name.' ('.$du->email.')') }">Remove user</button>@endif
         </div>
     </aside>
+@endif
+@if ($viewId && ($vr = $all->firstWhere(fn ($r) => $r['user']->id === $viewId)))
+    @php $vu = $vr['user']; @endphp
+    <div class="scrim" wire:click="closeClientView"></div>
+    <div class="modal cv-modal" role="dialog" aria-modal="true" aria-labelledby="cv-t" x-data x-on:keydown.escape.window="$wire.closeClientView()">
+        <div class="mb" style="position:relative">
+            <button type="button" class="x" wire:click="closeClientView" aria-label="Close" style="position:absolute;top:14px;right:14px"><x-au.icon name="x" /></button>
+            <h2 id="cv-t" style="padding-right:36px">{{ $vu->name }}, as the client sees My Account</h2>
+            <p class="hint">A read-only view of the My Profile and Practice Information sections. Nothing here can be changed.</p>
+            @if ($vu->isAdmin() || ! $vu->practice)
+                <p class="hint">{{ $vu->isAdmin() ? 'This is an admin user, so there is no client account to show.' : 'This user has no practice yet, so My Account has nothing to show.' }}</p>
+            @endif
+        </div>
+        @unless ($vu->isAdmin() || ! $vu->practice)
+            <div class="cv-acct">
+                <div class="space-y-5">
+                    @include('account._profile', ['user' => $vu, 'compact' => true])
+                    @include('account._practice', ['user' => $vu, 'compact' => true])
+                </div>
+            </div>
+        @endunless
+        <div class="mf"><span class="grow"></span><button type="button" class="btn" wire:click="closeClientView">Close</button>@if (! $vu->isAdmin())<a class="btn pri" href="{{ route('admin.users.edit', $vu) }}" wire:navigate><x-au.icon name="edit" />Edit user</a>@endif</div>
+    </div>
 @endif
 @if ($newOpen)
     <div class="scrim" wire:click="closeNew"></div>
