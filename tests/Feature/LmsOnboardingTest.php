@@ -529,6 +529,28 @@ class LmsOnboardingTest extends TestCase
         $this->assertSame($expected, $client->lmsMemberships()->sole()->role->value);
     }
 
+    public function test_a_talkehr_user_sent_as_is_admin_gets_the_lms_admin_role_whatever_their_role(): void
+    {
+        $this->fakeLms();
+        $client = $this->talkehrClient(user: ['partner_role' => 'Provider', 'partner_is_admin' => true, 'is_practice_admin' => true]);
+
+        $page = Livewire::actingAs($client)->test('lms.onboarding')
+            ->assertSet('role', 'admin')
+            ->assertSeeHtml('data-lms-role="admin"')
+            ->assertDontSeeHtml('data-lms-role="provider"');
+        $page->set('role', 'provider')->call('continue');
+
+        $this->assertSame('admin', $client->lmsMemberships()->sole()->role->value);
+    }
+
+    public function test_a_talkehr_provider_who_is_not_is_admin_stays_a_provider(): void
+    {
+        $this->fakeLms();
+        $client = $this->talkehrClient(user: ['partner_role' => 'Provider', 'partner_is_admin' => false, 'is_practice_admin' => true]);
+
+        Livewire::actingAs($client)->test('lms.onboarding')->assertSet('role', 'provider');
+    }
+
     public function test_a_carecloud_office_manager_gets_the_lms_admin_role(): void
     {
         $this->fakeLms();

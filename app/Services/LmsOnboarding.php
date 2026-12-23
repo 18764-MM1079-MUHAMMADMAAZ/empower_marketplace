@@ -97,16 +97,18 @@ class LmsOnboarding
     /**
      * The LMS role a partner user has no say in: it follows the role talkEHR / CareCloud sent
      * (Admin and Administrator -> Admin, Provider -> Provider, N.P/P.A -> NP, Office Manager -> Office
-     * Manager, Other Staff -> Provider; but a CareCloud Office Manager is its practice admin -> Admin). Null for anyone without a partner role, who still picks.
+     * Manager, Other Staff -> Provider; but a CareCloud Office Manager is its practice admin -> Admin).
+     * A talkEHR user sent with is_admin = true is always Admin, whatever their role. Null for anyone without a partner role, who still picks.
      * An Admin of a practice that already has an LMS admin gets the role their title suggests instead,
      * since a second admin is not allowed.
      */
     public function fixedRole(User $user, ?LmsPractice $practice): ?LmsRole
     {
-        // CareCloud can send several roles at once ("OFFICE MANAGER, CASE MANAGER"): the first one we know decides.
-        $role = null;
+        // talkEHR says the user is an administrator: that is the LMS Admin role, whatever their job role is.
+        $role = $user->partner_is_admin === true ? LmsRole::Admin : null;
 
-        foreach (explode(',', (string) $user->partner_role) as $one) {
+        // CareCloud can send several roles at once ("OFFICE MANAGER, CASE MANAGER"): the first one we know decides.
+        foreach ($role === null ? explode(',', (string) $user->partner_role) : [] as $one) {
             $role = match (mb_strtolower(trim($one))) {
                 'admin', 'administrator' => LmsRole::Admin,
                 'provider', 'other staff' => LmsRole::Provider,

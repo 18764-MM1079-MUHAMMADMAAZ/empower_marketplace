@@ -671,6 +671,10 @@ new class extends Component
             return;
         }
 
+        // CareCloud sends no admin flag: its Office Manager is the practice administrator.
+        $isPracticeAdmin = $result->isPracticeAdmin
+            || ($sourceSystem === 'cch' && mb_strtolower((string) $rule->matchedRole($sourceSystem, $result->role)) === 'office manager');
+
         if (! $user) {
             $generatedPassword = Str::password(16);
 
@@ -685,8 +689,9 @@ new class extends Component
                 'role' => UserRole::Client,
                 'is_active' => true,
                 'external_id' => $result->externalUserId,
-                'is_practice_admin' => $result->isPracticeAdmin,
+                'is_practice_admin' => $isPracticeAdmin,
                 'partner_role' => $rule->matchedRole($sourceSystem, $result->role) ?? $result->role,
+                'partner_is_admin' => $result->isAdmin,
                 'middle_name' => $result->middleName,
                 'npi' => $result->npi,
                 'title' => $result->title,
@@ -750,8 +755,9 @@ new class extends Component
             // latest values replace ours each sign-in; a field the partner leaves empty keeps ours.
             $user->update(array_filter([
                 'external_id' => $result->externalUserId,
-                'is_practice_admin' => $result->isPracticeAdmin,
+                'is_practice_admin' => $isPracticeAdmin,
                 'partner_role' => $rule->matchedRole($sourceSystem, $result->role) ?? $result->role,
+                'partner_is_admin' => $result->isAdmin,
                 'middle_name' => $result->middleName,
                 'npi' => $result->npi,
                 'title' => $result->title,

@@ -27,7 +27,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
-#[Fillable(['name', 'first_name', 'last_name', 'phone', 'middle_name', 'npi', 'title', 'email', 'password', 'must_change_password', 'role', 'user_type', 'is_active', 'moodle_user_id', 'lms_suspended_at', 'lms_blocked_at', 'external_id', 'is_practice_admin', 'partner_role'])]
+#[Fillable(['name', 'first_name', 'last_name', 'phone', 'middle_name', 'npi', 'title', 'email', 'password', 'must_change_password', 'role', 'user_type', 'is_active', 'moodle_user_id', 'lms_suspended_at', 'lms_blocked_at', 'external_id', 'is_practice_admin', 'partner_role', 'partner_is_admin'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable
 {

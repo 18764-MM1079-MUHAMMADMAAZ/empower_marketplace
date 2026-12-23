@@ -91,6 +91,7 @@ class SsoSignupRuleTest extends TestCase
         $this->signIn(['role' => 'Office Manager', 'is_admin' => true])->assertSet('signupBlocked', false);
 
         $this->assertAuthenticated();
+        $this->assertTrue((bool) User::where('email', 'new.person@practice.com')->value('partner_is_admin'));
     }
 
     public function test_back_returns_from_the_blocked_screen(): void
@@ -132,7 +133,7 @@ class SsoSignupRuleTest extends TestCase
         Http::fake([
             'https://cch.example.test/login' => Http::response(['success' => true, 'data' => [
                 'external_user_id' => 'c-'.$email, 'email' => $email, 'first_name' => 'Cee', 'last_name' => 'Cee',
-                'provider_role' => $providerRole, 'is_practice_admin' => true,
+                'provider_role' => $providerRole, 'is_practice_admin' => false,
                 'practices' => [['id' => 'P1', 'name' => 'CCH Practice']],
                 'selected_practice_id' => 'P1',
                 'practice' => ['id' => 'P1', 'name' => 'CCH Practice', 'admins' => []],
@@ -152,6 +153,8 @@ class SsoSignupRuleTest extends TestCase
         $this->assertAuthenticated();
         // Only the qualifying role is kept.
         $this->assertSame('Office Manager', User::where('email', 'cch.person@practice.com')->value('partner_role'));
+        // CareCloud has no admin flag: its Office Manager is treated as the practice administrator.
+        $this->assertTrue((bool) User::where('email', 'cch.person@practice.com')->value('is_practice_admin'));
         auth()->logout();
 
         $this->cchSignIn(['Office Manager'], 'second@practice.com')
