@@ -17,24 +17,67 @@ new class extends Component
     #[Url]
     public string $search = '';
 
+    /** The part of the event type before the dot (auth, user, order…). */
     #[Url]
-    public string $eventType = '';
+    public string $eventGroup = '';
+
+    /** The part after the dot (login, deleted…), offered once a group is picked. */
+    #[Url]
+    public string $eventAction = '';
 
     public function updatedSearch(): void
     {
         $this->resetPage();
     }
 
-    public function updatedEventType(): void
+    public function updatedEventGroup(): void
+    {
+        $this->eventAction = '';
+        $this->resetPage();
+    }
+
+    public function updatedEventAction(): void
     {
         $this->resetPage();
     }
 
-    /** @return array<int, string> */
+    /**
+     * Every recorded event type, by group and then action: ['auth' => ['login' => ['auth.login']]].
+     * "document" and "documents" are the same thing to an admin, so they share one group.
+     *
+     * @return array<string, array<string, list<string>>>
+     */
     #[Computed]
     public function eventTypes(): array
     {
-        return ActivityLog::query()->distinct()->orderBy('event_type')->pluck('event_type')->all();
+        $groups = [];
+
+        foreach (ActivityLog::query()->distinct()->orderBy('event_type')->pluck('event_type') as $type) {
+            [$group, $action] = array_pad(explode('.', $type, 2), 2, '');
+            $groups[$group === 'documents' ? 'document' : $group][$action][] = $type;
+        }
+
+        ksort($groups);
+
+        return array_map(function (array $actions) {
+            ksort($actions);
+
+            return $actions;
+        }, $groups);
+    }
+
+    /** @return list<string> The event types the two filters stand for. */
+    private function selectedTypes(): array
+    {
+        $actions = $this->eventTypes[$this->eventGroup] ?? [];
+
+        return $this->eventAction !== '' ? ($actions[$this->eventAction] ?? []) : array_merge(...array_values($actions));
+    }
+
+    /** "plan_change" reads "Plan change", "lms" reads "LMS". */
+    public function eventLabel(string $part): string
+    {
+        return in_array($part, ['lms', 'sso'], true) ? strtoupper($part) : ucfirst(str_replace(['_', '.'], ' ', $part));
     }
 
     private function baseQuery(): Builder
@@ -45,7 +88,7 @@ new class extends Component
                 $search = $this->search;
                 $q->where(fn ($q) => $q->where('event_type', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%"));
             })
-            ->when($this->eventType !== '', fn ($q) => $q->where('event_type', $this->eventType))
+            ->when($this->eventGroup !== '', fn ($q) => $q->whereIn('event_type', $this->selectedTypes()))
             ->latest();
     }
 
@@ -74,13 +117,23 @@ new class extends Component
     <div class="flex flex-wrap items-center gap-3 justify-between">
         <h1 data-tour="page-title" class="text-2xl font-bold text-navy">Activity Log</h1>
         <div class="flex flex-wrap items-center gap-3">
-        <select data-tour="filter" wire:model.live="eventType"
+        <select data-tour="filter" wire:model.live="eventGroup" aria-label="Event group"
             class="rounded-xl border border-empower-border bg-white px-4 py-2 text-sm text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
             <option value="">All events</option>
-            @foreach($this->eventTypes as $type)
-                <option value="{{ $type }}">{{ $type }}</option>
+            @foreach(array_keys($this->eventTypes) as $group)
+                <option value="{{ $group }}">{{ $this->eventLabel($group) }}</option>
             @endforeach
         </select>
+
+        @if($eventGroup !== '')
+        <select wire:key="event-action-{{ $eventGroup }}" wire:model.live="eventAction" aria-label="{{ $this->eventLabel($eventGroup) }} event"
+            class="rounded-xl border border-empower-border bg-white px-4 py-2 text-sm text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
+            <option value="">All {{ $this->eventLabel($eventGroup) }} events</option>
+            @foreach(array_keys($this->eventTypes[$eventGroup] ?? []) as $action)
+                <option value="{{ $action }}">{{ $this->eventLabel($action) }}</option>
+            @endforeach
+        </select>
+        @endif
 
         <input data-tour="search" wire:model.live.debounce.400ms="search" type="text" placeholder="Search event type or description…"
             class="w-full sm:w-80 rounded-xl border border-empower-border bg-white px-4 py-2 text-sm text-empower-text focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition">
@@ -126,7 +179,7 @@ new class extends Component
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="5" class="px-5 py-10 text-center text-sm text-empower-muted italic">No activity recorded yet.</td>
+                        <td colspan="5" class="px-5 py-10 text-center text-sm text-empower-muted italic">{{ $search !== '' || $eventGroup !== '' ? 'No activity matches these filters.' : 'No activity recorded yet.' }}</td>
                     </tr>
                 @endforelse
             </tbody>

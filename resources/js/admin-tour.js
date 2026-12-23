@@ -148,7 +148,7 @@ export const TOURS = {
     ],
     'admin.activity-log': [
         sidebar,
-        step('filter', 'Filter by event type', 'Narrow the log to one kind of event, such as submissions, document generation, leads or LMS provisioning.'),
+        step('filter', 'Filter by event type', 'Narrow the log to one kind of event, such as submissions, document generation, leads or LMS provisioning. A second list then narrows it to one event in that group.'),
         search('an event by type or description'),
         exportStep('the activity log'),
         table('A running record of what happened, who did it and when, including who approved each document for generation. LMS failures show up here too.'),

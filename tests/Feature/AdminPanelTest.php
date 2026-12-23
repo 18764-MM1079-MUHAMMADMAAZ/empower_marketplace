@@ -2272,17 +2272,40 @@ class AdminPanelTest extends TestCase
             ->assertDontSee('An unrelated lead event');
     }
 
-    public function test_admin_can_filter_the_activity_log_by_event_type(): void
+    public function test_admin_can_filter_the_activity_log_by_event_group_then_event(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);
-        ActivityLog::record('package.created', 'A findable package event', user: $admin);
-        ActivityLog::record('lead.deleted', 'An unrelated lead event', user: $admin);
+        ActivityLog::record('package.created', 'A created package', user: $admin);
+        ActivityLog::record('package.updated', 'An updated package', user: $admin);
+        ActivityLog::record('lead.deleted', 'A deleted lead', user: $admin);
 
         Livewire::actingAs($admin)
             ->test('admin.activity-log-list')
-            ->set('eventType', 'package.created')
-            ->assertSee('A findable package event')
-            ->assertDontSee('An unrelated lead event');
+            ->assertDontSee('All Package events')
+            ->set('eventGroup', 'package')
+            ->assertSee('All Package events')
+            ->assertSee('A created package')->assertSee('An updated package')->assertDontSee('A deleted lead')
+            ->set('eventAction', 'created')
+            ->assertSee('A created package')->assertDontSee('An updated package')
+            // Another group starts again from all of its events.
+            ->set('eventGroup', 'lead')
+            ->assertSet('eventAction', '')
+            ->assertSee('A deleted lead')->assertDontSee('A created package')
+            ->set('eventGroup', '')
+            ->assertSee('A created package')->assertSee('A deleted lead');
+    }
+
+    public function test_the_activity_log_filters_document_and_documents_events_together(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        ActivityLog::record('document.approved', 'One document approved', user: $admin);
+        ActivityLog::record('documents.approved', 'Several documents approved', user: $admin);
+
+        Livewire::actingAs($admin)
+            ->test('admin.activity-log-list')
+            ->set('eventGroup', 'document')->set('eventAction', 'approved')
+            ->assertSee('One document approved')->assertSee('Several documents approved')
+            ->set('eventGroup', 'unknown')->assertSee('No activity matches these filters.');
     }
 
     // ── Payment logs ────────────────────────────────────────────────────────
