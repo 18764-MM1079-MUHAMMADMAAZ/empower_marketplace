@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Jobs\SyncLmsPracticeName;
 use App\Mail\ResetPasswordMail;
 use App\Models\ActivityLog;
 use App\Models\GeneratedDocument;
+use App\Models\LmsPractice;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Practice;
@@ -21,6 +23,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -326,6 +329,10 @@ class AuthTest extends TestCase
         $this->assertFalse($document->fresh()->is_stale);
         $this->assertDatabaseMissing('activity_logs', ['event_type' => 'practice.partner_synced']);
 
+        // The practice already has a record in the Empower LMS under its old name.
+        Queue::fake();
+        $lmsPractice = LmsPractice::create(['source' => 'talkehr', 'external_practice_id' => '1011163', 'company_code' => 'TEHR-1011163', 'name' => 'Riverside Family Medicine', 'moodle_company_id' => 55]);
+
         $identity['practice']['name'] = 'Riverside Family Clinic';
         $identity['practice']['tax_id'] = '999999999';
         $identity['practice']['address']['street'] = '1 New Road';
@@ -335,6 +342,10 @@ class AuthTest extends TestCase
         $practice = $user->practice->fresh();
         $this->assertSame(['Riverside Family Clinic', '999999999', '1 New Road, Springfield, IL, 62704'], [$practice->name, $practice->tax_id, $practice->address]);
         $this->assertTrue($document->fresh()->is_stale);
+
+        // The renamed practice reaches the LMS record, and its LMS company, at sign-in.
+        $this->assertSame('Riverside Family Clinic', $lmsPractice->fresh()->name);
+        Queue::assertPushed(SyncLmsPracticeName::class, fn ($job) => $job->lmsPracticeId === $lmsPractice->id);
 
         $log = ActivityLog::where('event_type', 'practice.partner_synced')->sole();
         $this->assertSame('account', ClientActivity::EVENTS[$log->event_type]);

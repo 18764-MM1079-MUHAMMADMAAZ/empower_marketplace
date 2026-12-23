@@ -101,6 +101,12 @@ class MoodleClient
         return collect($companies)->filter(fn ($company) => isset($company['id']))->keyBy('id')->all();
     }
 
+    /** A practice renamed at its partner: the company in the LMS gets the new name (IOMAD allows 50 characters). */
+    public function renameCompany(int $companyId, string $name): void
+    {
+        $this->call('block_iomad_company_admin_edit_companies', ['companies' => [['id' => $companyId, 'name' => mb_substr(trim($name), 0, 50)]]]);
+    }
+
     /** SR-02: stores the source + practice ID on an existing practice company (backfill before go-live). */
     public function setCompanyCode(int $companyId, string $code): void
     {

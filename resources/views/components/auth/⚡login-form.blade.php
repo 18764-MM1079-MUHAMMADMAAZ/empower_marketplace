@@ -5,6 +5,7 @@ use App\Http\Controllers\LmsAdminInviteController;
 use App\Http\Middleware\RequirePasswordChange;
 use App\Mail\WelcomeCredentialsMail;
 use App\Models\ActivityLog;
+use App\Models\LmsPractice;
 use App\Models\Practice;
 use App\Models\User;
 use App\Services\EmpowerSsoApiClient;
@@ -816,6 +817,11 @@ new class extends Component
                 ], fn ($value) => $value !== null));
 
                 $practice->recordPartnerChanges($before, $sourceSystem === 'cch' ? 'CareCloud' : 'talkEHR');
+
+                // The partner owns the practice name: the Empower LMS record (and its LMS company) follows a change.
+                if ($detailsAvailable && filled($result->practiceName) && filled($chosenId)) {
+                    LmsPractice::where('source', $sourceSystem)->where('external_practice_id', $chosenId)->first()?->followPartnerName($result->practiceName);
+                }
             }
         }
 

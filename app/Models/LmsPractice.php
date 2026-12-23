@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\LmsRole;
 use App\Enums\OrderStatus;
 use App\Enums\PackageTier;
+use App\Jobs\SyncLmsPracticeName;
 use App\Services\MoodleClient;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Collection;
@@ -112,7 +113,7 @@ class LmsPractice extends Model
             return null;
         }
 
-        return self::firstOrCreate(
+        $practice = self::firstOrCreate(
             ['source' => $identity['source'], 'external_practice_id' => $identity['external_practice_id']],
             [
                 'company_code' => self::companyCodeFor($identity['source'], $identity['external_practice_id']),
@@ -120,6 +121,25 @@ class LmsPractice extends Model
                 'state' => app(MoodleClient::class)->stateOf($identity['address']),
             ],
         );
+
+        // The partner owns the practice's name: when it has changed there (the sign-in already saved
+        // the new one), the LMS record follows, and so does its company in the LMS.
+        if (! str_starts_with($identity['name'], 'Practice ')) {
+            $practice->followPartnerName($identity['name']);
+        }
+
+        return $practice;
+    }
+
+    /** A partner practice's name changed at talkEHR / CareCloud: this record and its LMS company take the new name. */
+    public function followPartnerName(?string $name): void
+    {
+        if ($this->source === self::SOURCE_MARKETPLACE || blank($name) || $this->name === $name) {
+            return;
+        }
+
+        $this->update(['name' => $name]);
+        SyncLmsPracticeName::dispatch($this->id);
     }
 
     /**

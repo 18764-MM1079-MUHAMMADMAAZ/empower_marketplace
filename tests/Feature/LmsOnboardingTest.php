@@ -11,6 +11,7 @@ use App\Enums\PackageTier;
 use App\Enums\PaymentStatus;
 use App\Enums\UserRole;
 use App\Jobs\JoinLmsPractice;
+use App\Jobs\SyncLmsPracticeName;
 use App\Models\IntakeSubmission;
 use App\Models\LmsMembership;
 use App\Models\LmsPractice;
@@ -198,6 +199,32 @@ class LmsOnboardingTest extends TestCase
         $this->assertNull($membership->joined_at);
         $this->assertSame(LmsRole::Np, $membership->role);
         Queue::assertPushed(JoinLmsPractice::class, fn (JoinLmsPractice $job) => $job->membership->is($membership));
+    }
+
+    public function test_the_lms_practice_follows_a_name_change_made_at_the_partner_and_renames_its_lms_company(): void
+    {
+        Queue::fake();
+        $this->fakeLms();
+        $client = $this->talkehrClient();
+        $onboarding = app(LmsOnboarding::class);
+        $lmsPractice = $onboarding->practiceFor($client);
+        $lmsPractice->update(['moodle_company_id' => 77]);
+        $this->assertSame('Testing Practice', $lmsPractice->name);
+
+        // talkEHR renames the practice; the next sign-in saves it, and setup shows the new name.
+        $client->practice->update(['name' => 'Neighborhood Physicians Practice']);
+        $this->actingAs($client);
+
+        Livewire::test('lms.onboarding')->assertSee('Neighborhood Physicians Practice')->assertDontSee('Testing Practice');
+
+        $this->assertSame('Neighborhood Physicians Practice', $lmsPractice->fresh()->name);
+        Queue::assertPushed(SyncLmsPracticeName::class, fn ($job) => $job->lmsPracticeId === $lmsPractice->id);
+
+        // The job renames the company in the LMS.
+        config(['services.moodle.token' => 'test-token']);
+        (new SyncLmsPracticeName($lmsPractice->id))->handle(app(MoodleClient::class));
+        Http::assertSent(fn ($request) => ($request['wsfunction'] ?? null) === 'block_iomad_company_admin_edit_companies'
+            && $request['companies'][0]['id'] === 77 && $request['companies'][0]['name'] === 'Neighborhood Physicians Practice');
     }
 
     // --- The setup job (PF-01 steps 6-9) ---
