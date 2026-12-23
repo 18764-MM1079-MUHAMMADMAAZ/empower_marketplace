@@ -134,7 +134,7 @@ export const TOURS = {
     'admin.users': [
         sidebar,
         step('filter', 'Filter by role', 'Show only admins, clients or Empower staff. More filters (account, intake status, LMS access, login) and grouping sit beside it.'),
-        search('a user by name, email or account'),
+        search('a user by name, email, account or practice code'),
         exportStep('the users'),
         step('new', 'Add a user', 'Create a client or admin account.'),
         table('Every user with their account, role and LMS role. Click a row to open the side drawer, tick rows for bulk actions, use the pencil to edit, or the bin to delete.'),

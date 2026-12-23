@@ -33,6 +33,15 @@ class UsersDirectoryTest extends TestCase
             ->set('role', 'all')->set('login', 'inactive')->assertDontSee('Sophia Garcia');
     }
 
+    public function test_it_searches_users_by_practice_code(): void
+    {
+        $a = Practice::factory()->create(['user_id' => User::factory()->create(['name' => 'Sophia Garcia', 'is_practice_admin' => true])->id]);
+        Practice::factory()->create(['user_id' => User::factory()->create(['name' => 'Henry Hughes'])->id]);
+
+        Livewire::actingAs($this->admin())->test('admin.users-directory')
+            ->set('search', $a->account->displayPid())->assertSee('Sophia Garcia')->assertDontSee('Henry Hughes');
+    }
+
     public function test_bulk_role_login_and_delete(): void
     {
         $one = User::factory()->create(['is_practice_admin' => false]);

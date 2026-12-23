@@ -238,7 +238,7 @@ new class extends Component
             if (LmsRole::tryFrom($this->lms) && $r['lmsRole'] !== LmsRole::from($this->lms)) {
                 return false;
             }
-            if ($q !== '' && ! str_contains(mb_strtolower($u->name.' '.$u->email.' '.(data_get($a, 'account')?->displayName() ?? '')), $q)) {
+            if ($q !== '' && ! str_contains(mb_strtolower($u->name.' '.$u->email.' '.(data_get($a, 'account')?->displayName() ?? '').' '.(data_get($a, 'account')?->pid ?? '').' '.(data_get($a, 'account')?->displayPid() ?? '')), $q)) {
                 return false;
             }
             if ($keys) {
@@ -522,7 +522,7 @@ new class extends Component
     <div class="fbar">
         <div class="search">
             <x-au.icon name="search" />
-            <input class="inp" data-tour="search" type="search" placeholder="Search name, email or account" wire:model.live.debounce.300ms="search" aria-label="Search users" autocomplete="off">
+            <input class="inp" data-tour="search" type="search" placeholder="Search name, email, account or practice code" wire:model.live.debounce.300ms="search" aria-label="Search users" autocomplete="off">
         </div>
         <select class="sel" aria-label="Account" wire:model.live="accountId">
             <option value="all">All accounts</option>
