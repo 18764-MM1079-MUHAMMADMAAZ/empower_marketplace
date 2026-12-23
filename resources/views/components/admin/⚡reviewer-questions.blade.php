@@ -70,13 +70,13 @@ new class extends Component
 
 {{-- Polls so a client's reply shows up here without a page refresh, like the client side. --}}
 <div wire:poll.5s class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] p-5">
-    @php $waiting = $this->questions->contains(fn ($q) => ! $q->isAnswered()); @endphp
+    @php $waiting = $this->questions->contains(fn ($q) => $q->isOpen()); @endphp
 
     <div class="flex items-center justify-between gap-3 mb-3">
         <h3 class="text-sm font-semibold text-navy">Questions for the Client</h3>
         @if($this->questions->isNotEmpty())
             <span class="inline-flex rounded-full px-2.5 py-0.5 text-[0.68rem] font-extrabold uppercase tracking-wider {{ $waiting ? 'bg-[#fff3cd] text-[#9a6700]' : 'bg-[#dff7f0] text-[#0f7a4f]' }}">
-                {{ $waiting ? 'Waiting on client' : 'All answered' }}
+                {{ $waiting ? 'Waiting on client' : ($this->questions->contains(fn ($q) => $q->closed_at) ? 'No open questions' : 'All answered') }}
             </span>
         @endif
     </div>
@@ -84,7 +84,7 @@ new class extends Component
     @if($this->questions->isNotEmpty())
         <div class="space-y-3 mb-4 max-h-96 overflow-y-auto pr-1">
             @foreach($this->questions as $question)
-                <div wire:key="rq-{{ $question->id }}" class="rounded-xl border px-4 py-3 text-sm {{ $question->isAnswered() ? 'border-empower-border bg-page' : 'border-amber-200 bg-amber-50' }}">
+                <div wire:key="rq-{{ $question->id }}" class="rounded-xl border px-4 py-3 text-sm {{ $question->isOpen() ? 'border-amber-200 bg-amber-50' : 'border-empower-border bg-page' }}">
                     <p class="text-xs font-bold uppercase tracking-wide text-empower-muted mb-1">
                         Question &middot; {{ $question->created_at->format('M j, g:i A') }}@if($question->askedBy) &middot; {{ $question->askedBy->name }}@endif
                     </p>
@@ -93,6 +93,8 @@ new class extends Component
                     @if($question->isAnswered())
                         <p class="mt-2 text-xs font-bold uppercase tracking-wide text-[#0f7a4f]">Client's reply &middot; {{ $question->replied_at?->format('M j, g:i A') }}</p>
                         <p class="text-empower-text">{{ $question->reply }}</p>
+                    @elseif($question->closed_at)
+                        <p class="mt-2 text-xs font-bold uppercase tracking-wide text-empower-muted">Closed &middot; submission approved without a reply</p>
                     @else
                         <p class="mt-2 text-xs font-bold uppercase tracking-wide text-amber-700">Awaiting reply</p>
                     @endif

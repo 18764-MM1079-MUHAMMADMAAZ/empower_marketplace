@@ -11,7 +11,9 @@ $practice = $isClient ? $user->practice : null;
 $twoFactorOff = $user->partnerName() === null && ! $user->hasEnabledTwoFactorAuthentication();
 $openQuestions = $hasOrders
     ? $account->orders()->map->intakeSubmission->filter()->unique('id')
-        ->flatMap->reviewerQuestions->reject->isAnswered()->count()
+        // An approved submission is not waiting on the client, whatever is left open on it.
+        ->reject(fn ($s) => $s->status === \App\Enums\IntakeSubmissionStatus::Approved)
+        ->flatMap->reviewerQuestions->filter->isOpen()->count()
     : 0;
 
 $sections = array_filter([

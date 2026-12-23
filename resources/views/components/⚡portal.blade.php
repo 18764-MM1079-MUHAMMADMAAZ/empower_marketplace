@@ -3595,7 +3595,7 @@ new class extends Component
             ->flatMap(fn (IntakeSubmission $submission) => $submission->reviewerQuestions)
             ->firstWhere('id', $questionId);
 
-        abort_unless($question && ! $question->isAnswered(), 404);
+        abort_unless($question && $question->isOpen(), 404);
 
         $question->update(['reply' => $reply, 'replied_at' => now()]);
 
@@ -5358,7 +5358,7 @@ $progressPct = match (true) {
             $isOverdue = $submission?->isOverdue() ?? false;
             $reviewerQuestions = $submission?->reviewerQuestions ?? collect();
             $hasQuestion = $reviewerQuestions->isNotEmpty();
-            $pendingQuestion = $reviewerQuestions->contains(fn ($q) => ! $q->isAnswered());
+            $pendingQuestion = $reviewerQuestions->contains(fn ($q) => $q->isOpen());
             $questionAnswered = $hasQuestion && ! $pendingQuestion;
 
             $stageRows = [];

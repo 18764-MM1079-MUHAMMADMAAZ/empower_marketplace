@@ -30,7 +30,7 @@ $order = $account->primaryOrder();
 $submission = $order?->intakeSubmission;
 $state = $order ? $account->billingState($order) : null;
 $partner = $account->user->practice?->source_system === 'cch' ? 'CareCloud' : 'talkEHR';
-$openQuestions = $submission?->reviewerQuestions->reject->isAnswered()->count() ?? 0;
+$openQuestions = $submission?->status === IntakeSubmissionStatus::Approved ? 0 : ($submission?->reviewerQuestions->filter->isOpen()->count() ?? 0);
 $planName = $order?->package ? str($order->package->name)->replaceLast(' Compliance', '')->value() : null;
 $annual = ($order?->billing_cycle ?? BillingCycle::Annual) === BillingCycle::Annual;
 

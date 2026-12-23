@@ -416,6 +416,17 @@ class MyAccountTest extends TestCase
             ->assertSee('Answer questions');
     }
 
+    public function test_the_answer_questions_alert_is_not_shown_once_the_submission_is_approved(): void
+    {
+        [$user, $order] = $this->client();
+        $order->intakeSubmission->update(['status' => IntakeSubmissionStatus::Approved]);
+        ReviewerQuestion::factory()->create(['intake_submission_id' => $order->intakeSubmission->id]);
+
+        $this->actingAs($user)->withoutVite()->get(route('account'))
+            ->assertDontSee('question for you')
+            ->assertDontSee('Answer questions');
+    }
+
     // --- Overview ---
 
     public function test_the_overview_shows_the_four_tiles_and_the_next_policy_review(): void

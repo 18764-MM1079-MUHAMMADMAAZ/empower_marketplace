@@ -34,6 +34,10 @@ class IntakeReview
             $submission->order->update(['status' => OrderStatus::Approved]);
         });
 
+        // A question the client never answered no longer holds anything up: close it, and clear its bell notification.
+        $submission->reviewerQuestions()->whereNull('reply')->whereNull('closed_at')->update(['closed_at' => now()]);
+        $submission->order->user->unreadNotifications()->where('data->title', 'Your reviewer has a question')->update(['read_at' => now()]);
+
         ActivityLog::record('submission.approved', "Submission for order #{$submission->order_id} approved.", user: $by, order: $submission->order, subject: $submission);
 
         // Approving is the only approval action: every document with a file ready is finalised in the

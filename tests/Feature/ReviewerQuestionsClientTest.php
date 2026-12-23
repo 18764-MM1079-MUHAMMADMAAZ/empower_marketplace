@@ -12,7 +12,10 @@ use App\Models\Package;
 use App\Models\Practice;
 use App\Models\ReviewerQuestion;
 use App\Models\User;
+use App\Notifications\ClientNotification;
+use App\Services\IntakeReview;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -102,5 +105,30 @@ class ReviewerQuestionsClientTest extends TestCase
 
         $this->assertNull($others->fresh()->reply);
         $this->assertSame('Original.', $answered->fresh()->reply);
+    }
+
+    public function test_approving_closes_an_unanswered_question_and_clears_the_banner_and_bell(): void
+    {
+        Mail::fake();
+
+        [$user, $submission] = $this->underReviewSubmission();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $question = ReviewerQuestion::factory()->create(['intake_submission_id' => $submission->id, 'question' => 'Is this current?']);
+        $user->notify(new ClientNotification('Your reviewer has a question', 'Is this current?', route('portal')));
+
+        $this->actingAs($user)->withoutVite()->get(route('account'))->assertSee('The compliance team has 1 question for you.');
+
+        app(IntakeReview::class)->approve($submission->refresh(), $admin);
+
+        $question->refresh();
+        $this->assertNull($question->reply);
+        $this->assertNotNull($question->closed_at);
+        $this->assertFalse($question->isOpen());
+        $this->assertSame(0, $user->unreadNotifications()->where('data->title', 'Your reviewer has a question')->count());
+
+        $this->actingAs($user)->withoutVite()->get(route('account'))->assertDontSee('has 1 question for you')->assertDontSee('Answer questions');
+
+        // A direct reply to the closed question is refused.
+        Livewire::actingAs($user)->test('portal')->set('reviewerReplyText.'.$question->id, 'Yes')->call('replyToReviewerQuestion', $question->id)->assertNotFound();
     }
 }
