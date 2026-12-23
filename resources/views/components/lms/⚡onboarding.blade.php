@@ -205,9 +205,9 @@ $stateCourse = $practice?->state && isset($stateNames[$practice->state]) && arra
     </h1>
     <p class="mt-2 text-[15px] text-empower-muted">
         @if($isJoining)
-        We matched you to your practice{{ $partner ? " using your {$partner} practice ID" : '' }}. Pick your role and your courses are ready.
+        We matched you to your practice{{ $partner ? " using your {$partner} practice ID" : '' }}. {{ $this->fixedRole() || $this->mustBeAdmin() ? 'Your role is set below and your courses are ready.' : 'Pick your role and your courses are ready.' }}
         @else
-        Welcome, {{ $firstName }}. Your practice isn't on the LMS yet. Check the details, pick your role and you're in. Colleagues from {{ $practice->name }} will join this same account.
+        Welcome, {{ $firstName }}. Your practice isn't on the LMS yet. Check the details, {{ $this->fixedRole() || $this->mustBeAdmin() ? 'confirm your role' : 'pick your role' }} and you're in. Colleagues from {{ $practice->name }} will join this same account.
         @endif
     </p>
 
