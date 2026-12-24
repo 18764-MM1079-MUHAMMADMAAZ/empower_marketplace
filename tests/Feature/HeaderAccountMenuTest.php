@@ -28,6 +28,7 @@ class HeaderAccountMenuTest extends TestCase
     private function fakeSuccessfulCharge(): void
     {
         Http::fake([
+            '*/api/auth/token' => Http::response(['status' => true, 'data' => ['accessToken' => 'fake-jwt-token']]),
             config('services.clover_mtbc.base_url') => Http::response([
                 'status' => true,
                 'message' => 'Payment Successful',

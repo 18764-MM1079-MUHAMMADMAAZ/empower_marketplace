@@ -1356,6 +1356,7 @@ class PortalTest extends TestCase
     public function test_a_declined_charge_shows_an_error_and_creates_no_order(): void
     {
         Http::fake([
+            '*/api/auth/token' => Http::response(['status' => true, 'data' => ['accessToken' => 'fake-jwt-token']]),
             config('services.clover_mtbc.base_url') => Http::response([
                 'status' => false,
                 'message' => 'Your card was declined.',
@@ -1390,6 +1391,7 @@ class PortalTest extends TestCase
     public function test_a_declined_charge_shows_both_a_field_reason_and_a_reassurance_banner(): void
     {
         Http::fake([
+            '*/api/auth/token' => Http::response(['status' => true, 'data' => ['accessToken' => 'fake-jwt-token']]),
             config('services.clover_mtbc.base_url') => Http::response([
                 'status' => false,
                 'message' => 'Insufficient funds.',
@@ -1417,6 +1419,7 @@ class PortalTest extends TestCase
     public function test_a_declined_charge_for_a_guest_creates_no_account(): void
     {
         Http::fake([
+            '*/api/auth/token' => Http::response(['status' => true, 'data' => ['accessToken' => 'fake-jwt-token']]),
             config('services.clover_mtbc.base_url') => Http::response(['status' => false, 'message' => 'Card declined.', 'data' => null], 400),
         ]);
 

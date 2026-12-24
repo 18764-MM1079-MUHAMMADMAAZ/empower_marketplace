@@ -41,6 +41,10 @@
         <!-- The older card form's charge gateway: a fixed test address, so payment tests don't
              depend on what a developer's .env has (it's faked in every test). -->
         <env name="CLOVER_MTBC_BASE_URL" value="https://clover-mtbc.test/api/Create_Charge"/>
+        <env name="EMPOWER_PAYMENT_API_BASE_URL" value="https://empower-payment.test"/>
+        <env name="EMPOWER_PAYMENT_API_USERNAME" value="test-user"/>
+        <env name="EMPOWER_PAYMENT_API_PASSWORD" value="test-password"/>
+        <env name="EMPOWER_PAYMENT_API_AES_KEY" value="0123456789abcdef"/>
         <env name="EMPOWER_PAYMENT_API_CHARGE_USERNAME" value="test-merchant"/>
         <env name="EMPOWER_PAYMENT_API_CHARGE_PASSWORD" value="test-merchant-password"/>
         <env name="CLOVER_PAY_API_BASE_URL" value=""/>
