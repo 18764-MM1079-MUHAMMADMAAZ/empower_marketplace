@@ -181,6 +181,11 @@ class User extends Authenticatable
             return false;
         }
 
+        // The picked practice can be another than their own, with its own account status.
+        if (LmsPractice::accountBlockedFor($identity['source'], $identity['external_practice_id'])) {
+            return false;
+        }
+
         // Phase 5: practices already on the LMS and billed outside Marketplace.
         $licensedElsewhere = LmsPractice::where('source', $identity['source'])
             ->where('external_practice_id', $identity['external_practice_id'])

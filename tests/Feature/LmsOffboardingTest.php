@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AccountStatus;
 use App\Enums\LmsRole;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
@@ -13,6 +14,7 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Models\Practice;
 use App\Models\User;
+use App\Services\AccountStatusService;
 use App\Services\LmsApprovals;
 use App\Services\LmsOffboarding;
 use App\Services\LmsOnboarding;
@@ -22,6 +24,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /** Phase 4 of the LMS practice onboarding: offboarding and reactivation (v6 PF-02, BR-09 to BR-12). */
@@ -57,7 +60,7 @@ class LmsOffboardingTest extends TestCase
                 'core_user_create_users' => [['id' => $this->createMoodleUser($request['users'][0])]],
                 'core_user_update_users' => $this->updateMoodleUser($request['users'][0]),
                 'block_iomad_company_admin_get_companies' => ['companies' => []],
-                'block_iomad_company_admin_create_companies' => [['id' => 300]],
+                'block_iomad_company_admin_create_companies' => [['id' => 300 + LmsPractice::whereNotNull('moodle_company_id')->count()]],
                 'block_iomad_company_admin_assign_users' => ['users' => [['result' => true, 'message' => '']]],
                 'block_iomad_company_admin_edit_companies' => $this->editCompany($request['companies'][0]),
                 'block_iomad_company_admin_assign_courses' => 'true',
@@ -126,6 +129,85 @@ class LmsOffboardingTest extends TestCase
         $onboarding = app(LmsOnboarding::class);
 
         return $onboarding->join($user, $onboarding->practiceFor($user), $role);
+    }
+
+    #[TestWith([AccountStatus::Suspended, 'Payment failed'])]
+    #[TestWith([AccountStatus::Inactive, 'Practice closed'])]
+    public function test_suspending_the_account_ends_lms_access_for_everyone_who_joined_and_reactivating_restores_it(AccountStatus $status, string $reason): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $buyer = $this->staff('Ann Buyer', ['is_practice_admin' => true]);
+        $colleague = $this->staff('Bob Colleague');
+        $elsewhere = $this->staff('Cy Elsewhere', [], '2022');
+        $this->join($buyer, LmsRole::Admin);
+        $this->join($colleague);
+        $this->join($elsewhere);
+        $practice = LmsPractice::where('external_practice_id', '1011163')->firstOrFail();
+
+        app(AccountStatusService::class)->change($buyer->account, $status, $reason, null, $admin);
+
+        foreach ([$buyer, $colleague] as $user) {
+            $this->assertTrue($this->isSuspendedInMoodle($user));
+            $this->assertNotNull($user->lmsMemberships()->first()->suspended_at);
+        }
+        $this->assertTrue($practice->fresh()->isSuspended());
+        $this->assertSame(1, (int) $this->companies[$practice->moodle_company_id]);
+        // The whole practice went, so nobody is told that it lost its admin.
+        $this->assertDatabaseMissing('activity_logs', ['event_type' => 'lms.admin_lost']);
+        $this->assertDatabaseMissing('activity_logs', ['event_type' => 'lms.reactivated']);
+        $this->assertFalse($this->isSuspendedInMoodle($elsewhere));
+
+        app(AccountStatusService::class)->change($buyer->account->fresh(), AccountStatus::Active, 'Issue resolved', null, $admin);
+
+        foreach ([$buyer, $colleague] as $user) {
+            $this->assertFalse($this->isSuspendedInMoodle($user));
+            $this->assertNull($user->lmsMemberships()->first()->suspended_at);
+        }
+        $this->assertFalse($practice->fresh()->isSuspended());
+        $this->assertTrue($practice->fresh()->hasAdmin());
+    }
+
+    public function test_the_nightly_check_ends_access_for_an_account_suspended_earlier(): void
+    {
+        $user = $this->staff('Ann Buyer');
+        $this->join($user);
+        // Already suspended before this was enforced, on a practice licensed outside Marketplace.
+        LmsPractice::query()->update(['licensed_outside_marketplace' => true]);
+        $user->account->update(['status' => AccountStatus::Suspended]);
+
+        app(LmsOffboarding::class)->nightlyCheck();
+
+        $this->assertTrue($this->isSuspendedInMoodle($user));
+    }
+
+    public function test_a_marketplace_practice_loses_lms_access_when_its_account_is_suspended(): void
+    {
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        Order::factory()->create([
+            'user_id' => $user->id, 'package_id' => $this->professional()->id,
+            'status' => OrderStatus::Paid, 'payment_status' => PaymentStatus::Paid, 'paid_at' => now(),
+        ]);
+        $this->join($user);
+        $this->assertFalse($this->isSuspendedInMoodle($user));
+
+        app(AccountStatusService::class)->change($user->fresh()->account, AccountStatus::Suspended, 'Payment failed', null, User::factory()->create(['role' => UserRole::Admin]));
+
+        $this->assertTrue($this->isSuspendedInMoodle($user));
+    }
+
+    public function test_a_practice_picked_at_sign_in_gives_no_lms_access_while_its_account_is_suspended(): void
+    {
+        $buyer = $this->staff('Ann Buyer');
+        $visitor = $this->staff('Cy Elsewhere', [], '2022');
+        Order::where('external_practice_id', '2022')->delete();
+        session(['sso_active_practice' => ['id' => '1011163', 'name' => 'Practice 1011163']]);
+        request()->setLaravelSession(session()->driver());
+        $this->assertTrue($visitor->fresh()->hasLmsAccess());
+
+        $buyer->account->update(['status' => AccountStatus::Suspended]);
+
+        $this->assertFalse($visitor->fresh()->hasLmsAccess());
     }
 
     /** A practice with its buyer (Wayne, practice admin) and a colleague (Jordan), both set up. */

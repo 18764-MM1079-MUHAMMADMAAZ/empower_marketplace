@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AccountStatus;
 use App\Enums\LmsRole;
 use App\Enums\OrderStatus;
 use App\Enums\PackageTier;
@@ -171,6 +172,25 @@ class LmsPractice extends Model
         if ($this->isDirty()) {
             $this->save();
         }
+    }
+
+    /**
+     * An admin suspended the practice's Marketplace account or set it to inactive: nobody in it may
+     * use the LMS, whatever has been paid for.
+     */
+    public function accountIsBlocked(): bool
+    {
+        return self::accountBlockedFor($this->source, (string) $this->external_practice_id);
+    }
+
+    public static function accountBlockedFor(string $source, string $externalPracticeId): bool
+    {
+        // A Marketplace practice is known by its own id and may share an account with colleagues.
+        $account = $source === self::SOURCE_MARKETPLACE
+            ? Practice::find($externalPracticeId)?->account
+            : Account::where('source', $source)->where('external_practice_id', $externalPracticeId)->first();
+
+        return $account !== null && $account->status !== AccountStatus::Active;
     }
 
     /**

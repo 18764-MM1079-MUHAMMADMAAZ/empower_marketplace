@@ -38,10 +38,11 @@ class LmsOffboarding
         $this->syncUser($user);
     }
 
-    /** BR-10: the practice follows its subscription; then each member follows the practice. */
+    /** BR-10: the practice follows its subscription and its account's status; then each member follows the practice. */
     public function syncPractice(LmsPractice $practice): void
     {
-        $live = $practice->hasLivePurchase();
+        $blocked = $practice->accountIsBlocked();
+        $live = ! $blocked && $practice->hasLivePurchase();
 
         if ($live === $practice->isSuspended()) {
             if ($practice->moodle_company_id !== null && filled(config('services.moodle.token'))) {
@@ -53,8 +54,8 @@ class LmsOffboarding
             ActivityLog::record(
                 $live ? 'lms.practice_reactivated' : 'lms.practice_suspended',
                 $live
-                    ? "{$practice->name} ({$practice->company_code}) is back on the Empower LMS: the subscription was renewed."
-                    : "{$practice->name} ({$practice->company_code}): the LMS subscription ended, so the practice and its users are suspended. Training records are kept.",
+                    ? "{$practice->name} ({$practice->company_code}) is back on the Empower LMS."
+                    : "{$practice->name} ({$practice->company_code}): ".($blocked ? 'the account is suspended or inactive' : 'the LMS subscription ended').', so the practice and its users are suspended. Training records are kept.',
                 metadata: ['lms_practice_id' => $practice->id],
             );
         }
@@ -64,8 +65,8 @@ class LmsOffboarding
     }
 
     /**
-     * BR-09: each of the user's memberships is on while they're an active client and the practice
-     * has its subscription. Their Moodle account (one per person) is suspended once none is.
+     * BR-09: each of the user's memberships is on while they're an active client, their account is
+     * not suspended or inactive, and the practice has its subscription. Their Moodle account (one per person) is suspended once none is.
      */
     public function syncUser(User $user): void
     {
@@ -84,8 +85,10 @@ class LmsOffboarding
             return;
         }
 
+        $allowed = $user->is_active && $user->lms_blocked_at === null && ! $user->isAdmin() && $user->accountBlockMessage() === null;
+
         foreach ($memberships as $membership) {
-            $active = $user->is_active && $user->lms_blocked_at === null && ! $user->isAdmin() && ! $membership->lmsPractice->isSuspended();
+            $active = $allowed && ! $membership->lmsPractice->isSuspended();
 
             if ($active === ($membership->suspended_at === null)) {
                 continue;
