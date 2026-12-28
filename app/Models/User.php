@@ -54,6 +54,7 @@ class User extends Authenticatable
             'lms_suspended_at' => 'datetime',
             'lms_blocked_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'splash_seen_at' => 'datetime',
             'must_change_password' => 'boolean',
         ];
     }

@@ -6,6 +6,7 @@ use App\Http\Middleware\RequirePasswordChange;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\VerifySsoApiKey;
 use App\Services\ErrorAlerts;
+use App\Support\SplashScreen;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -22,6 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo(fn (Request $request): string => $request->is('account', 'account/*') ? route('login') : route('home'));
+
+        // Only says the welcome video was seen; the page's script reads it.
+        $middleware->encryptCookies(except: [SplashScreen::COOKIE]);
 
         $middleware->alias([
             'admin' => AdminMiddleware::class,

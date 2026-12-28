@@ -50,6 +50,7 @@
     <x-site-footer />
 
     <x-toast />
+    <x-splash-screen />
 
     @livewireScripts
 </body>

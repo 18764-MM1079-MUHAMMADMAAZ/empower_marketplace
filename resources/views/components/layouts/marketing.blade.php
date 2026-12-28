@@ -102,6 +102,7 @@ $sectionPrefix = $onHomePage ? '' : route('home');
     <livewire:contact-dialog />
 
     <x-toast />
+    <x-splash-screen />
 
     @livewireScripts
 </body>

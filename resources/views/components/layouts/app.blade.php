@@ -130,6 +130,7 @@ $containerClass = match (true) {
     </div>
 
     <x-toast />
+    <x-splash-screen />
     <x-notice-popup />
 
     @livewireScripts

@@ -26,6 +26,7 @@ use App\Models\PaymentLog;
 use App\Models\PlanChangeRequest;
 use App\Models\Questionnaire;
 use App\Models\User;
+use App\Support\SplashScreen;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -56,6 +57,15 @@ Route::get('/contact', function (Request $request) {
 
     return redirect()->route('home', ['contact' => $topic]);
 })->name('contact');
+
+// The welcome video opened (x-splash-screen): it is not shown to this person again.
+Route::post('/splash-seen', function (Request $request) {
+    if ($user = $request->user()) {
+        SplashScreen::markSeen($user);
+    }
+
+    return response()->noContent()->withCookie(cookie(SplashScreen::COOKIE, '1', SplashScreen::COOKIE_MINUTES, httpOnly: false));
+})->middleware('throttle:30,1')->name('splash.seen');
 
 // Auth
 // The package chosen at checkout survives a detour through log in / sign up / forgot password: after
