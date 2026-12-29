@@ -280,6 +280,8 @@ new class extends Component
         } elseif ($property === 'itVendorName') {
             $this->itVendorName = trim($this->itVendorName);
             $this->validateOnly($property, [$property => ['nullable', 'string', 'max:150', self::TITLE_RULE]], $this->contactMessages());
+        } elseif ($property === 'currentResponse' && trim($this->currentResponse) !== '' && ($problem = $this->responseProblem($this->currentResponse))) {
+            $this->addError($property, $problem);
         }
     }
 
@@ -1411,7 +1413,7 @@ new class extends Component
         return $chapters;
     }
 
-    /** @return array{doneItems: int, totalItems: int, minutesLeft: int} */
+    /** @return array{doneItems: int, totalItems: int, percent: int, minutesLeft: int} */
     #[Computed]
     public function chapterProgress(): array
     {
@@ -1420,21 +1422,23 @@ new class extends Component
         $doneItems = array_sum(array_column($chapters, 'done'));
 
         // The bar only moves forward: going back to a finished screen, or choosing a topic that adds
-        // questions, must not make it drop. The highest point reached is kept and held to.
+        // questions, must not make it drop. The highest point reached is kept and held to, as a share:
+        // rounding it to whole items would make it jump up and down as the number of items changes.
+        $share = 1.0;
+
         if ($totalItems > 0) {
             $floorKey = 'intake_progress_floor.'.$this->currentSubmission->id;
-            $floor = (float) session($floorKey, 0.0);
-
-            if ($doneItems / $totalItems < $floor) {
-                $doneItems = min($totalItems, (int) ceil($floor * $totalItems - 1e-9));
-            } else {
-                session([$floorKey => $doneItems / $totalItems]);
-            }
+            $share = max($doneItems / $totalItems, (float) session($floorKey, 0.0));
+            session([$floorKey => $share]);
         }
+
+        // Rounded down, and 100% only once everything really is done.
+        $percent = $doneItems < $totalItems ? min(99, (int) floor($share * 100 + 1e-9)) : 100;
 
         return [
             'doneItems' => $doneItems,
             'totalItems' => $totalItems,
+            'percent' => $percent,
             'minutesLeft' => max(1, (int) round(($totalItems - $doneItems) * 0.6)),
         ];
     }
@@ -2710,6 +2714,7 @@ new class extends Component
     {
         $this->currentQuestionId = $questionId;
         $this->justSaved = false;
+        $this->resetErrorBag('currentResponse');
 
         if ($questionId === null) {
             $this->currentResponse = '';
@@ -2739,6 +2744,19 @@ new class extends Component
         $this->saveCurrentAnswer('');
     }
 
+    /** What is wrong with a process description, or null when it can be saved. */
+    private function responseProblem(string $response): ?string
+    {
+        $length = mb_strlen(trim($response));
+
+        return match (true) {
+            $this->currentHasDocumentedProcess === true && $length === 0 => 'Please describe your practice\'s process, or choose "We don\'t have a process" instead.',
+            $this->currentHasDocumentedProcess === true && $length < 10 => 'Please describe the process in a full sentence or two (at least 10 characters). It is used word for word in your policies.',
+            mb_strlen($response) > 10000 => 'Please keep your answer under 10,000 characters.',
+            default => null,
+        };
+    }
+
     public function saveCurrentAnswer(?string $response = null): void
     {
         $response = $response ?? $this->currentResponse;
@@ -2749,20 +2767,8 @@ new class extends Component
             return;
         }
 
-        if ($this->currentHasDocumentedProcess === true && trim((string) $response) === '') {
-            $this->addError('currentResponse', 'Please describe your practice\'s process, or choose "We don\'t have a process" instead.');
-
-            return;
-        }
-
-        if ($this->currentHasDocumentedProcess === true && mb_strlen(trim((string) $response)) < 10) {
-            $this->addError('currentResponse', 'Please describe the process in a full sentence or two (at least 10 characters). It is used word for word in your policies.');
-
-            return;
-        }
-
-        if (mb_strlen((string) $response) > 10000) {
-            $this->addError('currentResponse', 'Please keep your answer under 10,000 characters.');
+        if ($problem = $this->responseProblem((string) $response)) {
+            $this->addError('currentResponse', $problem);
 
             return;
         }
@@ -3084,6 +3090,7 @@ new class extends Component
     'unlocked' => (bool) $this->currentSubmission->wizard_unlocked,
     'doneItems' => $this->chapterProgress['doneItems'],
     'totalItems' => $this->chapterProgress['totalItems'],
+    'percentComplete' => $this->chapterProgress['percent'],
     'minutesLeft' => $this->chapterProgress['minutesLeft'],
     'skippedCount' => count($this->skippedQuestionIds) + count($this->skippedSectionIds),
     'lastSavedAt' => $this->currentSubmission->updated_at,
@@ -3091,9 +3098,9 @@ new class extends Component
     @endphp
 
     {{-- Tells the portal's step progress bar how far through the intake the client is. The key
-    changes with the counts, so Livewire swaps this element in and x-init runs again. --}}
-    <div hidden data-intake-progress wire:key="intake-progress-{{ $chapterHeaderData['doneItems'] }}-{{ $chapterHeaderData['totalItems'] }}"
-        x-data x-init="window.__intakeProgress = { done: {{ (int) $chapterHeaderData['doneItems'] }}, total: {{ (int) $chapterHeaderData['totalItems'] }} };
+    changes with the percentage, so Livewire swaps this element in and x-init runs again. --}}
+    <div hidden data-intake-progress wire:key="intake-progress-{{ $chapterHeaderData['percentComplete'] }}"
+        x-data x-init="window.__intakeProgress = { done: {{ $chapterHeaderData['percentComplete'] }}, total: 100 };
             window.dispatchEvent(new CustomEvent('intake-progress', { detail: window.__intakeProgress }))"></div>
 
     {{-- ── Intro: a tier-aware checklist + an animated load on a first-ever visit, or a static
@@ -4972,7 +4979,7 @@ new class extends Component
                         wire:key="response-field-{{ $currentQuestionId }}">
                         <label for="qText" class="block text-sm font-semibold text-[#173045] mb-1.5">Practice response
                             <span class="text-red-500">*</span></label>
-                        <textarea wire:model="currentResponse" maxlength="10000" x-on:input="text = $event.target.value" id="qText"
+                        <textarea wire:model.live.blur="currentResponse" maxlength="10000" x-on:input="text = $event.target.value" id="qText"
                             rows="8" placeholder="Describe your practice's process&hellip;"
                             class="w-full rounded-xl border {{ $errors->has('currentResponse') ? 'border-red-400' : 'border-[#dbe4ee]' }} bg-[#f8fbfd] px-4 py-2.5 text-sm text-[#173045] leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition"></textarea>
                         @error('currentResponse') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror

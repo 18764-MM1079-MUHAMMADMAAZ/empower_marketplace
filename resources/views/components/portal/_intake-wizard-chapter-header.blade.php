@@ -5,7 +5,7 @@
     or not.
 
     Expects: $chapters (array<{key,label,total,done}>), $currentKey (string),
-    $reachedScreens (array<string>), $doneItems, $totalItems, $minutesLeft (int), $skippedCount (int),
+    $reachedScreens (array<string>), $doneItems, $totalItems, $percentComplete, $minutesLeft (int), $skippedCount (int),
     $lastSavedAt (?Carbon) — mirrors the prototype's qz-saved indicator. Every mutating wizard
     action already updates the submission row, so its own updated_at is the save timestamp; no new
     state to track.
@@ -14,9 +14,6 @@
     $currentIndex = collect($chapters)->search(fn ($c) => $c['key'] === $currentKey);
     $currentIndex = $currentIndex === false ? 0 : $currentIndex;
     $currentLabel = $chapters[$currentIndex]['label'] ?? '';
-    // Shown as a percentage rather than "x of y done" (Cassey: simplify the progress display).
-    // Rounded down so it only reads 100% once everything really is done.
-    $percentComplete = $totalItems > 0 ? (int) floor($doneItems / $totalItems * 100) : 100;
 @endphp
 <div class="relative border-b border-[#eef2f6] px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap"
     x-data="{
@@ -75,6 +72,7 @@
             Couldn&rsquo;t save &ndash; your latest changes are not saved.
             <button type="button" x-on:click="saveState = 'saving'; $wire.$commit()" class="underline font-bold">Retry</button>
         </span>
+        {{-- A percentage rather than "x of y done" (Cassey: simplify the progress display). --}}
         <span class="text-[12.5px] text-[#5d6e7f]" data-intake-percent>
             {{ $percentComplete }}% complete
             @if($doneItems < $totalItems)

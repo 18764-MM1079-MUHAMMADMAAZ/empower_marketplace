@@ -370,10 +370,10 @@ class PracticeIntakeWizardTest extends TestCase
             ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
             ->call('continueFromIntro');
 
-        ['doneItems' => $done, 'totalItems' => $total] = $component->instance()->chapterProgress;
+        ['percent' => $percent, 'totalItems' => $total] = $component->instance()->chapterProgress;
         $html = $component->html();
 
-        $this->assertStringContainsString(((int) floor($done / $total * 100)).'% complete', $html);
+        $this->assertStringContainsString($percent.'% complete', $html);
         $this->assertStringContainsString('min left', $html);
         $this->assertMatchesRegularExpression('/Section \d+ of \d+/', $html);
         $this->assertStringNotContainsString(" of {$total} done", $html);
@@ -2638,6 +2638,70 @@ class PracticeIntakeWizardTest extends TestCase
 
         $component->set('currentResponse', 'We rotate passwords every 90 days.')
             ->call('saveCurrentAnswer')
+            ->assertHasNoErrors();
+    }
+
+    /** QA: Billing & audits went from 75% to 72% when a 4th topic was ticked. */
+    public function test_ticking_topics_never_moves_the_progress_back(): void
+    {
+        $this->seedWorkflowQuestions();
+        $section = IntakeSection::firstOrFail();
+
+        foreach (range(3, 10) as $n) {
+            IntakeQuestion::create(['intake_section_id' => $section->id, 'sort_order' => $n, 'title' => "Topic {$n}"]);
+        }
+
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+
+        $component = Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->call('continueFromIntro')
+            ->call('chooseGateMode', $section->id, 'some');
+
+        $key = 'intake_progress_floor.'.$component->instance()->currentSubmission->id;
+        $topics = $section->questions()->pluck('id');
+
+        // Whatever point the client had reached, and both ticking and unticking.
+        foreach ([15 / 21, 17 / 23, 0.5, 0.62, 0.87] as $reached) {
+            session([$key => $reached]);
+            $seen = [];
+
+            foreach ([...$topics, ...$topics] as $topic) {
+                $component->call('toggleGateTopic', $section->id, $topic);
+                preg_match('/(\d+)% complete/', $component->html(), $m);
+                $seen[] = (int) $m[1];
+            }
+
+            $this->assertSame((int) floor($reached * 100), $seen[0]);
+            $this->assertSame(collect($seen)->sort()->values()->all(), $seen, 'Progress went back: '.implode(', ', $seen));
+        }
+    }
+
+    public function test_a_process_description_that_is_too_short_is_flagged_on_leaving_the_field(): void
+    {
+        $this->seedWorkflowQuestions();
+        $user = User::factory()->create();
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = $this->makeProfessionalOrder($user);
+
+        $component = $this->advanceToQuestions($user, $order)
+            ->call('chooseDocumentedProcess')
+            ->assertSeeHtml('wire:model.live.blur="currentResponse"')
+            ->set('currentResponse', 'a')
+            ->assertHasErrors(['currentResponse'])
+            ->assertSee('at least 10 characters')
+            ->set('currentResponse', 'The office manager reviews every contract yearly.')
+            ->assertHasNoErrors()
+            // A missing answer is reported on Continue, like every other field.
+            ->set('currentResponse', '')
+            ->assertHasNoErrors();
+
+        // The message belongs to this question only.
+        $component->set('currentResponse', 'a')
+            ->assertHasErrors(['currentResponse'])
+            ->call('skipCurrentQuestion')
             ->assertHasNoErrors();
     }
 }
