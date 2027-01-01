@@ -17,6 +17,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class IntakeUpload extends Model
 {
+    /** The largest document a client can upload. The server must allow it too: PLESK_DEPLOYMENT.md, section 2. */
+    public const MAX_FILE_MB = 40;
+
+    public const TOO_LARGE_MESSAGE = 'That file is too large. Files can be up to '.self::MAX_FILE_MB.' MB.';
+
     /** @use HasFactory<IntakeUploadFactory> */
     use HasFactory;
 

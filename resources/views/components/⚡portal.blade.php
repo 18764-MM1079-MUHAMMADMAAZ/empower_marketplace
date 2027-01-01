@@ -534,7 +534,7 @@ new class extends Component
         $this->resetErrorBag('step3DocumentFile');
 
         $this->validate([
-            'step3DocumentFile' => 'required|file|mimes:pdf,jpg,jpeg,png,docx|max:20480',
+            'step3DocumentFile' => 'required|file|mimes:pdf,jpg,jpeg,png,docx|max:'.IntakeUpload::MAX_FILE_MB * 1024,
         ]);
 
         $file = $this->step3DocumentFile;
@@ -1760,7 +1760,7 @@ new class extends Component
         $this->resetErrorBag('additionalDocumentFile');
 
         $this->validate([
-            'additionalDocumentFile' => 'required|file|mimes:pdf,jpg,jpeg,png,docx|max:20480',
+            'additionalDocumentFile' => 'required|file|mimes:pdf,jpg,jpeg,png,docx|max:'.IntakeUpload::MAX_FILE_MB * 1024,
         ]);
 
         $file = $this->additionalDocumentFile;
@@ -2018,13 +2018,13 @@ new class extends Component
      */
     /**
      * Livewire reports a file that is too big for its temporary upload as "The step3DocumentFile
-     * field must not be greater than 20480 kilobytes". Say it the way the rest of the page does.
+     * field must not be greater than 40960 kilobytes". Say it the way the rest of the page does.
      */
     public function _uploadErrored($name, $errorsInJson, $isMultiple)
     {
         $labels = [
-            'step3DocumentFile' => 'That file is too large. Files can be up to 20 MB.',
-            'additionalDocumentFile' => 'That file is too large. Files can be up to 20 MB.',
+            'step3DocumentFile' => IntakeUpload::TOO_LARGE_MESSAGE,
+            'additionalDocumentFile' => IntakeUpload::TOO_LARGE_MESSAGE,
             'logoFile' => 'The logo is too large. Use an image under 2 MB.',
         ];
 
@@ -2065,10 +2065,10 @@ new class extends Component
             'billingZip.regex' => 'Enter a 5-digit ZIP code, like 08873 (or ZIP+4, like 08873-1234).',
             'certifyChecked.accepted' => 'Please tick the box to confirm your certification before submitting.',
             'termsAccepted.accepted' => 'Please agree to the Terms & Conditions before completing payment.',
-            'step3DocumentFile.max' => 'That file is too large. Files can be up to 20 MB.',
+            'step3DocumentFile.max' => IntakeUpload::TOO_LARGE_MESSAGE,
             'step3DocumentFile.mimes' => 'Upload a PDF, Word (.docx), JPG or PNG file.',
             'step3DocumentFile.uploaded' => 'That file could not be uploaded. Please try again.',
-            'additionalDocumentFile.max' => 'That file is too large. Files can be up to 20 MB.',
+            'additionalDocumentFile.max' => IntakeUpload::TOO_LARGE_MESSAGE,
             'additionalDocumentFile.mimes' => 'Upload a PDF, Word (.docx), JPG or PNG file.',
             'additionalDocumentFile.uploaded' => 'That file could not be uploaded. Please try again.',
             'logoFile.max' => 'The logo is too large. Use an image under 2 MB.',
@@ -5051,7 +5051,7 @@ $progressPct = match (true) {
                         </span>
                     </button>
                 </div>
-                <p class="text-xs text-[#8592a1] mt-2">PDF, JPG, PNG or DOCX &middot; up to 20MB</p>
+                <p class="text-xs text-[#8592a1] mt-2">PDF, JPG, PNG or DOCX &middot; up to {{ \App\Models\IntakeUpload::MAX_FILE_MB }} MB</p>
             </div>
             @endif
         </div>

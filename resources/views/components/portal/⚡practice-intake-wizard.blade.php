@@ -68,10 +68,8 @@ new class extends Component
         'encounter_list' => ['encounter'],
     ];
 
-    /** Only PDF and Word (.docx) files, up to 20 MB, can be uploaded on the documents screen. */
+    /** Only PDF and Word (.docx) files, up to IntakeUpload::MAX_FILE_MB, can be uploaded on the documents screen. */
     private const DOCUMENT_FILE_EXTENSIONS = ['pdf', 'docx'];
-
-    private const DOCUMENT_FILE_MAX_KB = 20480;
 
     private const DOCUMENT_FILE_TYPE_MESSAGE = 'Only PDF or Word (.docx) files can be uploaded.';
 
@@ -840,7 +838,7 @@ new class extends Component
                 continue;
             }
 
-            if ($file->getSize() > self::DOCUMENT_FILE_MAX_KB * 1024) {
+            if ($file->getSize() > IntakeUpload::MAX_FILE_MB * 1024 * 1024) {
                 $tooLarge[] = $name;
 
                 continue;
@@ -864,7 +862,7 @@ new class extends Component
 
         $problems = array_filter([
             $wrongType ? self::DOCUMENT_FILE_TYPE_MESSAGE.' Not added: '.implode(', ', $wrongType).'.' : null,
-            $tooLarge ? 'Files must be 20 MB or smaller. Not added: '.implode(', ', $tooLarge).'.' : null,
+            $tooLarge ? IntakeUpload::TOO_LARGE_MESSAGE.' Not added: '.implode(', ', $tooLarge).'.' : null,
         ]);
 
         if ($problems !== []) {
@@ -2933,7 +2931,7 @@ new class extends Component
 
     /**
      * Livewire reports a file over its temporary upload limit as "The documentFiles.0 field must
-     * not be greater than 20480 kilobytes". Say what the client can do about it instead.
+     * not be greater than 40960 kilobytes". Say what the client can do about it instead.
      */
     public function _uploadErrored($name, $errorsInJson, $isMultiple)
     {
@@ -2942,7 +2940,7 @@ new class extends Component
 
             $message = $name === 'logoFile'
                 ? 'The logo is too large. Use a PNG or JPG image under 2 MB.'
-                : 'That file is too large. Files can be up to 20 MB.';
+                : IntakeUpload::TOO_LARGE_MESSAGE;
 
             throw \Illuminate\Validation\ValidationException::withMessages([$name => $message]);
         }
@@ -3321,7 +3319,7 @@ new class extends Component
                             <p class="text-sm text-[#173045]"><strong class="font-semibold">Click to upload
                                     files</strong> or drag
                                 them here</p>
-                            <p class="text-xs text-[#8592a1] mt-1">PDF or DOCX</p>
+                            <p class="text-xs text-[#8592a1] mt-1">PDF or DOCX, up to {{ \App\Models\IntakeUpload::MAX_FILE_MB }} MB per file</p>
                         </div>
                     </template>
                     <template x-if="uploading">

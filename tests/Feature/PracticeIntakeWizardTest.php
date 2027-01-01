@@ -462,6 +462,40 @@ class PracticeIntakeWizardTest extends TestCase
         return IntakeUpload::where('original_filename', $name)->firstOrFail();
     }
 
+    public function test_documents_up_to_40_mb_are_accepted_and_larger_ones_are_turned_away(): void
+    {
+        $docx = fn (string $name, int $kilobytes) => UploadedFile::fake()->create($name, $kilobytes, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        $message = 'That file is too large. Files can be up to 40 MB.';
+
+        $component = $this->documentsScreen('professional')
+            ->assertSee('PDF or DOCX, up to 40 MB per file')
+            ->set('documentFiles', [$this->pdf('Exactly 40.pdf', 40960)])
+            ->assertHasNoErrors()
+            ->call('closeDocumentTypeDialog')
+            ->set('categoryFiles.hipaa_privacy', [$docx('Row 40.docx', 40960)])
+            ->assertHasNoErrors()
+            // "Add another" on a row that already has a file.
+            ->set('categoryFiles.hipaa_privacy', [$this->pdf('Another 40.pdf', 40960)])
+            ->assertHasNoErrors();
+
+        $this->assertSame(3, IntakeUpload::count());
+
+        $component->set('documentFiles', [$this->pdf('Over.pdf', 40961)])->assertSee($message);
+        $component->set('categoryFiles.hipaa_privacy', [$docx('Over.docx', 40961)])->assertSee($message);
+
+        $this->assertSame(3, IntakeUpload::count());
+    }
+
+    public function test_the_practice_logo_limit_stays_at_2_mb(): void
+    {
+        $component = $this->documentsScreen()->set('screen', 'b_logo');
+
+        $component->set('logoFile', UploadedFile::fake()->image('logo.png')->size(2049))
+            ->assertHasErrors(['logoFile'])
+            ->assertSee('under 2 MB');
+        $component->set('logoFile', UploadedFile::fake()->image('logo.png')->size(2048))->assertHasNoErrors();
+    }
+
     public function test_only_pdf_and_docx_files_can_be_added_on_the_documents_screen(): void
     {
         $component = $this->documentsScreen()
