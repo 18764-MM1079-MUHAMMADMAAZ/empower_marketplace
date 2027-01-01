@@ -18,6 +18,6 @@ class SpecialistCallsExport implements FromCollection, WithHeadings
 
     public function headings(): array
     {
-        return ['Client', 'Email', 'Phone', 'Order', 'Topic', 'Notes', 'Status', 'Requested At'];
+        return ['Name', 'Account', 'Email', 'Phone', 'Call Time', 'Second Choice', 'Order', 'Topic', 'Notes', 'Status', 'Requested At'];
     }
 }

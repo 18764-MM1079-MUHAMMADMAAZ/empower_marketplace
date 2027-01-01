@@ -2,6 +2,7 @@
 
 use App\Models\Setting;
 use App\Services\SpecialistCallSettings;
+use App\Support\PhoneNumber;
 use Livewire\Component;
 
 new class extends Component
@@ -10,19 +11,31 @@ new class extends Component
 
     public string $topics = '';
 
+    /** Blank until the number is known: clients then see the placeholder. */
+    public string $directLine = '';
+
     public function mount(): void
     {
         $this->enabled = SpecialistCallSettings::enabled();
         $this->topics = implode("\n", SpecialistCallSettings::topics());
+        $this->directLine = Setting::read('call_direct_line') ?? '';
     }
 
     public function save(): void
     {
         $this->validate([
             'topics' => 'required|string',
+            'directLine' => ['nullable', 'string', function (string $attribute, string $value, \Closure $fail) {
+                if ($problem = PhoneNumber::problem($value)) {
+                    $fail($problem);
+                }
+            }],
         ]);
 
+        $this->directLine = PhoneNumber::format($this->directLine) ?? '';
+
         Setting::write('calls_enabled', $this->enabled ? '1' : '0');
+        Setting::write('call_direct_line', $this->directLine ?: null);
         Setting::write('call_topics', json_encode($this->lines($this->topics)));
 
         $this->dispatch('toast', message: 'Call booking settings saved.', type: 'success');
@@ -79,6 +92,13 @@ new class extends Component
                 <textarea wire:model="topics" rows="6"
                     class="w-full rounded-xl border border-empower-border px-3 py-2 text-sm"></textarea>
                 @error('topics') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            </div>
+            <div>
+                <label for="call-direct-line" class="block text-xs font-bold text-navy mb-1">Direct line</label>
+                <input wire:model="directLine" id="call-direct-line" type="tel" maxlength="24" placeholder="{{ \App\Services\SpecialistCallSettings::DIRECT_LINE_PLACEHOLDER }}"
+                    class="w-full rounded-xl border border-empower-border px-3 py-2 text-sm">
+                @error('directLine') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                <p class="mt-1 text-xs text-empower-muted">Clients see this number on the booking form and can leave a voicemail. While it's blank they see {{ \App\Services\SpecialistCallSettings::DIRECT_LINE_PLACEHOLDER }}.</p>
             </div>
         </div>
 

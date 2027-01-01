@@ -480,7 +480,7 @@ new class extends Component
                     : ['required', 'string', 'max:100'],
                 'ssoPassword' => 'required|string',
             ], [
-                'ssoUsername.required' => $this->ssoProvider === 'carecloud' ? 'Email is required.' : 'Username is required.',
+                'ssoUsername.required' => $this->ssoProvider === 'carecloud' ? 'Email is required.' : 'Username/Email is required.',
                 'ssoUsername.email' => 'Please enter a valid email address.',
                 'ssoUsername.regex' => 'An email address cannot contain spaces.',
                 'ssoPassword.required' => 'Password is required.',
@@ -493,7 +493,7 @@ new class extends Component
                 $carecloud && $failed === ['ssoUsername'] && $this->ssoUsername !== '' => 'Please enter a valid email address.',
                 $failed === ['ssoPassword'] => 'Please enter your password.',
                 $carecloud && in_array('ssoUsername', $failed, true) && $this->ssoUsername !== '' => 'Please enter a valid email address and your password.',
-                default => $carecloud ? 'Please enter your email and password.' : 'Please enter your username and password.',
+                default => $carecloud ? 'Please enter your email and password.' : 'Please enter your username/email and password.',
             };
             $this->dispatch('toast', message: $toast, type: 'error');
 
@@ -996,7 +996,7 @@ new class extends Component
     <form wire:submit="loginViaSso" novalidate>
         <div class="mb-4">
             <label class="block text-sm font-medium text-[#173a59] mb-1.5" for="sso-username">{{ $ssoProvider ===
-                'carecloud' ? 'Email' : 'Username' }}</label>
+                'carecloud' ? 'Email' : 'Username/Email' }}</label>
             <input wire:model="ssoUsername" id="sso-username"
                 type="{{ $ssoProvider === 'carecloud' ? 'email' : 'text' }}"
                 autocomplete="{{ $ssoProvider === 'carecloud' ? 'email' : 'username' }}" autofocus

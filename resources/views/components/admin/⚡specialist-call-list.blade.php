@@ -40,7 +40,9 @@ new class extends Component
         if ($call->user && in_array($newStatus, [SpecialistCallStatus::Scheduled, SpecialistCallStatus::Cancelled], true)) {
             $call->user->notify(new ClientNotification(
                 $newStatus === SpecialistCallStatus::Scheduled ? 'Your specialist call is confirmed' : 'Your specialist call was cancelled',
-                "{$call->topic} — we'll phone you on {$call->phone}.",
+                $newStatus === SpecialistCallStatus::Scheduled
+                    ? "{$call->topic} — we'll phone you on {$call->phone}".($call->callTime() ? ": {$call->callTime()}." : '.')
+                    : $call->topic.($call->callTime() ? ": {$call->callTime()}." : '.'),
                 route('portal'),
             ));
 
@@ -76,9 +78,12 @@ new class extends Component
     public function export()
     {
         $rows = $this->baseQuery()->get()->map(fn (SpecialistCallRequest $call) => [
+            $call->callerName(),
             $call->user?->name,
             $call->user?->email,
             $call->phone,
+            $call->callTime(),
+            $call->secondCallTime(),
             $call->order_id ? '#'.$call->order_id : '',
             $call->topic,
             $call->notes,
@@ -112,13 +117,14 @@ new class extends Component
 
     <div class="bg-white border border-empower-border rounded-[1.25rem] shadow-[0_18px_50px_rgba(10,32,55,0.08)] overflow-hidden">
         <div class="w-full overflow-x-auto">
-            <table data-tour="table" class="w-full min-w-[860px] text-sm">
+            <table data-tour="table" class="w-full min-w-[1040px] text-sm">
                 <thead>
                     <tr class="bg-page text-left text-xs font-extrabold uppercase tracking-wider text-empower-muted">
                         <th class="px-5 py-3">Client</th>
-                        <th class="px-5 py-3">Requested</th>
+                        <th class="px-5 py-3">Call time</th>
                         <th class="px-5 py-3">Phone</th>
                         <th class="px-5 py-3">Topic</th>
+                        <th class="px-5 py-3">Requested</th>
                         <th class="px-5 py-3">Status</th>
                         <th class="px-5 py-3"></th>
                     </tr>
@@ -127,16 +133,30 @@ new class extends Component
                     @forelse($this->calls as $call)
                     <tr wire:key="call-{{ $call->id }}" x-data="{ busy: false }" class="hover:bg-page/60 transition-colors align-top">
                         <td class="px-5 py-3">
-                            <div class="font-semibold text-navy">{{ $call->user?->name ?? 'Unknown' }}</div>
+                            <div class="font-semibold text-navy">{{ $call->callerName() }}</div>
+                            @if($call->user && $call->callerName() !== $call->user->name)
+                            <div class="text-xs text-empower-muted">Account: {{ $call->user->name }}</div>
+                            @endif
                             <div class="text-xs text-empower-muted">{{ $call->user?->email }}</div>
                             @if($call->notes)
                             <div class="mt-1 text-xs text-empower-muted max-w-xs">&ldquo;{{ $call->notes }}&rdquo;</div>
                             @endif
                         </td>
-                        <td class="px-5 py-3 whitespace-nowrap">{{ $call->created_at?->format('D, M j, Y') }}<br>
-                            <span class="text-empower-muted">{{ $call->created_at?->format('g:i A') }}</span></td>
+                        <td class="px-5 py-3 whitespace-nowrap" data-call-time>
+                            @if($call->callTime())
+                            <div class="font-semibold text-navy">{{ $call->call_date->format('D, M j, Y') }}</div>
+                            <div class="text-empower-muted">{{ $call->call_slot->hours() }}</div>
+                            @if($call->secondCallTime())
+                            <div class="mt-1.5 text-xs text-empower-muted">Second choice:<br>{{ $call->second_call_date->format('D, M j, Y') }}, {{ $call->second_call_slot->hours() }}</div>
+                            @endif
+                            @else
+                            <span class="text-empower-muted">No time chosen</span>
+                            @endif
+                        </td>
                         <td class="px-5 py-3 whitespace-nowrap">{{ $call->phone }}</td>
                         <td class="px-5 py-3">{{ $call->topic }}</td>
+                        <td class="px-5 py-3 whitespace-nowrap">{{ $call->created_at?->format('D, M j, Y') }}<br>
+                            <span class="text-empower-muted">{{ $call->created_at?->format('g:i A') }}</span></td>
                         <td class="px-5 py-3">
                             <div class="flex items-center gap-2">
                             <span x-bind:class="busy && 'opacity-40'" class="inline-flex rounded-full px-2.5 py-1 text-xs font-bold
@@ -165,7 +185,7 @@ new class extends Component
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="6" class="px-5 py-8 text-center text-empower-muted">No call requests yet.</td>
+                        <td colspan="7" class="px-5 py-8 text-center text-empower-muted">No call requests yet.</td>
                     </tr>
                     @endforelse
                 </tbody>

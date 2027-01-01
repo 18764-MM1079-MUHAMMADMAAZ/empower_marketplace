@@ -6,7 +6,9 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\SpecialistCallStatus;
 use App\Enums\UserRole;
+use App\Exports\SpecialistCallsExport;
 use App\Mail\ClientSpecialistCallMail;
+use App\Mail\NewSpecialistCallRequestMail;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Practice;
@@ -15,8 +17,12 @@ use App\Models\SpecialistCallRequest;
 use App\Models\User;
 use App\Services\SpecialistCallSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Maatwebsite\Excel\Facades\Excel;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class SpecialistCallAdminTest extends TestCase
@@ -176,6 +182,10 @@ class SpecialistCallAdminTest extends TestCase
             ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
             ->call('openCallDialog')
             ->set('callPhone', '+15551234567')
+            ->set('callFirstName', 'Dana')
+            ->set('callLastName', 'Reyes')
+            ->set('callDate', SpecialistCallSettings::firstDate()->toDateString())
+            ->set('callSlot', 'morning')
             ->call('bookSpecialistCall')
             ->assertHasNoErrors();
 
@@ -205,5 +215,170 @@ class SpecialistCallAdminTest extends TestCase
             ->assertSeeHtml('x-data="{ busy: false }"')
             ->assertSeeHtml('x-show="busy"')
             ->assertSee('Updating');
+    }
+
+    /** The open booking form of a client, on Wednesday Dec 30, 2026 at 11 PM Eastern (Thursday in UTC). */
+    private function bookingForm(): Testable
+    {
+        $this->travelTo(Carbon::parse('2026-12-30 23:00', 'America/New_York'));
+        $user = User::factory()->create(['name' => 'Sunrise Family Medicine']);
+        Practice::factory()->create(['user_id' => $user->id]);
+        $order = Order::factory()->create([
+            'user_id' => $user->id,
+            'package_id' => (Package::firstWhere('slug', 'professional') ?? Package::factory()->create(['slug' => 'professional', 'annual_price' => 1299, 'is_active' => true]))->id,
+            'payment_status' => PaymentStatus::SimulatedPaid,
+            'status' => OrderStatus::Paid,
+        ]);
+
+        return Livewire::actingAs($user)
+            ->test('portal.practice-intake-wizard', ['orderIds' => [$order->id]])
+            ->call('openCallDialog');
+    }
+
+    private function filledBookingForm(): Testable
+    {
+        return $this->bookingForm()
+            ->set('callFirstName', 'Dana')
+            ->set('callLastName', 'Reyes')
+            ->set('callPhone', '+1 (555) 123-4567')
+            ->set('callDate', '2026-12-31')
+            ->set('callSlot', 'morning');
+    }
+
+    public function test_the_form_asks_for_a_name_and_a_time_and_shows_the_direct_line(): void
+    {
+        $this->bookingForm()
+            ->assertSee('Choose a date and time, and')
+            ->assertDontSee('at the time you choose')
+            ->assertSee('8:00–10:30 AM ET')
+            ->assertSee('12:30–4:30 PM ET')
+            ->assertSee('Add a second preferred time (optional)')
+            ->assertSee('(XXX) XXX-XXXX')
+            ->assertSee('leave a voicemail')
+            ->call('bookSpecialistCall')
+            ->assertHasErrors(['callFirstName', 'callLastName', 'callPhone', 'callDate'])
+            ->assertSee('First name is required.')
+            ->assertSee('Phone number is required.')
+            ->assertSee('Choose a date and a time slot.');
+
+        $this->assertDatabaseCount('specialist_call_requests', 0);
+    }
+
+    public function test_a_call_can_be_booked_with_one_time_or_two(): void
+    {
+        Mail::fake();
+
+        $this->filledBookingForm()->call('bookSpecialistCall')
+            ->assertHasNoErrors()
+            ->assertSee('Thursday, December 31, 8:00–10:30 AM ET')
+            ->assertDontSee('Your second choice');
+
+        $call = SpecialistCallRequest::firstOrFail();
+        $this->assertSame(['Dana Reyes', '+15551234567', 'Thu, Dec 31, 2026, 8:00–10:30 AM ET', null],
+            [$call->callerName(), $call->phone, $call->callTime(), $call->secondCallTime()]);
+
+        $this->filledBookingForm()
+            ->set('callSecondDate', '2027-01-04')
+            ->set('callSecondSlot', 'afternoon')
+            ->call('bookSpecialistCall')
+            ->assertHasNoErrors()
+            ->assertSee('Your second choice is Monday, January 4, 12:30–4:30 PM ET');
+
+        $this->assertSame('Mon, Jan 4, 2027, 12:30–4:30 PM ET', SpecialistCallRequest::latest('id')->first()->secondCallTime());
+    }
+
+    #[TestWith(['2026-12-30', 'morning'])] // today in Eastern Time
+    #[TestWith(['2026-12-29', 'morning'])] // past
+    #[TestWith(['2027-01-02', 'morning'])] // Saturday
+    #[TestWith(['2027-01-03', 'afternoon'])] // Sunday
+    #[TestWith(['2027-12-31', 'morning'])] // too far ahead
+    #[TestWith(['2026-12-31', 'evening'])]
+    #[TestWith(['2026-12-31', ''])]
+    #[TestWith(['', 'morning'])]
+    #[TestWith(['tomorrow', 'morning'])]
+    public function test_only_weekdays_after_today_and_the_two_slots_can_be_booked(string $date, string $slot): void
+    {
+        $this->filledBookingForm()->set('callDate', $date)->set('callSlot', $slot)
+            ->call('bookSpecialistCall')
+            ->assertHasErrors(['callDate'])
+            ->assertHasNoErrors(['callPhone']);
+
+        $this->assertDatabaseCount('specialist_call_requests', 0);
+    }
+
+    #[TestWith(['2027-01-02', 'morning'])]
+    #[TestWith(['2027-01-04', ''])]
+    #[TestWith(['2026-12-31', 'morning'])] // same as the first
+    public function test_a_second_time_must_be_complete_valid_and_different(string $date, string $slot): void
+    {
+        $this->filledBookingForm()->set('callSecondDate', $date)->set('callSecondSlot', $slot)
+            ->call('bookSpecialistCall')
+            ->assertHasErrors(['callSecondDate']);
+
+        $this->assertDatabaseCount('specialist_call_requests', 0);
+    }
+
+    public function test_a_wrong_name_or_phone_is_flagged_on_leaving_the_field(): void
+    {
+        $this->bookingForm()
+            ->set('callFirstName', 'D4na')->assertHasErrors(['callFirstName'])
+            ->set('callFirstName', 'Dana')->assertHasNoErrors()
+            ->set('callPhone', '12')->assertHasErrors(['callPhone'])
+            ->set('callPhone', '+1 555 123 4567')->assertHasNoErrors();
+    }
+
+    public function test_the_admin_sees_who_to_call_and_when(): void
+    {
+        Mail::fake();
+        $admin = $this->admin();
+        $this->filledBookingForm()->set('callSecondDate', '2027-01-04')->set('callSecondSlot', 'afternoon')->call('bookSpecialistCall');
+        $call = SpecialistCallRequest::firstOrFail();
+        $old = $this->makeCall();
+
+        Livewire::actingAs($admin)->test('admin.specialist-call-list')
+            ->assertSee('Dana Reyes')
+            ->assertSee('Account: Sunrise Family Medicine')
+            ->assertSeeInOrder(['Thu, Dec 31, 2026', '8:00–10:30 AM ET', 'Second choice:', 'Mon, Jan 4, 2027, 12:30–4:30 PM ET'])
+            // Requests from before the form asked.
+            ->assertSee($old->user->name)
+            ->assertSee('No time chosen');
+
+        $note = $admin->notifications()->first()->data;
+        $this->assertSame('Dana Reyes requested a specialist call: Thu, Dec 31, 2026, 8:00–10:30 AM ET.', $note['message']);
+
+        foreach ([new NewSpecialistCallRequestMail($call), new ClientSpecialistCallMail($call, 'requested'), new ClientSpecialistCallMail($call, 'scheduled')] as $mail) {
+            $mail->assertSeeInText('Thu, Dec 31, 2026, 8:00–10:30 AM ET');
+            $mail->assertSeeInText('Mon, Jan 4, 2027, 12:30–4:30 PM ET');
+        }
+
+        (new ClientSpecialistCallMail($old, 'requested'))->assertDontSeeInText('Call time');
+    }
+
+    public function test_the_export_has_the_name_and_times(): void
+    {
+        Excel::fake();
+        $this->makeCall(['first_name' => 'Dana', 'last_name' => 'Reyes', 'call_date' => '2026-12-31', 'call_slot' => 'morning']);
+
+        Livewire::actingAs($this->admin())->test('admin.specialist-call-list')->call('export');
+
+        Excel::assertDownloaded('specialist-calls-'.now()->format('Y-m-d').'.xlsx', function (SpecialistCallsExport $export) {
+            $row = $export->collection()->first();
+
+            return count($row) === count($export->headings()) && $row[0] === 'Dana Reyes' && $row[4] === 'Thu, Dec 31, 2026, 8:00–10:30 AM ET';
+        });
+    }
+
+    public function test_an_admin_can_enter_the_direct_line_clients_see(): void
+    {
+        $settings = Livewire::actingAs($this->admin())->test('admin.call-settings');
+
+        $settings->set('directLine', '123')->call('save')->assertHasErrors(['directLine']);
+        $settings->set('directLine', '732 873 5133')->call('save')->assertHasNoErrors()->assertSet('directLine', '(732) 873-5133');
+
+        $this->bookingForm()->assertSee('(732) 873-5133')->assertSeeHtml('href="tel:+17328735133"')->assertDontSee('XXX');
+
+        Livewire::actingAs($this->admin())->test('admin.call-settings')->assertSet('directLine', '(732) 873-5133')
+            ->set('directLine', '')->call('save')->assertHasNoErrors();
+        $this->assertSame('(XXX) XXX-XXXX', SpecialistCallSettings::directLine());
     }
 }

@@ -2,6 +2,7 @@
 
 use App\Enums\AdminEmail;
 use App\Enums\AiExtractionStatus;
+use App\Enums\CallSlot;
 use App\Enums\IntakeSubmissionStatus;
 use App\Enums\IntakeUploadType;
 use App\Enums\UserRole;
@@ -29,7 +30,6 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
-use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -280,6 +280,9 @@ new class extends Component
             $this->validateOnly($property, [$property => ['nullable', 'string', 'max:150', self::TITLE_RULE]], $this->contactMessages());
         } elseif ($property === 'currentResponse' && trim($this->currentResponse) !== '' && ($problem = $this->responseProblem($this->currentResponse))) {
             $this->addError($property, $problem);
+        } elseif (array_key_exists($property, $this->callRules()) && trim((string) $this->{$property}) !== '') {
+            $this->callPhone = $this->tidyCallPhone();
+            $this->validateOnly($property, [$property => $this->callRules()[$property]]);
         }
     }
 
@@ -2921,12 +2924,23 @@ new class extends Component
 
     public bool $callBooked = false;
 
-    #[Validate('required|regex:/^\+?[1-9]\d{7,14}$/')]
+    public string $callFirstName = '';
+
+    public string $callLastName = '';
+
     public string $callPhone = '';
+
+    /** "Y-m-d" and a CallSlot value, set by the calendar (_call-time-picker). The second time is optional. */
+    public string $callDate = '';
+
+    public string $callSlot = '';
+
+    public string $callSecondDate = '';
+
+    public string $callSecondSlot = '';
 
     public string $callTopic = '';
 
-    #[Validate('nullable|string|max:1000')]
     public string $callNotes = '';
 
     /**
@@ -2973,6 +2987,10 @@ new class extends Component
             'usesEhcpHotline' => 'Hotline option',
             'hotlineContact' => 'Hotline contact',
             'boardMode' => 'Oversight option',
+            'callFirstName' => 'First name',
+            'callLastName' => 'Last name',
+            'callPhone' => 'Phone number',
+            'callNotes' => 'This note',
         ];
 
         foreach (self::OFFICER_PREFIXES as $prefix => $label) {
@@ -2991,7 +3009,9 @@ new class extends Component
     {
         return [
             'practiceName.regex' => 'Please enter a valid practice name.',
-            'callPhone.regex' => 'Please enter a valid international phone number, digits only (e.g. +15551234567).',
+            'callPhone.regex' => 'Enter a valid phone number, like +1 555 123 4567.',
+            'callFirstName.regex' => self::PERSON_NAME_MESSAGE,
+            'callLastName.regex' => self::PERSON_NAME_MESSAGE,
             'logoFile.mimes' => 'The logo must be a PNG or JPG image.',
             'logoFile.max' => 'The logo is too large. Use an image under 2 MB.',
         ];
@@ -3007,9 +3027,8 @@ new class extends Component
     {
         $this->callDialogOpen = true;
         $this->callBooked = false;
-        $this->callPhone = '';
+        $this->reset('callFirstName', 'callLastName', 'callPhone', 'callDate', 'callSlot', 'callSecondDate', 'callSecondSlot', 'callNotes');
         $this->callTopic = SpecialistCallSettings::topics()[0];
-        $this->callNotes = '';
         $this->resetErrorBag();
     }
 
@@ -3019,20 +3038,77 @@ new class extends Component
         $this->callBooked = false;
     }
 
+    /** @return array<string, array<int, string>> */
+    private function callRules(): array
+    {
+        return [
+            'callFirstName' => ['required', 'string', 'max:100', self::PERSON_NAME_RULE],
+            'callLastName' => ['required', 'string', 'max:100', self::PERSON_NAME_RULE],
+            'callPhone' => ['required', 'regex:/^\+?[1-9]\d{7,14}$/'],
+            'callNotes' => ['nullable', 'string', 'max:1000'],
+        ];
+    }
+
+    /** "+1 (555) 123-4567" → "+15551234567". */
+    private function tidyCallPhone(): string
+    {
+        return (string) preg_replace('/[\s().-]+/', '', $this->callPhone);
+    }
+
+    /** What is wrong with the chosen call times, by field. The calendar only offers valid ones, but it runs
+     *  in the browser.
+     *  @return array<string, string> */
+    private function callTimeProblems(): array
+    {
+        $valid = fn (string $date, string $slot) => SpecialistCallSettings::isBookable($date) && CallSlot::tryFrom($slot) !== null;
+        $problems = [];
+
+        if (! $valid($this->callDate, $this->callSlot)) {
+            $problems['callDate'] = 'Choose a date and a time slot.';
+        }
+
+        if ($this->callSecondDate !== '' || $this->callSecondSlot !== '') {
+            if (! $valid($this->callSecondDate, $this->callSecondSlot)) {
+                $problems['callSecondDate'] = 'Choose both a date and a time slot, or remove the second time.';
+            } elseif ($this->callSecondDate === $this->callDate && $this->callSecondSlot === $this->callSlot) {
+                $problems['callSecondDate'] = 'Choose a second time that is different from the first.';
+            }
+        }
+
+        return $problems;
+    }
+
     public function bookSpecialistCall(): void
     {
         if (! SpecialistCallSettings::enabled()) {
             return;
         }
 
-        $this->validate();
+        $this->callPhone = $this->tidyCallPhone();
+        $this->callFirstName = trim($this->callFirstName);
+        $this->callLastName = trim($this->callLastName);
+
+        // Every problem shows at once: the fields' and the times'.
+        $this->withValidator(function ($validator) {
+            $validator->after(function ($validator) {
+                foreach ($this->callTimeProblems() as $field => $problem) {
+                    $validator->errors()->add($field, $problem);
+                }
+            });
+        })->validate($this->callRules());
 
         $order = $this->batchOrders->first();
 
         $callRequest = SpecialistCallRequest::create([
             'user_id' => auth()->id(),
             'order_id' => $order?->id,
+            'first_name' => $this->callFirstName,
+            'last_name' => $this->callLastName,
             'phone' => $this->callPhone,
+            'call_date' => $this->callDate,
+            'call_slot' => $this->callSlot,
+            'second_call_date' => $this->callSecondDate ?: null,
+            'second_call_slot' => $this->callSecondSlot ?: null,
             'topic' => $this->callTopic,
             'notes' => $this->callNotes ?: null,
         ]);
@@ -5162,8 +5238,8 @@ new class extends Component
                 <div>
                     <h3 class="text-lg font-extrabold text-[#0e1b30]">Talk to a compliance specialist</h3>
                     @unless($callBooked)
-                    <p class="text-sm text-[#5d6e7f] mt-1">Book a free 15-minute call. We&rsquo;ll call you at the
-                        time you choose.</p>
+                    <p class="text-sm text-[#5d6e7f] mt-1">Book a free 15-minute call. Choose a date and time, and
+                        we&rsquo;ll call you then.</p>
                     @endunless
                 </div>
                 <button type="button" wire:click="closeCallDialog" aria-label="Close"
@@ -5185,8 +5261,12 @@ new class extends Component
                     </svg>
                 </div>
                 <h4 class="text-base font-bold text-[#173045] mb-1">Call requested</h4>
-                <p class="text-sm text-[#5d6e7f]">We&rsquo;ll call {{ $callPhone }} shortly to confirm a time.
+                <p class="text-sm text-[#5d6e7f]">We&rsquo;ll call {{ $callPhone }} on
+                    <strong class="text-[#173045]">{{ Carbon::parse($callDate)->format('l, F j') }}, {{ CallSlot::from($callSlot)->hours() }}</strong>.
                 </p>
+                @if($callSecondDate !== '')
+                <p class="mt-1 text-sm text-[#5d6e7f]">Your second choice is {{ Carbon::parse($callSecondDate)->format('l, F j') }}, {{ CallSlot::from($callSecondSlot)->hours() }}.</p>
+                @endif
             </div>
             @elseif(! SpecialistCallSettings::enabled())
             <div class="px-6 pb-8 pt-4 border-t border-[#eef2f6]">
@@ -5196,9 +5276,17 @@ new class extends Component
             @else
             <div class="px-6 pb-6 border-t border-[#eef2f6] pt-4">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                    @foreach(['callFirstName' => ['First name', 'given-name'], 'callLastName' => ['Last name', 'family-name']] as $nameField => [$nameLabel, $autocomplete])
                     <div>
-                        <label class="block text-xs font-bold text-[#31465b] mb-1.5">Phone number</label>
-                        <input wire:model="callPhone" type="tel" placeholder="+15551234567" maxlength="16" inputmode="tel"
+                        <label for="{{ $nameField }}" class="block text-xs font-bold text-[#31465b] mb-1.5">{{ $nameLabel }} <span class="text-red-500">*</span></label>
+                        <input wire:model.live.blur="{{ $nameField }}" id="{{ $nameField }}" type="text" maxlength="100" autocomplete="{{ $autocomplete }}" required
+                            class="w-full rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
+                        @error($nameField) <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+                    @endforeach
+                    <div>
+                        <label for="callPhone" class="block text-xs font-bold text-[#31465b] mb-1.5">Phone number <span class="text-red-500">*</span></label>
+                        <input wire:model.live.blur="callPhone" id="callPhone" type="tel" placeholder="+1 555 123 4567" maxlength="24" inputmode="tel" autocomplete="tel" required
                             class="w-full rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition">
                         @error('callPhone') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
@@ -5213,11 +5301,33 @@ new class extends Component
                     </div>
                 </div>
 
+                @include('components.portal._call-time-picker', ['dateField' => 'callDate', 'slotField' => 'callSlot', 'title' => 'When should we call you?', 'required' => true])
+
+                <div x-data="{ second: false }" class="mb-4">
+                    <button type="button" x-show="! second" x-on:click="second = true" data-add-second-time
+                        class="text-sm font-semibold text-[#1a7aad] hover:underline">+ Add a second preferred time (optional)</button>
+                    <div x-show="second" x-cloak data-second-time>
+                        @include('components.portal._call-time-picker', ['dateField' => 'callSecondDate', 'slotField' => 'callSecondSlot', 'title' => 'Second preferred time', 'required' => false])
+                        <button type="button" x-on:click="second = false; $wire.callSecondDate = ''; $wire.callSecondSlot = ''" data-remove-second-time
+                            class="text-sm font-semibold text-[#5d6e7f] hover:underline">Remove the second time</button>
+                    </div>
+                </div>
+
                 <label class="block text-xs font-bold text-[#31465b] mb-1.5">Anything we should know? <span
                         class="font-normal text-[#5d6e7f]">(optional)</span></label>
                 <textarea wire:model="callNotes" rows="3"
                     class="w-full rounded-xl border border-[#dbe4ee] bg-[#f8fbfd] px-3.5 py-2.5 text-sm text-[#173045] focus:outline-none focus:ring-2 focus:ring-[#0b9ed0] focus:border-transparent transition"></textarea>
                 @error('callNotes') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+
+                <p class="mt-4 rounded-xl border border-[#bfe0f2] bg-[#eaf5fb] px-4 py-3 text-sm text-[#31465b]" data-direct-line>
+                    Prefer to call us?
+                    @if(($directLine = SpecialistCallSettings::directLine()) === SpecialistCallSettings::DIRECT_LINE_PLACEHOLDER)
+                    <strong class="whitespace-nowrap text-[#173045]">{{ $directLine }}</strong>
+                    @else
+                    <a href="tel:+1{{ preg_replace('/\D/', '', $directLine) }}" class="whitespace-nowrap font-bold text-[#173045] hover:underline">{{ $directLine }}</a>
+                    @endif
+                    &middot; If we miss your call, leave a voicemail and we&rsquo;ll call you back.
+                </p>
             </div>
 
             <div class="flex items-center justify-between gap-3 bg-[#f8fafc] border-t border-[#eef2f6] px-6 py-4">

@@ -22,8 +22,8 @@ class NewSpecialistCallRequestNotification extends Notification
     {
         return [
             'title' => 'Call requested',
-            'message' => "{$this->callRequest->user->name} requested a specialist call.",
-            'url' => route('admin.users.edit', $this->callRequest->user),
+            'message' => $this->callRequest->callerName().' requested a specialist call'.($this->callRequest->callTime() ? ': '.$this->callRequest->callTime().'.' : '.'),
+            'url' => route('admin.specialist-calls'),
             'icon' => 'call',
         ];
     }

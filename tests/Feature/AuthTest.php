@@ -63,7 +63,7 @@ class AuthTest extends TestCase
             ->set('ssoPassword', 'secret')
             ->call('loginViaSso')
             ->assertHasErrors(['ssoUsername'])
-            ->assertSee('Username is required.');
+            ->assertSee('Username/Email is required.');
 
         Http::assertNothingSent();
     }
@@ -177,7 +177,7 @@ class AuthTest extends TestCase
         Livewire::test('auth.login-form')
             ->call('selectSsoProvider', 'talkehr')
             ->assertSet('ssoProvider', 'talkehr')
-            ->assertSee('Username');
+            ->assertSee('Username/Email');
     }
 
     public function test_sso_login_creates_a_new_user_and_practice_from_the_returned_identity(): void
@@ -1571,7 +1571,7 @@ class AuthTest extends TestCase
             ->call('selectSsoProvider', 'talkehr')
             ->call('loginViaSso')
             ->assertHasErrors(['ssoUsername', 'ssoPassword'])
-            ->assertDispatched('toast', message: 'Please enter your username and password.', type: 'error');
+            ->assertDispatched('toast', message: 'Please enter your username/email and password.', type: 'error');
     }
 
     public function test_an_unreachable_talkehr_service_shows_an_error_toast(): void

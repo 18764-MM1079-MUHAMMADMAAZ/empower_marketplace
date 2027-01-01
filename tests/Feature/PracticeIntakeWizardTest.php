@@ -17,6 +17,7 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Models\Practice;
 use App\Models\User;
+use App\Services\SpecialistCallSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -2174,6 +2175,10 @@ class PracticeIntakeWizardTest extends TestCase
             ->assertSet('callDialogOpen', true);
 
         $component->set('callPhone', '+15551234567')
+            ->set('callFirstName', 'Dana')
+            ->set('callLastName', 'Reyes')
+            ->set('callDate', SpecialistCallSettings::firstDate()->toDateString())
+            ->set('callSlot', 'morning')
             ->set('callTopic', 'A question in the intake')
             ->set('callNotes', 'Not sure about the HIPAA security section.')
             ->call('bookSpecialistCall')
@@ -2183,6 +2188,10 @@ class PracticeIntakeWizardTest extends TestCase
         $this->assertDatabaseHas('specialist_call_requests', [
             'user_id' => $user->id,
             'order_id' => $order->id,
+            'first_name' => 'Dana',
+            'last_name' => 'Reyes',
+            'call_slot' => 'morning',
+            'second_call_date' => null,
             'phone' => '+15551234567',
             'topic' => 'A question in the intake',
             'notes' => 'Not sure about the HIPAA security section.',

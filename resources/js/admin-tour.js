@@ -26,7 +26,7 @@ export const TOURS = {
         bell,
         step('stats', 'At a glance', 'Submissions waiting for review, total orders, stale documents and new leads. Each card opens its list.'),
         step('purchase-gating', 'Purchase gating', 'Pick a date and time and click "Save date" to hold back public purchases until then. talkEHR and CareCloud SSO clients can still buy; everyone else sees "Sign up for updates". "Open now" lifts the gate immediately.', 'top'),
-        step('call-booking', 'Specialist call booking', 'Shows whether clients can book a call and how many requests are pending. "Edit settings" switches booking on or off and edits the topics; "View requests" opens the call list.', 'top'),
+        step('call-booking', 'Specialist call booking', 'Shows whether clients can book a call and how many requests are pending. "Edit settings" switches booking on or off and edits the topics and the direct line clients can call; "View requests" opens the call list.', 'top'),
         step('ai-usage', 'OpenAI usage', 'Daily API calls over the last two weeks, so unexpected spikes in document processing are easy to spot.', 'top'),
         account,
     ],
@@ -108,7 +108,7 @@ export const TOURS = {
         sidebar,
         step('filter', 'Filter by status', 'Show only Pending, Scheduled, Completed or Cancelled call requests.'),
         exportStep('the call requests'),
-        table('Call requests, newest first, with when they were requested, the client\'s phone number and topic.'),
+        table('Call requests, newest first, with the time the client chose (and a second choice, if they gave one), their phone number and topic. All call times are Eastern Time.'),
         step('row-status', 'Change the status', 'Moving a call to Scheduled or Cancelled emails the client and shows them a notification. Completed and Pending send nothing.', 'left'),
     ],
     'admin.intake-questions': [

@@ -20,7 +20,7 @@ class NewSpecialistCallRequestMail extends Mailable implements ShouldQueue
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Call requested: '.$this->callRequest->user->name,
+            subject: 'Call requested: '.$this->callRequest->callerName(),
         );
     }
 
