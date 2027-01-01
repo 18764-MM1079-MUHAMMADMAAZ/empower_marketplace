@@ -5232,7 +5232,7 @@ new class extends Component
     @if($callDialogOpen)
     <div x-show="$wire.callDialogOpen" x-cloak x-on:keydown.escape.window="$wire.closeCallDialog()"
         class="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-        <div class="relative w-full max-w-xl bg-white rounded-2xl shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto"
+        <div class="relative w-full max-w-3xl bg-white rounded-2xl shadow-xl overflow-hidden max-h-[90vh] overflow-y-auto"
             x-on:click.outside="$wire.closeCallDialog()">
             <div class="flex items-start justify-between px-6 pt-6 pb-4">
                 <div>
